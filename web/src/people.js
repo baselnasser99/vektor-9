@@ -443,6 +443,34 @@ function courtGroup({ x, z, count }, rand) {
   return { members, acts: ['talk', 'talk', 'device', 'look'], first: true };
 }
 
+// Visitors (ADR-0012, amendment 2026-11-28): groups standing about at the food-truck lots and night markets
+// (tiles.js emptyLot g.userData.visitors), who come whoever lives near, so they are not counted against a sector's
+// residents. VISIT: the most people at them in one sector and in the whole city, at density 1. Groups are taken a lot
+// at a time in turn (every lot's first group, then every lot's second, then third), sectors in order, so the caps
+// thin every lot alike. [{ sector, tile, x, z, count }] in city order -> the groups that come out; none with crowd off.
+export const VISIT = { sector: 45, city: 180 };
+export function visitorPlan(groups, crowd = null) {
+  if (crowd === 'off') return [];
+  const lots = new Map(), people = new Map(), out = [];
+  for (const g of groups) {
+    const key = `${g.sector}|${g.tile}`;
+    if (!lots.has(key)) lots.set(key, []);
+    lots.get(key).push(g);
+  }
+  const order = [...lots.values()].sort((a, b) => a[0].sector - b[0].sector || a[0].tile - b[0].tile);
+  let city = 0;
+  for (let k = 0; k < Math.max(0, ...order.map((l) => l.length)); k++) {
+    for (const lot of order) {
+      const g = lot[k], had = g && (people.get(g.sector) ?? 0);
+      if (!g || had + g.count > VISIT.sector || city + g.count > VISIT.city) continue;
+      people.set(g.sector, had + g.count);
+      city += g.count;
+      out.push(g);
+    }
+  }
+  return out;
+}
+
 // Every seat people can take: both places on each bench and every cafe stool (streets.js). Each knows the way it
 // faces, where to stand before sitting (in front of a bench, behind a stool), the walk it is on and which side, the
 // sidewalk point across from it (lane: a walker's own distance in from the kerb), and the nearest corner of that
@@ -488,7 +516,7 @@ function seatsOf(benches, food, layout, net) {
   return out;
 }
 
-export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], clock, camera, controls, onFrame, still }) {
+export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], visitors = [], clock, camera, controls, onFrame, still }) {
   const params = new URLSearchParams(location.search);
   const net = network(layout), info = districts(snap, layout, net), { S, G, N, adj, dist, next } = net;
   // The headquarters (headquarters.js), if there is one: its frame (u across its front, w out from it), its paved
@@ -501,7 +529,12 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   const doors = hq ? doorsOf(hq, hqAt, net) : [];
   const fig = figures(CAPACITY), arr = fig.data.image.data;
   const sectors = info.map((d, k) => ({ ...d, k, active: false, live: [], slots: null,
-    rect: [net.e0[d.bx] - 25, net.e1[d.bx] + 25, net.e0[d.by] - 25, net.e1[d.by] + 25] }));
+    rect: [net.e0[d.bx] - 25, net.e1[d.bx] + 25, net.e0[d.by] - 25, net.e1[d.by] + 25], guests: [] }));
+  const visits = visitorPlan(visitors, params.get('crowd'));
+  for (const s of sectors) s.visits = visits.filter((v) => v.sector === s.k).map((v, i) => { // each group's people, seeded by its lot
+    const rand = rng(snap.seed * 6151 + v.tile * 31 + i);
+    return { spot: courtGroup(v, rand), seed: Math.floor(rand() * 1e9), n: v.count };
+  });
   const { corners } = crossing(snap), busyNodes = [];
   if (corners.length) { // the busiest crossing's four corners: walkers in its sectors often head there
     const col = corners[0] % layout.n, row = Math.floor(corners[0] / layout.n), X = 2 * Math.floor((col + 1) / BLOCK), Z = 2 * Math.floor((row + 1) / BLOCK);
@@ -995,13 +1028,18 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       budget -= people;
       while (s.live.length > count) s.live.pop().forEach(retire);
       while (s.live.length < count) s.live.push(spawn(s, s.slots[s.live.length]));
+      // Visitors, beside the residents: while the sector is active, as many of its groups as the density allows (at most all).
+      const guests = s.active ? Math.round(s.visits.length * Math.min(1, CROWD.density)) : 0;
+      while (s.guests.length > guests) s.guests.pop().forEach(retire);
+      while (s.guests.length < guests) s.guests.push(spawn(s, s.visits[s.guests.length]));
     }
   }
   // Drops everyone (after a settings change) so the next stream starts afresh.
   function reset() {
     for (const s of sectors) {
-      s.live.forEach((g) => g.forEach(retire));
+      [...s.live, ...s.guests].forEach((g) => g.forEach(retire));
       s.live = [];
+      s.guests = [];
       s.slots = null;
     }
     stream(true);

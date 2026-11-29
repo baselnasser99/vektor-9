@@ -16,7 +16,7 @@ export function midRise(kit, floors = 12) {
   part(g, box(11, 2.6, 0.1), kit.glow(palette.neonOrange, 0.6), 0, 1.6, 6.01);
   part(g, box(12.4, 0.25, 1.8), kit.mat('box_profile_metal_sheet', palette.neonPink), 0, 3.2, 6.9).rotation.x = 0.12;
   signBoard(g, 6, 1.2, 0.25, kit.steel(palette.graphite, 0.6), kit.sign('ODEN 24', palette.neonOrange), -2, 5.2, 6.15);
-  signBoard(g, 1.2, 5, 0.25, kit.steel(palette.graphite, 0.6), kit.sign('NOVA', palette.neonPink, true), 6.15, 4.5, 4.6, Math.PI / 2);
+  signBoard(g, 1.2, 5, 0.25, kit.steel(palette.graphite, 0.6), kit.sign('ODRYN', palette.neonPink, true), 6.15, 4.5, 4.6, Math.PI / 2);
   part(g, box(12.3, 0.14, 12.3), kit.glow(palette.neonRed, 2), 0, base - 0.12, 0);
 
   // Glass tower with mullion fins and slab edges

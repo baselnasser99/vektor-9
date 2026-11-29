@@ -101,6 +101,7 @@ export const palette = {
   neonCyan: 0x3ff0ff,
   neonRed: 0xff3b3b,
   sodium: 0xffa733,
+  generatorAmber: 0xe8742a, // a generator's light off the grid (food trucks, night markets): warmer and dimmer than sodium
   warmWindow: 0xffc46b,
   // Rooftop reactors (rooftech.js), as targets on screen: blood red in recesses and seams, crimson in the chamber,
   // scarlet in its rising bands, soft coral at the hottest points.
