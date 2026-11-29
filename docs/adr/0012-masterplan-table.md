@@ -105,3 +105,64 @@ Until then, the corporate role follows wherever `hqSite` puts the headquarters.
   over, leaves no new dead end and passes the lane and walking self-checks. The existing self-checks don't catch a
   dead end (a stub just carries no cars), so the tests look for one directly.
 - **Rollback:** revert the change. Nothing reads the table, and no simulation or snapshot change is involved.
+
+## Amendment (2026-11-28): the first reader, empty lots by role
+**Status:** Proposed, prototype. The roles and their rules are unchanged; the frontier rule (more than half the
+buildable tiles empty lots) picks sectors 4, 5 and 30 on v4 seed 7 at tick 4032, and 29 to 35 on v4 seed 3.
+
+- `tiles.js` `lotPlan(snap, layout, hq)`, called once in `buildCity`, gives each empty lot a use from a table keyed by
+  its sector's role and its busiest frontage (`LOTS`). A role without a row parks cars; a new role's dressing is one
+  more row. Frontage ranks a walk 3, a main street, the boulevard or the ring road 2, a local street 1, none 0.
+
+  | Frontier lot | parking | market | food trucks | court | billboard | yard | vacant | pocket park |
+  |---|---|---|---|---|---|---|---|---|
+  | any (first draw) | 0.20 | | | | | | | |
+  | on a walk | | 0.50 | 0.30 | 0.15 | | | | the rest |
+  | on a main street or the ring road | | 0.20 | 0.30 | 0.25 | 0.12 | 0.10 | | the rest |
+  | on a local street | | | 0.25 | 0.45 | | 0.15 | 0.05 | the rest |
+  | no street | | | | | | | 0.06 | the rest |
+
+  Shares in the street rows are of the lots that are not parking. Any other role: parking.
+- The draw is keyed on the tile's column, row and the seed (`lotSeed`), so a lot keeps its use while it stays empty
+  and its sector keeps its role. A building that replaces a lot takes all of its dressing.
+- Everywhere, no more than 2 parking lots join edge to edge (4-neighbour, across streets too). Lots are taken in row
+  order; one that would join a larger group becomes a pocket park. A lot can change use when a neighbouring lot is
+  built on, since the cap reads its neighbours.
+- A work yard needs works or rail within two tiles, or it is a pocket park.
+- Parking is drawn exactly as before (the plaza, pushed toward its street, askew in the old town). Every other use is
+  drawn square on its tile, every prop at least 1 m inside its edges (`INSET`), so nothing stands on a sidewalk or
+  within a metre of a kerb. Only its ground reaches the tile's edge, and only where it meets another open lot with no
+  street between. The ground is earth, its tint a blend in world space (one material, vertex colours), so open land
+  reads as one piece.
+- Pocket park, in one of four layouts picked by place so no two neighbours match: a walk between trees with a play
+  corner (sand, a slide, a climbing frame); a ring of trees round a lawn with benches; a small paved square with
+  planters and benches; or raised garden beds with trees behind. Each has a lamp with its pool. Sports court: a painted court with generic lines, a mesh cage at the ends or all round, two hoops or two
+  small goals, two floodlights with pools, people at the side. Food trucks: two to four code-built trucks, each with a cab
+  and windows, a band along its side, a lit hatch over a serving counter and its invented name lit on the roof; tables
+  and benches, static strings of bulbs on poles, people. Night market: four to six of the detail kit's
+  stalls (ADR-0020) round a lit aisle under strings of bulbs, people. Billboard: the roof billboard's frame and ads on
+  posts, its lit face to its street. Vacant: earth and low scrub, no debris. Work yard: as before (fence, hut,
+  containers two or three high, a truck or pipes, slabs, floodlights). Code-built from palette colours, merged per
+  material with the city; people through `g.userData.standing` (people.js). No real lights; nothing flashes.
+- A lot draws its grid lights only when the snapshot powers its tile (`on`). In a blackout, or outside every plant's
+  service area, every court floodlight, park lamp, billboard and yard light is dark.
+- **Generator light, a deliberate exception (owner decision, 2026-11-28).** Food trucks and night markets carry their
+  own generator: on a tile the grid does not serve they stay lit, a blackout included, with a generator box and
+  exhaust stack in a corner. Their light reads as off the grid: `generatorAmber` (warmer and dimmer than sodium),
+  smaller and fainter pools, and the hatches, bulbs and stall lamps in the same tone. On a powered tile they use the
+  grid's light and have no generator. This is consistent with ADR-0002: the snapshot's power flag describes grid
+  service, not every light source, and the renderer still draws only uses the snapshot leaves room for (an empty lot).
+- **Visitors (owner decision, 2026-11-28).** Every truck lot and market holds up to `VISIT_LOT` (3) groups of 2 to 5
+  people (`g.userData.visitors`). `people.js` `visitorPlan` brings them out whoever lives in the sector, within
+  `VISIT`: 45 people a sector and 180 in the city at density 1, each lot's first group before any lot's second. They
+  come out while their sector is active, scale with the crowd panel's density, and none with `?crowd=off`. Courts
+  and parks keep the residents' groups (`standing`).
+- No cranes or building-site props on empty lots: the snapshot decides where building happens (ADR-0002).
+- No change to lanes, signals, junctions or the ring road's bays.
+- Open points:
+  - Courts, billboards and parks stay dark off the grid; on v4 seed 7 most frontier courts and every billboard are.
+  - People at courts and parks still follow the sector's residents, so the frontier's courts and parks stay mostly empty.
+  - A frontier sector turning residential switches its lots from the frontier mix to parking and pocket parks in one
+    snapshot; the ground's seams also change when a neighbour is built on. Lamps and signals are not dressed by role
+    yet (both in `streets.js`).
+- Tests: `tests/js/lot_dressing.test.mjs`, `tests/js/visitors.test.mjs`.

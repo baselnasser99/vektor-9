@@ -28,13 +28,13 @@ export const TALL = 20; // floors; towers this tall get a crown (sim/rules.py TA
 export const TERRAIN = ['rail', 'park', 'works', 'road', 'site']; // laid out by the sim, never built on (sim/rules.py TERRAIN)
 
 // Market tiles are cybernetics shops: each gets a name (roof sign) and a short mark (corner sign), all invented.
-export const SHOPS = [['KUROTECH', 'KURO'], ['ZENKO TECH', 'ZENKO'], ['NEXA PARTS', 'NEXA'], ['TOKU WORKS', 'TOKU'],
+export const SHOPS = [['KUROTECH', 'KURO'], ['ZEVRIN TECH', 'ZEVRIN'], ['VEKRA PARTS', 'VEKRA'], ['TOKU WORKS', 'TOKU'],
   ['SEIRA CYBER', 'SEIRA'], ['VX9 REPAIR', 'VX9']];
 // Power plant operators (plant.js), on the sign over each plant's gate, all invented.
 export const OPERATORS = ['KALDRA GRID', 'TORVEK POWER', 'NOVRIN ENERGY', 'ULMARA GRID'];
-export const WORDS = ['ODEN 24', 'NOVA', 'VX9', 'KORU', 'SEIRA', 'ZENKO', 'NEXA', 'TOKU']; // invented sign text
+export const WORDS = ['ODEN 24', 'ODRYN', 'VX9', 'MIKORI', 'SEIRA', 'ZEVRIN', 'VEKRA', 'TOKU']; // invented sign text
 // Street food on the pedestrian walks (streets.js food): stall names and cafe names, all invented.
-export const FOOD = { noodle: ['NEO RAMEN', 'ODEN 24', 'KORU DUMPLING', 'NOODLE 9'], cart: ['HOT BUNS', 'ODEN 24', 'NOODLE 9'],
+export const FOOD = { noodle: ['NEO RAMEN', 'ODEN 24', 'MIKORI DUMPLING', 'NOODLE 9'], cart: ['HOT BUNS', 'ODEN 24', 'NOODLE 9'],
   grill: ['VAT BBQ', 'SOY GRILL', 'SKEWER 7'], drinks: ['ALGAE TEA', 'ICE KOFI', 'NEON SODA', 'SYNTH JUICE'] };
 export const CAFES = ['NIGHT KISSA', 'STATIC TEA', 'KOFI 9', 'BLACK SALT', 'CAFE NULL', 'LOW ORBIT'];
 // Invented corporations on the billboards (city.js billboards): brand, slogan, the product its ad shows

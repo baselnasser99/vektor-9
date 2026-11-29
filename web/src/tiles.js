@@ -8,7 +8,7 @@ import { box, cyl, outward, part, rng, signBoard } from './geometry.js';
 import { kitPart, streetLamp, tree } from './parts.js';
 import { lampPool } from './streets.js';
 import { ENTRANCE, HQ, siteFrame } from './headquarters.js';
-import { ADS, CAR_COLORS, F, SHOPS, TILE, WARM, WORDS, pick } from './world.js';
+import { ADS, BLOCK, CAR_COLORS, F, HALF, SHOPS, TILE, WARM, WORDS, pick } from './world.js';
 
 // Shop podium: concrete base with a lit shopfront, awning, sign and an LED strip. Dark during a blackout.
 export function podium(kit, g, rand, lit, warm, fw) {
@@ -86,6 +86,349 @@ function projector(kit, g, kind, [name, line, mark, ink, color], x, y, z, turn) 
   m.rotation.y = turn;
   g.add(m);
   return m;
+}
+
+// Empty lots (ADR-0012, amendment 2026-11-28): what each is drawn as, from its sector's role (masterplan.js), its
+// frontage and draws keyed on its place and the seed, so a lot keeps its dressing while it stays empty and a building
+// that replaces it takes all of it. LOTS: role -> { parking: share, [busiest frontage]: [kind, share]... }, the rest
+// of each row a pocket park; a role not listed parks cars. Frontage: 3 a walk, 2 a main street, the boulevard or the
+// ring road, 1 a local street, 0 none (the middle of an area, which stays green). A yard needs industry or works
+// within two tiles, else it is a park. Everywhere, parking never joins more than PARKING_RUN lots edge to edge (row
+// order decides): the rest become pocket parks.
+// lotPlan: tile -> { kind, front, joins, x, z }: front [dx, dz], the side facing its busiest street (null: none);
+// joins [-x, +x, -z, +z], whether its open ground runs on into the neighbouring empty lot on that side (no street
+// between, and neither is parking); x, z its centre (the ground's tint is a blend in world space).
+export const LOTS = {
+  frontier: { parking: 0.2,
+    3: [['market', 0.5], ['trucks', 0.3], ['court', 0.15]],
+    2: [['trucks', 0.3], ['court', 0.25], ['market', 0.2], ['billboard', 0.12], ['yard', 0.1]],
+    1: [['court', 0.45], ['trucks', 0.25], ['yard', 0.15], ['vacant', 0.05]],
+    0: [['vacant', 0.06]] },
+};
+export const PARKING_RUN = 2;
+const SIDES = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+const BUSY = { walk: 3, boulevard: 2, avenue: 2, street: 2, ring: 2, local: 1, oneway: 1, lane: 1 }; // how much a street front draws
+export const lotSeed = (col, row, seed) => (Math.imul(col + 1, 73856093) ^ Math.imul(row + 1, 19349663) ^ Math.imul(seed + 1, 83492791)) >>> 0;
+export function lotPlan(snap, layout, hq) {
+  const { n, cross, kindAt, pos } = layout, S = n / BLOCK, plan = new Map(), up = new Map(), size = new Map();
+  const find = (i) => (up.get(i) === i ? i : find(up.get(i)));
+  // What runs along side [dx, dz] of tile (col, row): a corridor's kind there, or null where the next tile abuts it.
+  const street = (col, row, [dx, dz]) => {
+    const t = dx ? col : row, d = dx || dz;
+    if (t % HALF !== (d < 0 ? 0 : HALF - 1)) return null;
+    return kindAt(cross[(t + (d > 0 ? 1 : 0)) / HALF], dx ? 'z' : 'x', pos(dx ? row : col)) ?? 'edge';
+  };
+  const industry = (col, row) => { // works or rail within two tiles (city.js's industry test)
+    for (let r = Math.max(0, row - 2); r <= Math.min(n - 1, row + 2); r++) {
+      for (let c = Math.max(0, col - 2); c <= Math.min(n - 1, col + 2); c++) if (['works', 'rail'].includes(snap.tiles[r * n + c].k)) return true;
+    }
+    return false;
+  };
+  snap.tiles.forEach((t, i) => {
+    if (t.k !== 'lot' || hq?.tiles.has(i)) return;
+    const col = i % n, row = Math.floor(i / n), role = layout.plan.roles[Math.floor(row / BLOCK) * S + Math.floor(col / BLOCK)];
+    const draw = rng(lotSeed(col, row, snap.seed)), mix = LOTS[role], first = draw(), second = draw();
+    const [busy, front] = SIDES.map((side) => [BUSY[street(col, row, side)] ?? 0, side]).sort((a, b) => b[0] - a[0])[0];
+    let kind = !mix || first < mix.parking ? 'parking' : 'park';
+    if (kind === 'parking') { // the parking groups it would join: its west and north neighbours' (the others come later)
+      const groups = [...new Set([col > 0 && i - 1, row > 0 && i - n].filter((j) => j !== false && plan.get(j)?.kind === 'parking').map(find))];
+      const joined = 1 + groups.reduce((a, g) => a + size.get(g), 0);
+      if (joined > PARKING_RUN) kind = 'park';
+      else {
+        up.set(i, i);
+        size.set(i, joined);
+        for (const g of groups) up.set(g, i);
+      }
+    } else {
+      let r = second;
+      kind = mix[busy].find(([, p]) => (r -= p) < 0)?.[0] ?? 'park';
+      if (kind === 'yard' && !industry(col, row)) kind = 'park';
+    }
+    plan.set(i, { kind, front: busy ? front : null, joins: null, x: pos(col), z: pos(row), layout: (col + 2 * row) % 4 }); // layout: no two 4-neighbours alike
+  });
+  for (const [i, lot] of plan) {
+    const col = i % n, row = Math.floor(i / n);
+    lot.joins = SIDES.map(([dx, dz]) => {
+      const [c, r] = [col + dx, row + dz], other = c >= 0 && c < n && r >= 0 && r < n && plan.get(r * n + c);
+      return lot.kind !== 'parking' && !!other && other.kind !== 'parking' && street(col, row, [dx, dz]) === null;
+    });
+  }
+  return plan;
+}
+
+// An empty lot as lotPlan dresses it, square on its tile and held INSET m inside its edges, so nothing stands on a
+// sidewalk or within a metre of a kerb (an alley has no sidewalk); only the ground runs on to the tile's edge where
+// it joins the next lot's. Parking is the plaza below, placed as it always was (city.js). The ground is earth, its
+// tint blended in world space (EARTH), so open land reads as one piece. Everything with a front has it to its street
+// (+z in `face`). Pocket park, one of four layouts (lot.layout): a walk between trees with a play corner, a ring of
+// trees round a lawn, a small paved square, or raised garden beds; each with benches and a lamp. Sports court: a
+// painted court with its lines, a mesh cage, two hoops or two small goals, two floodlights, people by the side. Food
+// trucks: two to four trucks (cab, windows, a lit hatch over a counter, a lit name on the roof) round tables, strings
+// of bulbs. Night market: four to six of the kit's stalls round an aisle under strings of bulbs. Billboard: the roof
+// billboard's frame and ads on posts. Vacant: earth and low scrub. Work yard: dark gravel, a fence, a hut, containers
+// stacked two or three high, a truck or pipes, slabs, floodlights. People stand about where g.userData.standing says
+// (residents) and, at trucks and markets, g.userData.visitors (people.js; paving tops at 0.2, as the court's). Off the
+// grid (a blackout included) every grid light is dark; trucks and markets run their own generator instead, in its
+// dimmer, warmer light (ADR-0012).
+export const INSET = 1;
+const PIPE = cyl(0.3, 0.3, 4, 10), WHEEL = cyl(0.45, 0.45, 0.3, 10), SCRUB = new THREE.DodecahedronGeometry(1, 0);
+const RIM = new THREE.TorusGeometry(0.23, 0.025, 4, 12).rotateX(Math.PI / 2), CIRCLE = new THREE.RingGeometry(1.1, 1.18, 24).rotateX(-Math.PI / 2);
+const AWNINGS = [palette.deepRed, palette.armorWhite, palette.hazardPaint, palette.warningYellow]; // market.js's, less its olive
+const EXHAUST = cyl(0.07, 0.07, 1.2, 6), BULB = box(0.09, 0.09, 0.09, 0);
+let genPools; // a generator's pool: warmer, fainter than the grid's sodium (streets.js lampPool)
+const genPool = () => {
+  if (!genPools) (genPools = Object.assign(lampPool().clone(), { opacity: 0.11 })).color.set(palette.generatorAmber);
+  return genPools;
+};
+export const VISIT_LOT = 3; // visitor groups a truck lot or market holds at most (people.js caps them by sector and city)
+const earths = new WeakMap(), SAND = new THREE.Color(palette.nightSand), OLIVE = new THREE.Color(palette.oliveGrey);
+// The open ground's tint at (x, z): dust to grey-green, slow across the city, the same where two lots meet.
+const EARTH = (x, z) => Math.min(1, Math.max(0, 0.45 + 0.4 * Math.sin(x * 0.019 + z * 0.007) * Math.cos(z * 0.023 - x * 0.011)));
+export function emptyLot(kit, lot, rand, lit) {
+  const { kind, front, joins } = lot;
+  if (kind === 'parking') return plaza(kit, rand, lit);
+  const g = new THREE.Group(), h = TILE / 2 - INSET, f = h - 0.1, T = TILE / 2; // f: a fence's line
+  g.userData.lot = kind;
+  const [x0, x1, z0, z1] = [joins[0] ? -T : -h, joins[1] ? T : h, joins[2] ? -T : -h, joins[3] ? T : h];
+  if (kind === 'yard') part(g, box(x1 - x0, 0.06, z1 - z0, 0), kit.concrete(palette.blackenedConcrete), (x0 + x1) / 2, 0.03, (z0 + z1) / 2).name = 'ground';
+  else { // one flat sheet, its corners tinted where they lie (one material for every lot, vertex colours: merge.js)
+    const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0.06, (z0 + z1) / 2), p = geo.attributes.position, c = new THREE.Color();
+    geo.setAttribute('color', new THREE.Float32BufferAttribute([...Array(p.count)].flatMap((_, k) => c.copy(SAND).lerp(OLIVE, EARTH(lot.x + p.getX(k), lot.z + p.getZ(k))).toArray()), 3));
+    if (!earths.has(kit)) earths.set(kit, Object.assign(kit.concrete(palette.glare).clone(), { vertexColors: true }));
+    part(g, geo, earths.get(kit)).name = 'ground';
+  }
+  // The street side (front) turned to +z; with no street, a quarter turn from the draws.
+  const face = new THREE.Group();
+  face.rotation.y = front ? outward(front[0] ? 'x' : 'z', front[0] || front[1]) : Math.floor(rand() * 4) * (Math.PI / 2);
+  g.add(face);
+  const leaf = kit.concrete(palette.mistTeal), dark = kit.steel(palette.charcoal, 0.6), seat = kit.steel(palette.charcoal, 0.8);
+  // Trucks and markets run their own generator off the grid (ADR-0012): lit when the tile is not, in its own dimmer, warmer light.
+  const gen = !lit && (kind === 'trucks' || kind === 'market'), lamp = gen ? kit.glow(palette.generatorAmber, 0.9) : null;
+  const slate = kit.concrete(palette.slate), warm = lit ? kit.glow(palette.agedAmber, 1.2) : gen ? lamp : dark, standing = (g.userData.standing = []);
+  const visitors = (g.userData.visitors = []); // groups that come for the food, whoever lives near (people.js visitors)
+  const at = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const stand = (x, z, count) => { // people at (x, z) in face's frame, kept in the tile's (people.js)
+    at.set(x, 0, z).applyAxisAngle(up, face.rotation.y);
+    if (kind !== 'trucks' && kind !== 'market') standing.push([at.x, at.z, count]);
+    else if (visitors.length < VISIT_LOT) visitors.push([at.x, at.z, count]);
+  };
+  const pool = (parent, r, x, z) => (lit || gen) && (part(parent, new THREE.CircleGeometry(gen ? r * 0.7 : r, 20), gen ? genPool() : lampPool(), x, 0.22, z).rotation.x = -Math.PI / 2);
+  const generator = (x, z) => { // a generator in the corner: a box with a hazard band, a short exhaust stack, its steady running lamp
+    part(face, box(1.3, 0.9, 0.8, 0), dark, x, 0.65, z).name = 'generator';
+    part(face, box(1.32, 0.12, 0.82, 0), kit.steel(palette.hazardPaint, 0.7), x, 0.85, z);
+    part(face, EXHAUST, dark, x - 0.4, 1.7, z - 0.15);
+    part(face, box(0.3, 0.1, 0.03, 0), lamp, x + 0.35, 1.0, z + 0.42);
+  };
+  const scrub = (count, keep = () => true) => { // low, flat clumps in face's frame, only where keep allows
+    for (let k = 0; k < count; k++) {
+      const r = 0.3 + rand() * 0.5, x = (rand() * 2 - 1) * (f - 1.5), z = (rand() * 2 - 1) * (f - 1.5), turn = rand() * Math.PI;
+      if (!keep(x, z)) continue;
+      const m = part(face, SCRUB, leaf, x, 0.08, z);
+      m.scale.set(0.5 + r, 0.2, 0.5 + r * 0.8);
+      m.rotation.y = turn;
+    }
+  };
+  const fence = (parent, high, sides, gate) => { // see-through mesh on posts along sides (0 -x, 1 +z, 2 +x, 3 -z), gate's side open 4 m in the middle
+    const mesh = kit.veil(palette.slate, 0.3);
+    for (const s of sides) {
+      const runs = s === gate ? [[-f, -2], [2, f]] : [[-f, f]], side = new THREE.Group();
+      side.rotation.y = s * (Math.PI / 2) - Math.PI / 2;
+      parent.add(side);
+      for (const [a, b] of runs) {
+        for (let k = 0, m = Math.ceil((b - a) / 3); k <= m; k++) part(side, box(0.08, high, 0.08, 0), dark, a + ((b - a) * k) / m, high / 2, f);
+        part(side, box(b - a, 0.06, 0.06, 0), dark, (a + b) / 2, high - 0.05, f);
+        part(side, box(b - a, high - 0.3, 0.02, 0), mesh, (a + b) / 2, high / 2 + 0.05, f);
+      }
+    }
+  };
+  const string = (a, b, y) => { // a static string of bulbs every 0.6 m on a dark wire, from a to b ([x, z] in face's frame) at height y
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), m = part(face, box(len, 0.02, 0.02, 0), dark, (a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2);
+    m.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
+    for (let k = 0, n = Math.floor(len / 0.6); k < n; k++) {
+      const u = (k + 0.5) / n;
+      part(face, BULB, warm, a[0] + (b[0] - a[0]) * u, y - 0.1, a[1] + (b[1] - a[1]) * u);
+    }
+  };
+  const pole = (x, z, y) => part(face, box(0.1, y, 0.1, 0), dark, x, y / 2, z);
+  const paving = () => part(face, box(2 * h, 0.2, 2 * h, 1), slate, 0, 0.1, 0); // its top at 0.2, where people.js stands groups
+
+  if (kind === 'vacant') scrub(3 + Math.floor(rand() * 10));
+  if (kind === 'billboard') { // the roof billboard's frame and ads (dress, above), on posts by the street
+    scrub(2 + Math.floor(rand() * 8), (x, z) => z < 1.5);
+    const [name, line, mark, ink, color] = pick(rand, ADS);
+    for (const x of [-3.5, 3.5]) part(face, box(0.3, 8, 0.3, 1), kit.steel(palette.charcoal), x, 4, 3.5);
+    part(face, box(9, 4.5, 0.4, 1), kit.steel(palette.graphite, 0.6), 0, 10, 3.5);
+    const shown = lit ? kit.corp(name, line, mark, 512, 256, ink, color) : dark;
+    for (const s of [-1, 1]) part(face, new THREE.PlaneGeometry(8.6, 4.1), shown, 0, 10, 3.5 + s * 0.21).rotation.y = s < 0 ? Math.PI : 0;
+  }
+  if (kind === 'park') { // one of four layouts (lot.layout), so neighbouring parks differ; lamps only on the grid
+    const path = kit.concrete(palette.roseGrey), planter = kit.concrete(palette.gunmetal), toy = [palette.hazardPaint, palette.warningYellow].map((c) => kit.steel(c, 0.7));
+    const plant = (x, z, tall, raised) => { // a tree, on the ground or in a planter
+      const holder = new THREE.Group();
+      face.add(holder);
+      if (raised) {
+        part(face, box(1.5, 0.55, 1.5, 1), planter, x, 0.335, z);
+        holder.position.y = 0.6;
+      }
+      tree(kit, holder, x, z, tall);
+    };
+    const bench = (x, z, turn, y = 0.06) => (part(face, box(1.8, 0.45, 0.5, 1), seat, x, y + 0.225, z).rotation.y = turn); // y: what it stands on
+    const light = (x, z, turn, r = 2.2) => {
+      const head = streetLamp(kit, face, x, z, turn, lit);
+      pool(face, r, head.x, head.z);
+    };
+    if (lot.layout === 0) { // a walk with trees either side and a play corner: sand, a slide, a climbing frame
+      const j = (rand() - 0.5) * 1.6;
+      part(face, box(2 * h, 0.2, 2, 1), path, 0, 0.1, j);
+      if (front) part(face, box(2, 0.2, h - j - 1, 1), path, 0, 0.1, (h + j + 1) / 2); // a spur to the street
+      const spots = [[-4, j - 3.4], [0, j - 3.4], [4, j - 3.4], [-4, j + 3.4]].concat(front ? [] : [[0, j + 3.4]]);
+      for (const [x, z] of spots.slice(0, 3 + Math.floor(rand() * 2))) plant(x, z, 4.5 + rand(), rand() < 0.4);
+      part(face, box(3.2, 0.1, 3.2, 0), kit.concrete(palette.nightSand), 3.9, 0.11, j + 3.5);
+      part(face, box(0.6, 1.5, 0.6, 0), toy[0], 3, 0.85, j + 2.6); // the slide's tower and its chute
+      part(face, box(0.5, 0.05, 2.3, 0), toy[1], 3, 0.9, j + 3.9).rotation.x = 0.55;
+      for (const [x, z] of [[4.2, j + 2.4], [5.2, j + 2.4], [4.2, j + 3.4], [5.2, j + 3.4]]) part(face, box(0.08, 1.6, 0.08, 0), toy[1], x, 0.9, z);
+      for (const z of [j + 2.4, j + 3.4]) part(face, box(1.08, 0.08, 0.08, 0), toy[0], 4.7, 1.7, z);
+      bench(-2, j + 1.35, 0);
+      light(-2, j - 1.35, -Math.PI / 2);
+      if (rand() < 0.5) stand(0, j, 2 + Math.floor(rand() * 2));
+    } else if (lot.layout === 1) { // a ring of trees round a lawn, benches facing in, a lamp over it
+      part(face, new THREE.CircleGeometry(3.3, 24).rotateX(-Math.PI / 2), leaf, 0, 0.08, 0);
+      const turn = rand() * Math.PI, count = 5 + Math.floor(rand() * 2);
+      for (let k = 0; k < count; k++) {
+        const a = turn + (k * Math.PI * 2) / count;
+        plant(Math.cos(a) * 4.3, Math.sin(a) * 4.3, 4.3 + rand() * 0.6, false);
+      }
+      for (const a of [turn + Math.PI / count, turn + Math.PI / count + Math.PI]) bench(Math.cos(a) * 3.9, Math.sin(a) * 3.9, Math.PI / 2 - a); // along the ring
+      light(0, -2.2, -Math.PI / 2);
+    } else if (lot.layout === 2) { // a small paved square: planters with trees at its corners, benches facing in, people about
+      part(face, box(9, 0.2, 9, 1), path, 0, 0.1, 0);
+      for (const x of [-4.4, 4.4]) for (const z of [-4.4, 4.4]) plant(x, z, 4.5, true);
+      for (const [x, z, turn] of [[0, -3.6, 0], [0, 3.6, 0], [-3.6, 0, Math.PI / 2], [3.6, 0, Math.PI / 2]]) if (rand() < 0.75) bench(x, z, turn, 0.2);
+      light(2.2, -2.2, Math.PI);
+      if (rand() < 0.7) stand(-0.8, 0.8, 2 + Math.floor(rand() * 3));
+    } else { // garden beds: three raised beds planted low, gravel between, trees at the back
+      part(face, box(10, 0.2, 7.6, 1), path, 0, 0.1, 0.6);
+      for (const x of [-3.2, 0, 3.2]) {
+        part(face, box(1.4, 0.45, 6, 1), planter, x, 0.425, 1);
+        for (let k = 0; k < 4; k++) {
+          const m = part(face, SCRUB, leaf, x + (rand() - 0.5) * 0.4, 0.68, -1.2 + k * 1.45);
+          m.scale.set(0.5, 0.35 + rand() * 0.2, 0.6);
+          m.rotation.y = rand() * Math.PI;
+        }
+      }
+      for (const x of [-4.6, 0, 4.6]) if (x || rand() < 0.5) plant(x, -4.5, 4.4 + rand() * 0.4, false);
+      bench(-4.4, 2.5, Math.PI / 2, 0.2);
+      light(1.6, 4.4, Math.PI / 2, 2);
+    }
+  }
+  if (kind === 'court') { // court along x, the street at +z; cage at both ends, sometimes all round (gate on the street side)
+    paving();
+    const paint = kit.concrete(palette.facadeBlue), line = kit.steel(palette.armorWhite, 0.7);
+    part(face, box(10.4, 0.02, 7.2, 0), paint, 0, 0.21, 0);
+    for (const [w, d, x, z] of [[10, 0.08, 0, 3.4], [10, 0.08, 0, -3.4], [0.08, 6.8, 5, 0], [0.08, 6.8, -5, 0], [0.08, 6.8, 0, 0]]) part(face, box(w, 0.02, d, 0), line, x, 0.225, z);
+    part(face, CIRCLE, line, 0, 0.226, 0);
+    fence(face, 4, rand() < 0.5 ? [0, 2] : [0, 1, 2, 3], 1);
+    const frame = kit.steel(palette.armorWhite, 0.7);
+    if (rand() < 0.6) for (const s of [-1, 1]) { // hoops: a post, a board, a rim
+      part(face, box(0.15, 3.3, 0.15, 0), dark, s * 5.6, 1.85, 0);
+      part(face, box(0.08, 1, 1.6, 0), frame, s * 5.45, 3.3, 0);
+      part(face, RIM, kit.steel(palette.hazardPaint, 0.7), s * 5.15, 3.05, 0);
+    }
+    else for (const s of [-1, 1]) { // small goals: two posts and a bar
+      for (const z of [-1, 1]) part(face, box(0.08, 1.2, 0.08, 0), frame, s * 5.3, 0.8, z);
+      part(face, box(0.08, 0.08, 2.08, 0), frame, s * 5.3, 1.4, 0);
+    }
+    for (const s of [-1, 1]) { // floodlights at the middle of each side, their pools on the court
+      const head = streetLamp(kit, face, 0, s * 5.4, s < 0 ? -Math.PI / 2 : Math.PI / 2, lit);
+      pool(face, 2.2, head.x, head.z);
+    }
+    for (const x of [-3.5, 3.5]) if (rand() < 0.6) stand(x, 4.7, 2 + Math.floor(rand() * 3));
+  }
+  if (kind === 'trucks') { // two trucks at the back, hatches to the street, up to two more at the sides facing in
+    paving();
+    const truck = (x, z, turn) => { // a truck along its x, cab at +x, the hatch on its +z side
+      const t = new THREE.Group(), paint = pick(rand, AWNINGS), body = kit.steel(paint, 0.7), white = kit.steel(palette.armorWhite, 0.7);
+      const band = kit.steel(paint === palette.armorWhite ? palette.deepRed : palette.armorWhite, 0.7), glass = kit.steel(palette.graphite, 0.6);
+      t.position.set(x, 0, z);
+      t.rotation.y = turn;
+      face.add(t);
+      t.name = 'truck';
+      part(t, box(4.4, 2.3, 2.1, 1), body, -0.7, 1.8, 0);
+      part(t, box(4.42, 0.22, 2.12, 0), band, -0.7, 1.05, 0); // a band along its side
+      part(t, box(1.4, 1.7, 2, 1), body, 2.2, 1.5, 0); // the cab, its windscreen and side windows
+      part(t, box(0.05, 0.7, 1.7, 0), glass, 2.92, 1.95, 0);
+      for (const s of [-1, 1]) part(t, box(0.8, 0.55, 0.05, 0), glass, 2.25, 1.95, s * 1.01);
+      for (const [wx, wz] of [[-2, -0.9], [-2, 0.9], [2.2, -0.9], [2.2, 0.9]]) part(t, WHEEL, dark, wx, 0.5, wz).rotation.x = Math.PI / 2;
+      part(t, box(2.2, 0.9, 0.05, 0), lit ? kit.glow(palette.warmWindow, 1) : lamp, -0.7, 2.05, 1.06); // the hatch, lit inside
+      part(t, box(2.3, 0.08, 0.45, 0), white, -0.7, 1.55, 1.28); // its serving counter
+      part(t, box(2.4, 0.05, 0.8, 0), white, -0.7, 2.6, 1.45); // the flap over it
+      signBoard(t, 2.6, 0.6, 0.12, dark, kit.sign(pick(rand, WORDS), pick(rand, WARM)), -0.7, 3.35, 0, 0, true); // its name on the roof
+    };
+    truck(-3, -3.9, 0);
+    truck(3, -3.9, 0);
+    const more = Math.floor(rand() * 3);
+    if (more > 0) truck(4.8, 1.8, -Math.PI / 2);
+    if (more > 1) truck(-4.8, 1.8, Math.PI / 2);
+    for (const [x, z] of [[-1.6, 0.6], [1.6, 0.6], [0, 3]]) if (rand() < 0.75) { // a table and a bench
+      part(face, box(1, 0.06, 1, 0), seat, x, 0.95, z);
+      part(face, box(0.12, 0.72, 0.12, 0), dark, x, 0.56, z);
+      part(face, box(1.4, 0.45, 0.4, 0), seat, x, 0.425, z + 0.9);
+    }
+    for (const x of [-3, 3]) pole(x, 5, 3.6);
+    pole(0, -1.8, 3.6);
+    string([-3, 5], [3, 5], 3.5);
+    string([-3, 5], [0, -1.8], 3.5);
+    string([3, 5], [0, -1.8], 3.5);
+    pool(face, 2.5, 0, 1.6);
+    if (gen) generator(-1.8, 5);
+    for (const [x, z] of [[-2.4, 2.6], [2.4, 2.6], [1.8, -1.6]]) if (rand() < 0.65) stand(x, z, 2 + Math.floor(rand() * 3));
+  }
+  if (kind === 'market') { // three stalls at the back facing the street, one to three at the sides facing in, the aisle lit
+    paving();
+    const stall = (x, z, turn, k) => kitPart(kit, face, 'stall', { counter: kit.steel(k % 2 ? palette.armorWhite : palette.graphite, 0.6),
+      goods: kit.steel(palette.slate, 0.6), frame: kit.steel(palette.graphite, 0.6), awning: kit.steel(pick(rand, AWNINGS), 0.7), lit: warm }, x, 0.2, z, turn);
+    [-3.4, 0, 3.4].forEach((x, k) => stall(x, -4.8, 0, k));
+    const sides = [[4.8, -0.5, -Math.PI / 2], [-4.8, -0.5, Math.PI / 2], [4.8, 2.8, -Math.PI / 2]].slice(0, 1 + Math.floor(rand() * 3));
+    sides.forEach(([x, z, turn], k) => stall(x, z, turn, k + 1));
+    for (const x of [-3.1, 3.1]) pole(x, 4.6, 3.6);
+    string([-3.1, 4.6], [-3.1, -3.2], 3.4);
+    string([3.1, 4.6], [3.1, -3.2], 3.4);
+    string([-3.1, 4.6], [3.1, 4.6], 3.4);
+    for (const z of [-1.8, 1.6]) string([-3.1, z], [3.1, z], 3.2);
+    for (const x of [-1.7, 1.7]) pool(face, 2.2, x, -2);
+    pool(face, 2.4, 0, 2.2);
+    if (gen) generator(-4.9, 4.9);
+    for (const [x, z] of [[-1.8, -1.4], [1.8, -1.4], [0, 1], [-1.8, 3.4], [1.8, 3.4]]) if (rand() < 0.75) stand(x, z, 2 + Math.floor(rand() * 4));
+  }
+  if (kind !== 'yard') return g;
+  fence(g, 2.2, [0, 1, 2, 3], Math.floor(rand() * 4));
+  const yard = new THREE.Group(), sheet = kit.mat('box_profile_metal_sheet', palette.gunmetal); // the yard's layout, turned as a whole
+  yard.rotation.y = Math.floor(rand() * 4) * (Math.PI / 2);
+  g.add(yard);
+  part(yard, box(2.4, 2.6, 4.8, 1), sheet, -4, 1.3, -2.5); // the site hut, its window to +x
+  part(yard, box(0.05, 0.7, 1.6, 0), lit ? kit.glow(palette.warmWindow, 1) : kit.glass(palette.charcoal), -2.78, 1.6, -2.5);
+  const box20 = box(2.4, 2.6, 6, 1), paint = [palette.brick, palette.slate].map((c) => kit.mat('rusty_corrugated_iron', c)), high = 2 + Math.floor(rand() * 2);
+  for (let k = 0; k < high; k++) part(yard, box20, pick(rand, paint), 4, 1.3 + k * 2.6, -1.5); // a stack two or three high
+  if (lit && rand() < 0.6) for (const z of [-4.3, 1.3]) part(yard, box(0.4, 0.2, 0.4, 0), kit.glow(palette.sodium, 2), 4, high * 2.6 + 0.1, z); // lamps on top
+  if (rand() < 0.6) part(yard, box20, pick(rand, paint), 2, 1.3, 4).rotation.y = Math.PI / 2;
+  if (rand() < 0.5) { // a box truck parked by the hut, nose to +z
+    const body = kit.steel(pick(rand, [palette.slate, palette.gunmetal]), 0.6);
+    part(yard, box(2.2, 2.6, 3.6, 1), body, -4.2, 1.9, 1.9);
+    part(yard, box(2.1, 1.9, 1.5, 1), dark, -4.2, 1.55, 4.5);
+    for (const [x, z] of [[-5.15, 1], [-3.25, 1], [-5.15, 4.5], [-3.25, 4.5]]) part(yard, WHEEL, dark, x, 0.45, z).rotation.z = Math.PI / 2;
+  } else {
+    const pipes = kit.steel(palette.graphite, 0.8);
+    [[0, 0], [1, 0], [2, 0], [0.5, 1], [1.5, 1], [1, 2]].forEach(([u, v]) => { // pipes, three, two and one
+      part(yard, PIPE, pipes, -3.5, 0.3 + v * 0.52, 2.9 + u * 0.6).rotation.z = Math.PI / 2;
+    });
+  }
+  for (let k = 0, m = 2 + Math.floor(rand() * 3); k < m; k++) part(yard, box(2.5, 0.2, 1.2, 0), slate, 0, 0.1 + k * 0.22, -3.5);
+  const lights = rand() < 0.5 ? [[-1.2, 1.2, 0]] : [[-1.2, 1.2, 0], [1.2, -1.2, Math.PI]]; // a column at (x, z), its arm turned
+  for (const [x, z, turn] of lights) {
+    const head = streetLamp(kit, yard, x, z, turn, lit);
+    pool(yard, 3, head.x, head.z);
+  }
+  return g;
 }
 
 // Empty lot as a small plaza: paving, parked cars (some of them taxis), sometimes a kiosk with a sign. The cars are
