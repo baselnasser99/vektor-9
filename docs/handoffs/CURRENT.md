@@ -1,11 +1,15 @@
 # Current handoff | Vektor-9
 
-Updated: 2026-11-29 17:47 (+02:00)
-Milestone: M1 (the city goes live). S1 done (PR #65 merged, ADR-0017 Proposed). Traffic step 1 done (PR #66). Line endings and the flaky-test deadline done (PR #67). Road arrows from the lane graph done (PR #68). Road readability done (PR #69). Interchange paint and the ramp crossings test done (PR #70); its low-end work was reverted. Median ramp landings done (PR #71). Loop landings done (PR #72). Sweep landings done (PR #73). Landing polish done (PR #74). Parapet black screen fixed (PR #75). Signal lenses fixed (PR #76). Geometry checks for every built mesh (PR #77). Dead-end stubs closed (PR #78). HQ court paving (PR #79). Code-built power plants (PR #80). Code-built market halls and sign fix (PR #81). Blender detail kit (PR #82). Court kiosks from the detail kit (PR #83). HQ court dressing (PR #84). Facade variants (PR #85). Local server burst fix (PR #86). Frontier dressing (PR #87). The sim is at SIM_VERSION 4, schema 6. Nothing is deployed
-Branch: `main` at this handoff commit, on top of `b90183e` (the #87 merge)
-Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT_PLAN.md`, `AWS_*.md`, `URBAN_*`, `urban-audit/`) unless the owner has removed them (see Kept). `snapshots/` (v4) not gitignored (see open items), `snapshots-v3/`, `snapshots-v2/` and `snapshots-v1/` are shared: don't clean them
+Updated: 2026-11-30 02:41 (+02:00)
+Milestone: M1 (the city goes live). S1 done (PR #65 merged, ADR-0017 Proposed). Traffic step 1 done (PR #66). Line endings and the flaky-test deadline done (PR #67). Road arrows from the lane graph done (PR #68). Road readability done (PR #69). Interchange paint and the ramp crossings test done (PR #70); its low-end work was reverted. Median ramp landings done (PR #71). Loop landings done (PR #72). Sweep landings done (PR #73). Landing polish done (PR #74). Parapet black screen fixed (PR #75). Signal lenses fixed (PR #76). Geometry checks for every built mesh (PR #77). Dead-end stubs closed (PR #78). HQ court paving (PR #79). Code-built power plants (PR #80). Code-built market halls and sign fix (PR #81). Blender detail kit (PR #82). Court kiosks from the detail kit (PR #83). HQ court dressing (PR #84). Facade variants (PR #85). Local server burst fix (PR #86). Frontier dressing (PR #87). ADR pointers (PR #88). The sim is at SIM_VERSION 4, schema 6. Nothing is deployed
+Branch: `main` at this handoff commit, on top of `f2758f5` (the #88 merge)
+Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT_PLAN.md`, `AWS_*.md`, `URBAN_*`, `urban-audit/`) unless the owner has removed them (see Kept). `snapshots/` (v4, ignored by `.gitignore`), `snapshots-v3/`, `snapshots-v2/` and `snapshots-v1/` are shared: don't clean them
 
 ## Done (verified)
+- State after #88: `main` at `f2758f5f249efc58ca53dfe2b5155af08070a14c` (#88 ADR pointers) on `da71d90` (the previous handoff). SIM_VERSION 4, schema 6, nothing deployed. First visit unchanged (no `web/` change).
+- PR #88 (merge `f2758f5`, head `790f85f`, CI passed): ADR-0018 and ADR-0019 each get one line pointing to ADR-0020 for their detail parts. Docs only.
+- `snapshots/` is ignored: in the main checkout `git check-ignore -v snapshots/004032.json` matches `.gitignore:27` and `git status --ignored` shows `!! snapshots/`. The earlier "not gitignored" note came from `git check-ignore snapshots` on a path that did not exist, which a directory-only pattern cannot match.
+- Cleanup (2026-11-30): 52 merged local branches deleted with `git branch -d`, plus `adr-pointers` after #88. 26 clean worktrees whose HEAD is in origin/main removed with `git worktree remove`, then `git worktree prune`; 7 of them left empty folders that Windows kept locked (their files are gone and they are unregistered).
 - State after #87: `main` at `b90183ef2b1c35134bac5fd01739651d6e351255` (#87 frontier dressing) on `dbe43de` (the previous handoff). SIM_VERSION 4, schema 6, nothing deployed. First visit +27,303 B (+8,694 B gzip), all JS (`showcase.js` changed by 1 B too, sample page only).
 - PR #87 (merge `b90183e`, head `fe36cb9`, CI passed): frontier dressing, renderer only. No sim, snapshot or lane change: `tests/fixtures/lane-moves-seed7.json` unchanged, the left-turn checks pass.
   - The frontier role comes from `masterplan.js` (ADR-0012). `tiles.js` `lotPlan` gives each empty frontier lot a use by its busiest frontage (walk, main, local, none): pocket parks with four layouts (neighbours never alike), sports courts, food trucks, night markets and billboards; yards only within 2 tiles of industry or rail; at most one lot in ten vacant (world-space ground tint, no debris); about a fifth parking. `emptyLot` draws them. Snapshot unchanged: the lots stay empty.
@@ -214,13 +218,10 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 - The HQ-to-court crossing: the nearest lit avenue crossings on v3 seed 7 are at z -144.4 and z -301.6, about 75 m and 82 m from the HQ line at z -219.5; a walk-only signal at z -219.5 changes the pinned traffic numbers.
 
 ## Kept, for the owner to decide
-- Removal commands were given to the owner for the root duplicates and for the merged branches and worktrees; status is unconfirmed until the owner says so. Nothing has been deleted by a session.
-  - Root duplicates: 24 root files are byte-identical to the committed `docs/proposals/` blobs. `URBAN_DEPENDENCIES.md` and `urban-audit/make_plan.py` differ: they are older versions still using the root paths.
-  - Merged local branches: `claude/pickup-92c597`, `infra-s1-core`, `rigid-props`, `sim-v4-growth`, `street-design-adr`, `tidy-perf`, `traffic-left-turns`, `chore/gitattributes-test-deadline`, and session branches `fix/*`.
-  - Merged, clean worktrees: `city-preview-2a14c8`, `city-preview-pickup-860447`, `cleanup-weighted-growth-f1a11e`, `merge-pr-64-snapshots-v4-4f8dc7`, `s1-cdk-core-stack-7b38ab`, `street-design-adr-249ca5`, `traffic-left-turns-fix-d692a8`.
-- Undecided: unmerged branches `blender-plant` (local), `claude/highway-interchange-adr-0011-fa5fef`, `claude/keen-kilby-474fe2`, `claude/musing-bouman-ca762f`, `claude/train-station-fd11db`, `local/handoff-history`, `perf-far-lods`; the detached, unmerged worktree `pickup-cb1bc0`.
-- Undecided: merged but dirty worktrees (one uncommitted change each) `cyberpunk-pedestrian-system-93ab30` (`tidy-perf`), `musing-bouman-ca762f` (`rigid-props`), `pickup-92c597` (`claude/pickup-92c597`).
-- Empty worktree folders that Windows kept locked.
+- Root duplicates: 24 root files are byte-identical to the committed `docs/proposals/` blobs. `URBAN_DEPENDENCIES.md` and `urban-audit/make_plan.py` differ: they are older versions still using the root paths. Not touched by a session.
+- Unmerged local branches (kept): `blender-plant`, `claude/highway-interchange-adr-0011-fa5fef`, `claude/keen-kilby-474fe2`, `claude/musing-bouman-ca762f`, `claude/train-station-fd11db`, `dead-end-08` (parked), `local/handoff-history`, `perf-far-lods`.
+- Worktrees kept: dirty (one uncommitted change each) `cyberpunk-pedestrian-system-93ab30` (`tidy-perf`), `musing-bouman-ca762f` (`rigid-props`), `pickup-92c597` (`claude/pickup-92c597`), so those three merged branches stay too; HEAD not in origin/main `blender-tower-asset-ebe299`, `highway-interchange-adr-0011-fa5fef`, `pickup-cb1bc0`; in use `frontier-dressing-prototype-555fe7`, `exchange-runner-7d1492`.
+- Empty worktree folders that Windows kept locked: `blender-detail-kit-422111`, `buildings-plants-market-halls-11d35d`, `buildings-plants-market-halls-298868`, `court-kiosks-inventory-proto-96535e`, `dead-end-hq-court-0465fe`, `hq-court-dressing-1b62dc`, `tower-house-variety-survey-177a41`, plus older ones.
 
 ## Conventions
 - The reviewer exchange lives in `.exchange/` at the repo root (local, excluded through `.git/info/exclude`; see its README). Never staged or committed.
@@ -234,7 +235,6 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 - Traffic outcomes change with lane sampling density (adding points to a lane, even on its own line, changes later traffic) and can expose the junction overlap at (293, -80). Keep new lane points on the existing chords where a lane's length must stay the same.
 
 ## Open
-- `snapshots/` is not gitignored in this checkout (`git check-ignore snapshots` finds no rule), so a copy in a worktree shows as untracked.
 - No v4 seed 3 fixture: the court tests run on seed 7 only; seed 3 was checked by hand. The frontier lot and visitor tests use v4 seed 7 and the v3 seed 3 fixture, which has no frontier.
 - Courts, billboards and frontier parks stay dark off the grid (owner decision, #87); most of the frontier at night is warm truck and market pockets among dark lots.
 - The ring park's lawn (`mistTeal`) reads as a dark disc from above.
@@ -243,7 +243,6 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 - The #83 kiosks sit on one tower view axis per seed (two on seed 7's -195.5, one on seed 3's 243.5), so only one axis per seed is fully open.
 - #84's frame time and draw calls were measured before the final pool change (pools fixed at 3 m; no new material).
 - The 278 plaza kiosks on v4 seed 7 still use the old code-built box. Rolling the kiosk part out to them needs a shared sign atlas first, to keep draw calls flat (ADR-0020 amendment, 2026-11-26).
-- ADR-0018 and ADR-0019 need a one-line pointer to ADR-0020 (their small parts are now the detail kit).
 - The fill's side reads as a plain tall wall from road level (polish later).
 - Known: a single zero normal anywhere becomes NaN in the half-float render target, and bloom spreads it across the frame (the #75 black screen; `merge.js` asserts against flat-scaled parts for the same reason).
 - ADR-0016 roadmap, renderer-only, in order: (1) left turns, done in PR #66; (2) the dead-end fix (stubs closed and dressed in PR #78; reopening parked); (3) the HQ-to-court crossing (parked; court paving done in PR #79); (4) priority junctions; (5) speeds and calming; (6) one-way pairs; (7) shared streets; (8) dressing by type; (9) walkers on mid streets.
@@ -252,7 +251,6 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 - Make the Node harness's use of `snapshots/` opt-in, so local and CI runs match.
 - Building variety: facade variants done (#85); massing variants for offices and luxury are next (lever 2 of the survey); later kit parts keep a download size budget, and the Blender skills apply there.
 - Facade tones read only faintly at view 16 (mostly dark glass at that distance); revisit after the massing variants.
-- Local branches `court-dressing`, `facade-variants`, `serve-threaded` and `frontier-dressing` (all merged) to delete in cleanup.
 - Skill hygiene: about 140 user-level skills of unconfirmed origin load in every session; review and prune.
 - S2 to S4. S2 must give every CDK-created function (the `BucketDeployment` handler included) an explicit log group with retention, or the template tests fail. S2 also adds a test that the staged Lambda asset has no CR bytes in its `.py` files.
 - Older checkouts keep CRLF working files until Git rewrites them; no test checks the working tree. See the pre-D1 rule under PR #67.
@@ -277,6 +275,7 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 - ADR-0011's interchange text may still describe the old slim barriers and the concrete deck; amend it in a later docs change.
 
 ## Checks
+- CI on PR #88 head `790f85f`: `lint-and-test` passed. Docs only: no local test run.
 - On `frontier-dressing` @ `fe36cb9` (same tree as `main` @ `b90183e`; every server stopped, no `snapshots/`):
   - Node suite → 348 tests: 342 passed, 0 failed, 6 todo.
   - pytest unchanged (no Python change), not rerun.
