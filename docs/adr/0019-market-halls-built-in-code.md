@@ -2,6 +2,8 @@
 
 **Status:** Accepted (2026-11-24)
 
+Detail parts for halls come from the Blender detail kit, see [ADR-0020](0020-blender-detail-kit.md).
+
 ## Context
 Since ADR-0005 every market tile drew one Blender model, KUROTECH (`tools/blender/market_hall.py`), scaled to the tile's footprint. It had the same three problems ADR-0018 found with the power plant:
 
