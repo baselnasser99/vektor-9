@@ -14,6 +14,7 @@ import { radialTexture } from './textures.js';
 import { glslColor } from './atmosphere.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HIGH, interchangeLanes } from './interchange.js';
+import { gateways } from './gateway.js';
 
 export const REACH = 1900; // metres from the centre to the end of the dunes; fog hides everything past ~1.5 km
 const SPRAWL = 420; // depth of the flat ring of packed dirt around the city, before the dunes rise
@@ -122,10 +123,11 @@ function dirtTracks(kit, root, edge, lines) {
 }
 
 // Highways climb from the city's ring road onto causeways and run to the horizon, with lamps every 150 m. They
-// carry the boulevard's three lanes each way (outOfTown).
+// carry the boulevard's three lanes each way (outOfTown). Each at-grade one gets a checkpoint at its ramp's top and
+// lane paint (gateway.js), which takes the place of its first lamps.
 const WIDE = 30;
-function highways(kit, root, edge, expressway) {
-  const concrete = kit.concrete(palette.gunmetal), slope = Math.atan2(DECK, RAMP);
+export function highways(kit, root, edge, expressway) { // exported for the tests (gateways.test.mjs)
+  const concrete = kit.concrete(palette.gunmetal), slope = Math.atan2(DECK, RAMP), ramps = {};
   for (const [ax, sign] of [['z', 1], ['z', -1], ['x', 1], ['x', -1]]) {
     const level = expressway && ax === 'x' && sign > 0, high = level ? HIGH : DECK; // off the expressway: no climb
     const start = level ? edge : edge + RAMP, len = REACH - start, mid = sign * (start + len / 2);
@@ -135,6 +137,7 @@ function highways(kit, root, edge, expressway) {
       const ramp = part(root, box(ax === 'z' ? WIDE : RAMP + 1, 1.2, ax === 'z' ? RAMP + 1 : WIDE, 0), concrete, rx, DECK / 2 - 0.3, rz);
       if (ax === 'z') ramp.rotation.x = -sign * slope;
       else ramp.rotation.z = sign * slope;
+      ramps[`${ax}${sign > 0 ? '+' : '-'}`] = ramp;
     }
     const [x, z] = along(mid);
     part(root, box(ax === 'z' ? WIDE : len, 1.2, ax === 'z' ? len : WIDE, 0), concrete, x, high, z);
@@ -144,13 +147,14 @@ function highways(kit, root, edge, expressway) {
     for (let t = 25; t < len; t += 50) {
       const [px, pz] = along(sign * (start + t));
       part(root, box(3, high, 3, 0), kit.concrete(palette.slate), px, high / 2, pz);
-      if (t % 150 !== 25) continue;
+      if (t % 150 !== 25 || (!level && t === 25)) continue; // the first: the checkpoint's canopy stands there
       for (const off of [-WIDE / 2, WIDE / 2]) {
         const [lx, lz] = ax === 'z' ? [off, pz] : [px, off];
         streetLamp(kit, deck, lx, lz, ax === 'z' ? (off < 0 ? 0 : Math.PI) : (off < 0 ? -Math.PI / 2 : Math.PI / 2));
       }
     }
   }
+  return gateways(kit, root, edge, RAMP, DECK + 0.6, expressway, ramps);
 }
 
 // The wasteland, densest by the city and thinning outward: boulders and dry scrub everywhere, abandoned cars and
