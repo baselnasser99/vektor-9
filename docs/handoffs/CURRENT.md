@@ -1,11 +1,18 @@
 # Current handoff | Vektor-9
 
-Updated: 2026-11-30 02:41 (+02:00)
-Milestone: M1 (the city goes live). S1 done (PR #65 merged, ADR-0017 Proposed). Traffic step 1 done (PR #66). Line endings and the flaky-test deadline done (PR #67). Road arrows from the lane graph done (PR #68). Road readability done (PR #69). Interchange paint and the ramp crossings test done (PR #70); its low-end work was reverted. Median ramp landings done (PR #71). Loop landings done (PR #72). Sweep landings done (PR #73). Landing polish done (PR #74). Parapet black screen fixed (PR #75). Signal lenses fixed (PR #76). Geometry checks for every built mesh (PR #77). Dead-end stubs closed (PR #78). HQ court paving (PR #79). Code-built power plants (PR #80). Code-built market halls and sign fix (PR #81). Blender detail kit (PR #82). Court kiosks from the detail kit (PR #83). HQ court dressing (PR #84). Facade variants (PR #85). Local server burst fix (PR #86). Frontier dressing (PR #87). ADR pointers (PR #88). The sim is at SIM_VERSION 4, schema 6. Nothing is deployed
-Branch: `main` at this handoff commit, on top of `f2758f5` (the #88 merge)
+Updated: 2026-12-01 22:07 (+02:00)
+Milestone: M1 (the city goes live). S1 done (PR #65 merged, ADR-0017 Proposed). Traffic step 1 done (PR #66). Line endings and the flaky-test deadline done (PR #67). Road arrows from the lane graph done (PR #68). Road readability done (PR #69). Interchange paint and the ramp crossings test done (PR #70); its low-end work was reverted. Median ramp landings done (PR #71). Loop landings done (PR #72). Sweep landings done (PR #73). Landing polish done (PR #74). Parapet black screen fixed (PR #75). Signal lenses fixed (PR #76). Geometry checks for every built mesh (PR #77). Dead-end stubs closed (PR #78). HQ court paving (PR #79). Code-built power plants (PR #80). Code-built market halls and sign fix (PR #81). Blender detail kit (PR #82). Court kiosks from the detail kit (PR #83). HQ court dressing (PR #84). Facade variants (PR #85). Local server burst fix (PR #86). Frontier dressing (PR #87). ADR pointers (PR #88). City gateways (PR #89). The sim is at SIM_VERSION 4, schema 6. Nothing is deployed
+Branch: `main` at this handoff commit, on top of `66d5f83` (the #89 merge)
 Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT_PLAN.md`, `AWS_*.md`, `URBAN_*`, `urban-audit/`) unless the owner has removed them (see Kept). `snapshots/` (v4, ignored by `.gitignore`), `snapshots-v3/`, `snapshots-v2/` and `snapshots-v1/` are shared: don't clean them
 
 ## Done (verified)
+- State after #89: `main` at `66d5f8382e8957e0c910c58e2cfbff3c91246d9f` (#89 city gateways) on `d15ed72` (the previous handoff). SIM_VERSION 4, schema 6, nothing deployed. Tests: Node 352 (346 pass, 6 todo); pytest unchanged (no Python change). First visit about 19.05 MB uncompressed (11.03 MB gzip): the #87 figure plus #89's +9,645 B (+3,924 B gzip).
+- PR #89 (merge `66d5f83`, head `5ea798f`, CI passed): city gateways, renderer only. No road-graph change: cars pass at speed; `tests/fixtures/lane-moves-seed7.json` unchanged, the left-turn checks pass.
+  - `web/src/gateway.js`, called from `desert.js` `highways` (now exported and returning the frames): on each at-grade arrival (z+, z-, x-; not the +x one off the expressway) a checkpoint on the causeway deck just past its ramp's top, 497 to about 541 m from the centre, beyond the sim's grid (437 m) and within the deck's 15 m half-width. The interchange's `ix_gantry` (scaled 0.94 across; VEKTOR-9 / CITY LIMIT inbound, OUTLANDS / NO SERVICES outbound, invented), a canopy on six columns with lit strips and fascia lines, three booths from the court kiosk part (ADR-0020, baked rather than instanced; no sign, boom or lane-side door), four raised barriers, 24 bollards, four lamps with pools on the deck. The causeway's first lamp pair is left out where the canopy stands. Lit off the grid, a blackout included.
+  - Boulevard lane paint in the city's cream from the ramp foot (laid on its slope) to 700 m past the ramp top, where it is lost in the haze from view 14; reflector posts every 25 m along it.
+  - Clearance: nearest part beside a lane 0.37 m (the shoulder bollards), lowest part over a lane 3.45 m above the deck (the gantry signs).
+  - Numbers on v4 seed 7 against `d15ed72`: desert triangles 397,678 to 441,406 (+43,728); draw calls +6 steady at views 16, 01 and the gateway view `6.6,8.3,610,4,9,520` (+11 on the startup frame); frame time (`?bench=1000x625`, median of 5 alternating loads) view 16 38.3 to 38.4 ms, view 01 37.6 to 37.8, gateway 44.1 to 44.3. Black share 0 % on every shot. Screenshots stay local.
+  - Tests: `tests/js/gateways.test.mjs` (v4 seed 7 fixture: every part at all three arrivals, past the city edge and on the deck, no part triangle inside a causeway lane envelope with the real gantry and kiosk geometry, paint on the deck or ramp top, same build twice). Style guide City gateways entry.
 - State after #88: `main` at `f2758f5f249efc58ca53dfe2b5155af08070a14c` (#88 ADR pointers) on `da71d90` (the previous handoff). SIM_VERSION 4, schema 6, nothing deployed. First visit unchanged (no `web/` change).
 - PR #88 (merge `f2758f5`, head `790f85f`, CI passed): ADR-0018 and ADR-0019 each get one line pointing to ADR-0020 for their detail parts. Docs only.
 - `snapshots/` is ignored: in the main checkout `git check-ignore -v snapshots/004032.json` matches `.gitignore:27` and `git status --ignored` shows `!! snapshots/`. The earlier "not gitignored" note came from `git check-ignore snapshots` on a path that did not exist, which a directory-only pattern cannot match.
@@ -236,6 +243,10 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 
 ## Open
 - No v4 seed 3 fixture: the court tests run on seed 7 only; seed 3 was checked by hand. The frontier lot and visitor tests use v4 seed 7 and the v3 seed 3 fixture, which has no frontier.
+- Gateway booths are hard to pick out at road level under the canopy and behind the gantry (they read from high up).
+- The causeway deck stays plain concrete under the paint; the city's asphalt would cost a draw call.
+- The gateway paint's end (700 m past the ramp top) was judged from view 14 and one causeway shot only.
+- The gateways are not checked in motion (shimmer, z-fighting).
 - Courts, billboards and frontier parks stay dark off the grid (owner decision, #87); most of the frontier at night is warm truck and market pockets among dark lots.
 - The ring park's lawn (`mistTeal`) reads as a dark disc from above.
 - A blackout switching a powered truck lot to its generator is covered by `lot_dressing` but not checked visually.
@@ -268,13 +279,17 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
   - Outskirts style: wasteland versus "the megacity goes on".
   - Old town look: only 12 of its 220 houses are below the 16-floor old-style limit (`families.js:20`).
   - Target hardware: the baseline runs 34 to 50 ms per frame on Intel UHD 630.
-- First visit is 19.04 MB uncompressed (11.03 MB gzip) after #87: the #85 figure below plus #87's +27,303 B (+8,694 B gzip, `git ls-tree -l` of `web/` at `dbe43de` and `b90183e`, gzip level 6 per file), all JS. Earlier: First visit is 19.01 MB uncompressed (11.02 MB gzip) after #85: the #84 figure (19.00 MB, 11.02 MB gzip, zlib default level, measured at view 01 on `48464ff`: 190 files plus the 152 KB snapshot) plus #85's +5,056 B (+1,749 B gzip) in the same three JS files; not re-measured as a whole (older figures may differ in method; 18.98 MB on `01554dd`; the 18.89 MB after #82 did not include #83's kiosk files); check whether sample-only models (`utility_box_01`, the three `modular_*`) load on the main page.
+- First visit is about 19.05 MB uncompressed (11.03 MB gzip) after #89: the #87 figure plus #89's +9,645 B (+3,924 B gzip, `gateway.js` 9,211 B and `desert.js` +434 B, gzip level 6 per file), all JS; #88 changed no `web/` file. Earlier: First visit is 19.04 MB uncompressed (11.03 MB gzip) after #87: the #85 figure below plus #87's +27,303 B (+8,694 B gzip, `git ls-tree -l` of `web/` at `dbe43de` and `b90183e`, gzip level 6 per file), all JS. Earlier: First visit is 19.01 MB uncompressed (11.02 MB gzip) after #85: the #84 figure (19.00 MB, 11.02 MB gzip, zlib default level, measured at view 01 on `48464ff`: 190 files plus the 152 KB snapshot) plus #85's +5,056 B (+1,749 B gzip) in the same three JS files; not re-measured as a whole (older figures may differ in method; 18.98 MB on `01554dd`; the 18.89 MB after #82 did not include #83's kiosk files); check whether sample-only models (`utility_box_01`, the three `modular_*`) load on the main page.
 - Ramp lane ids in `tests/fixtures/lane-moves-seed7.json` contain `undefined` for fields ramps don't have (unique and stable, but untidy).
 - graphify is installed for code-only use and is not part of any prompt.
 - The desert causeways (`desert.js`) are concrete and have no barriers, so the surface changes where the expressway meets the highway at the city edge (outskirts, O1).
 - ADR-0011's interchange text may still describe the old slim barriers and the concrete deck; amend it in a later docs change.
 
 ## Checks
+- On `city-gateways` @ `5ea798f` (same tree as `main` @ `66d5f83`; every server stopped, no `snapshots/`):
+  - Node suite → 352 tests: 346 passed, 0 failed, 6 todo.
+  - pytest unchanged (no Python change), not rerun.
+- CI on PR #89 head `5ea798f`: `lint-and-test` passed.
 - CI on PR #88 head `790f85f`: `lint-and-test` passed. Docs only: no local test run.
 - On `frontier-dressing` @ `fe36cb9` (same tree as `main` @ `b90183e`; every server stopped, no `snapshots/`):
   - Node suite → 348 tests: 342 passed, 0 failed, 6 todo.
@@ -371,11 +386,10 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 
 ## Next
 Visual work before AWS (owner decision, 2026-11-15). One session at a time. Each visual PR uses `docs/visual/VIEWS.md` for before/after shots and frame times.
-1. City gateways on the three at-grade highway arrivals: a checkpoint where each causeway meets the ring road (booths, raised barriers, gantry, lights; cars pass without stopping, since stopping changes pinned traffic numbers and belongs to the traffic work), plus lane paint and edge lines along the causeways. Renderer only. Owner feedback 2026-11-28: the bare causeway looks unfinished.
-2. Massing variants for offices and luxury (lever 2 of the variety survey).
-3. Old town look. Owner decision first: renderer only, or lower houses through a sim change before genesis.
-4. Plaza kiosks with a shared sign atlas.
-5. The remaining `URBAN_MASTERPLAN` steps.
-6. Traffic work: the junction overlap guard, and replacing the `life.js` turn fallback with an explicit rule (start from the ADR-0016 addendum, 2026-11-15, and `tests/fixtures/lane-moves-seed7.json`); then re-derive `SWEEP_HOLD` from the merge and drop the pin, reopen the stubs to cars and add the HQ-to-court crossing (see Parked).
-7. Interchange leftovers, parked: the slips of ramps 1 and 2 (move the split point so they can land at 14.3 percent or less, the `ramp_grades` todo; their open slab ends); the slips of ramps 0 and 3 at 14.6 percent; the `ramp_surface` seam todos; the sweeps clipping the expressway slab (the `ramp_landings` clipping todo).
-8. Then: outskirts O1 to O3; growth pace and landmark construction, in their own session; S2 (explicit log groups for all CDK functions; fix ADR-0017's stale text; fix the `AWS_M1_BACKLOG.md` status line; the test that the staged Lambda asset has no CR bytes in `.py` files), S3, S4, then D1, the dev deploy. D1 needs the owner's explicit approval. The pre-D1 LF checkout rule (under PR #67) stays.
+1. Massing variants for offices and luxury (lever 2 of the variety survey).
+2. Old town look. Owner decision first: renderer only, or lower houses through a sim change before genesis.
+3. Plaza kiosks with a shared sign atlas.
+4. The remaining `URBAN_MASTERPLAN` steps.
+5. Traffic work: the junction overlap guard, and replacing the `life.js` turn fallback with an explicit rule (start from the ADR-0016 addendum, 2026-11-15, and `tests/fixtures/lane-moves-seed7.json`); then re-derive `SWEEP_HOLD` from the merge and drop the pin, reopen the stubs to cars and add the HQ-to-court crossing (see Parked).
+6. Interchange leftovers, parked: the slips of ramps 1 and 2 (move the split point so they can land at 14.3 percent or less, the `ramp_grades` todo; their open slab ends); the slips of ramps 0 and 3 at 14.6 percent; the `ramp_surface` seam todos; the sweeps clipping the expressway slab (the `ramp_landings` clipping todo).
+7. Then: outskirts O1 to O3; growth pace and landmark construction, in their own session; S2 (explicit log groups for all CDK functions; fix ADR-0017's stale text; fix the `AWS_M1_BACKLOG.md` status line; the test that the staged Lambda asset has no CR bytes in `.py` files), S3, S4, then D1, the dev deploy. D1 needs the owner's explicit approval. The pre-D1 LF checkout rule (under PR #67) stays.
