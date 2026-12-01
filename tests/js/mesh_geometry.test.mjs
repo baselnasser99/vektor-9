@@ -6,9 +6,10 @@
 // as merged (city.js buildCity: those three again with every tile, prop, the railway and the HQ, through a kit whose
 // Blender models are empty groups but for the detail kit's real parts), the desert, the traffic with its signals and
 // the trains (instanced, their geometry as built), every detail kit part (web/assets/models/kit-detail) as exported,
-// the power plant in each of its layouts, mirrored and not, and the market hall in each roof and open side, both lit
-// and dark. Not covered, browser only or not meshes: the other Blender models' own geometry, people and
-// figures, the HQ's eye, the aircars, the sky (atmosphere.js) and steam.
+// the power plant in each of its layouts, mirrored and not, every office and luxury massing (families.js MASSINGS),
+// and the market hall in each roof and open side, both lit and dark. Not covered, browser only or not meshes: the
+// other Blender models' own geometry, people and figures, the HQ's eye, the aircars, the sky (atmosphere.js) and
+// steam.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -18,6 +19,7 @@ import { blockCuts, buildInterchange } from '../../web/src/interchange.js';
 import { rng } from '../../web/src/geometry.js';
 import { traffic, trains } from '../../web/src/life.js';
 import { mergeByMaterial } from '../../web/src/merge.js';
+import { MASSINGS, building } from '../../web/src/families.js';
 import { market } from '../../web/src/market.js';
 import { powerPlant } from '../../web/src/plant.js';
 import { buildStreets } from '../../web/src/streets.js';
@@ -135,6 +137,18 @@ test('market halls, every roof and open side, lit and dark: finite positions, un
     for (const lit of [true, false]) {
       const wrong = problems(market(kit, rng(s), lit, fw, s));
       assert.deepEqual(wrong.slice(0, 20), [], `${roof}, ${open}, lit ${lit}: ${wrong.length} problems`);
+    }
+  }
+});
+
+test('office and luxury massings, every variant and corner, low and tall, lit and dark: finite positions, unit normals and no zero-area triangle', () => {
+  for (const family of ['office', 'luxury']) for (let v = 0; v < MASSINGS[family].length * 4; v++) {
+    for (const [f, fw] of family === 'office' ? [[10, 9.5], [14, 11], [24, 11.6], [40, 12.5]] : [[20, 11], [31, 12], [45, 12.5]]) {
+      for (const on of [true, false]) for (let s = 0; s < 6; s++) {
+        const g = building(kit, { f, s: 1000 + s, on, b: 3000 }, rng(s * 7 + 1), fw, family, s, false, v);
+        const wrong = problems(g);
+        assert.deepEqual(wrong.slice(0, 20), [], `${family} ${g.userData.massing} (variant ${v}), ${f} floors, lit ${on}: ${wrong.length} problems`);
+      }
     }
   }
 });

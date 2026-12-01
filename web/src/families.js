@@ -6,7 +6,7 @@
 // merges per sector and only draws near the camera (city.js, merge.js).
 import * as THREE from 'three';
 import { palette } from './palette.js';
-import { box, cyl, part, signBoard } from './geometry.js';
+import { box, cyl, part, rng, signBoard } from './geometry.js';
 import { pipe, warningLamp } from './parts.js';
 import { dress, podium } from './tiles.js';
 import { roof, roofType } from './roofs.js';
@@ -24,14 +24,27 @@ export function familyOf(t, near, glassy) {
   return 'apartment';
 }
 
+// Massing variants for offices and luxury towers (index 0: today's, which the style seed still varies). The other
+// families keep today's massing.
+export const MASSINGS = { office: ['today', 'slab', 'notched', 'core', 'twin'], luxury: ['today', 'offset', 'ell', 'turned', 'taper'] };
+// A building's massing from its tile position and the map's seed alone (its own hash, so no other draw on the tile
+// changes): kind + count x corner, the corner (0..3) being where an offset massing leans. 0 where `keep`.
+export function massingVariant(col, row, mapSeed, family, keep = false) {
+  const list = MASSINGS[family];
+  if (keep || !list) return 0;
+  const r = rng(Math.imul(col + 1, 2654435761) ^ Math.imul(row + 1, 40503) ^ Math.imul(mapSeed + 11, 2246822519));
+  return Math.floor(r() * list.length) + list.length * Math.floor(r() * 4);
+}
+
 // Builds the tile's building. fw: footprint width; lit: false in a blackout.
 // slot: col + 2 x row, which steps neighbours through their family's roof types (roofs.js).
-export function building(kit, t, rand, fw, family, slot, signature = false) {
+// mass: its massing variant (massingVariant), for offices and luxury towers.
+export function building(kit, t, rand, fw, family, slot, signature = false, mass = 0) {
   const g = new THREE.Group(), detail = new THREE.Group();
   detail.name = 'detail';
   g.add(detail);
   const c = { kit, g, d: detail, rand, lit: t.on, fw, f: t.f, H: t.f * F, s: t.s, seed: Math.floor(rand() * 6), warm: pick(rand, WARM),
-    m: details(kit), roof: signature ? 'coreSignature' : roofType(family, t, slot) };
+    m: details(kit), roof: signature ? 'coreSignature' : roofType(family, t, slot), mass };
   ({ apartment, office, old, luxury, industrial, mega })[family](c);
   return g;
 }
@@ -79,15 +92,30 @@ function balconies(c, w, d, y0, y1, stacks, side = 1, x = 0, z = 0) {
   }
 }
 
-// A terrace on a setback roof: planters along its edge and a glass rail.
-function terrace(c, w, d, y, inner) {
+// A terrace on a setback roof: planters along its edge and a glass rail, on the ±z edges (`sides`), or the ±x
+// edges if `turn`, of a w x d roof centred at (x, z).
+function terrace(c, w, d, y, inner, x = 0, z = 0, sides = [-1, 1], turn = false) {
   const { slab: planter, green, steel: rail } = c.m;
-  for (const side of [-1, 1]) {
-    part(c.d, box(w - 1, 0.6, 0.8, 0), planter, 0, y + 0.3, side * (d / 2 - 0.6));
-    part(c.d, box(w - 1.2, 0.4, 0.6, 0), green, 0, y + 0.8, side * (d / 2 - 0.6));
-    part(c.d, box(w, 0.08, 0.08, 0), rail, 0, y + 1.1, side * (d / 2 - 0.05)); // rail
+  const [a, b] = turn ? [d, w] : [w, d], at = (v, geo, m, h) => part(c.d, geo, m, x + (turn ? v : 0), y + h, z + (turn ? 0 : v));
+  const long = (l, h, t) => (turn ? box(t, h, l, 0) : box(l, h, t, 0));
+  for (const side of sides) {
+    at(side * (b / 2 - 0.6), long(a - 1, 0.6, 0.8), planter, 0.3);
+    at(side * (b / 2 - 0.6), long(a - 1.2, 0.4, 0.6), green, 0.8);
+    at(side * (b / 2 - 0.05), long(a, 0.08, 0.08), rail, 1.1); // rail
   }
-  if (inner) part(c.d, box(inner, 0.08, inner, 0), planter, 0, y + 0.04, 0); // decking
+  if (inner) part(c.d, box(inner, 0.08, inner, 0), planter, x, y + 0.04, z); // decking
+}
+
+// Rooms in several boxes [w, d, x, z, proud] from y0 to y1, side by side (never overlapping), each under its own
+// flat cap without a lip so no two caps overlap. proud: the box stands out in front of a wider one behind it, so
+// city.js wallOf does not take the wall behind as clear. Returns the roof height.
+function rooms(c, rects, y0, y1, wall, cap = palette.charcoal) {
+  for (const [w, d, x, z, proud] of rects) {
+    const m = part(c.g, box(w, y1 - y0, d, 1), wall, x, (y0 + y1) / 2, z);
+    if (proud) m.userData.proud = true;
+    part(c.g, box(w, 0.6, d, 1), c.kit.steel(cap), x, y1 + 0.3, z);
+  }
+  return y1 + 0.6;
 }
 
 // Bay windows: a column of rooms standing out from a face, the full height of a body.
@@ -128,30 +156,63 @@ function apartment(c) {
 }
 
 // 2. Offices: a double-height glass lobby, a curtain wall framed by corner columns, a mechanical floor every
-// dozen storeys, a setback for the tall ones, and the family's roofs.
+// dozen storeys, a setback for the tall ones, and the family's roofs. Or one of four other massings (MASSINGS):
+// a rectangular slab, a square with notched corners, a square with a solid service core on one face, or twin slabs
+// on a shared podium. Each keeps within today's footprint and about today's glass area.
 function office(c) {
   const { kit, fw, f, H, seed, lit } = c, glass = kit.windows(seed, lit, false), frame = kit.steel(palette.gunmetal, 0.5);
-  const lobby = 2 * F, w = fw * (seed % 2 ? 0.82 : 0.76);
-  vol(c, fw * 0.92, fw * 0.92, 0, lobby, kit.windows(3, lit, true, 'shop'), 0, 0, 0.6);
-  const split = f >= 18 && seed % 3 !== 0 ? lobby + (H - lobby) * 0.7 : H; // setback for the tall ones
-  let roofY = body(c, w, w, lobby, split, glass, 12);
-  const columns = (cw, y0, y1) => {
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(c.g, box(0.7, y1 - y0, 0.7, 1), frame, sx * cw / 2, (y0 + y1) / 2, sz * cw / 2);
+  const lobby = 2 * F, w = fw * (seed % 2 ? 0.82 : 0.76), kind = MASSINGS.office[c.mass % MASSINGS.office.length];
+  const columns = (cw, y0, y1, cd = cw, x = 0) => {
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(c.g, box(0.7, y1 - y0, 0.7, 1), frame, x + sx * cw / 2, (y0 + y1) / 2, sz * cd / 2);
   };
-  columns(w, lobby, split);
+  const base = kind === 'twin' ? 3 * F : lobby; // twin slabs share a podium a storey higher
+  const split = f >= 18 && seed % 3 !== 0 ? lobby + (H - lobby) * 0.7 : H; // today's setback for the tall ones
+  const ws = w * (split < H ? 0.94 : 1); // the notched and twin massings: about today's glass, setback or not
+  vol(c, fw * 0.92, fw * 0.92, 0, base, kit.windows(3, lit, true, 'shop'), 0, 0, 0.6);
   if (lit && seed % 2) warningLamp(kit, c.g, fw * 0.46 + 0.05, 2.4, fw * 0.3, 0.3); // security panel at the lobby
-  if (lit && seed === 4 && f >= 14) { // now and then a narrow red corporate sign up one corner
-    const h = Math.min(12, (split - lobby) * 0.35);
-    signBoard(c.g, 1.1, h, 0.3, kit.steel(palette.graphite, 0.6), kit.sign(['ODRYN', 'VX9', 'SEIRA'][f % 3], palette.crimson, true), w / 2 + 0.5, split - F - h / 2, w / 2 - 1, Math.PI / 2, true);
+  // now and then a narrow red corporate sign up one corner: on the +x face at x, z, from height top down
+  const corner = (x, z, top) => {
+    if (!lit || seed !== 4 || f < 14) return;
+    const h = Math.min(12, (top - lobby) * 0.35);
+    signBoard(c.g, 1.1, h, 0.3, kit.steel(palette.graphite, 0.6), kit.sign(['ODRYN', 'VX9', 'SEIRA'][f % 3], palette.crimson, true), x + 0.5, top - F - h / 2, z, Math.PI / 2, true);
+  };
+  if (kind === 'slab') {
+    const a = fw * 0.82, b = fw * (seed % 2 ? 0.68 : 0.62), roofY = vol(c, a, b, lobby, H, glass); // one unbroken curtain wall
+    columns(a, lobby, H, b);
+    corner(a / 2, b / 2 - 1, H);
+    roof(c, c.roof, a, b, roofY, glass, true, 0, 0, roofY - lobby);
+  } else if (kind === 'notched') { // a square with a notch cut from each corner: a middle bar and two shorter ones
+    const n = ws * 0.12, roofY = rooms(c, [[ws, ws - 2 * n, 0, 0], [ws - 2 * n, n, 0, (ws - n) / 2, true], [ws - 2 * n, n, 0, -(ws - n) / 2, true]], lobby, H, glass);
+    corner(ws / 2, ws / 2 - n - 1, H);
+    roof(c, c.roof, ws, ws - 2 * n, roofY, glass, true, 0, 0, roofY - lobby);
+  } else if (kind === 'core') { // the service core, solid concrete, stands on the -x face and rises past the roof
+    const bw = w - fw * 0.07, cd = Math.min(fw * 0.82 - bw, fw * 0.14), cw = w * 0.3, x0 = -(bw + cd) / 2, bx = x0 + cd + bw / 2;
+    const roofY = vol(c, bw, w, lobby, H, glass, bx); // unbroken glass: the core carries the plant
+    columns(bw, lobby, H, w, bx);
+    rooms(c, [[cd, cw, x0 + cd / 2, 0, true]], lobby, H + 2 * F, kit.concrete(palette.slate));
+    corner(bx + bw / 2, w / 2 - 1, H);
+    roof(c, c.roof, bw, w, roofY, glass, true, bx, 0, roofY - lobby);
+  } else if (kind === 'twin') { // two slabs, long side along x, either side of a gap along z
+    const a = fw * 0.32, b = ws - fw * 0.3, x = fw * 0.07 + a / 2;
+    for (const s of [-1, 1]) {
+      const roofY = body(c, b, a, base, H, glass, 12, 0, s * x);
+      roof(c, 'parapet', b, a, roofY, glass, true, 0, s * x, roofY - base); // tops too narrow for a reactor or most plant
+    }
+    corner(b / 2, x + a / 2 - 1, H);
+  } else {
+    let roofY = body(c, w, w, lobby, split, glass, 12);
+    columns(w, lobby, split);
+    corner(w / 2, w / 2 - 1, split);
+    let top = w, from = lobby;
+    if (split < H) {
+      top = w * 0.78;
+      from = roofY;
+      roofY = body(c, top, top, roofY, H, glass);
+      columns(top, split + 0.6, H);
+    }
+    roof(c, c.roof, top, top, roofY, glass, true, 0, 0, roofY - from);
   }
-  let top = w, from = lobby;
-  if (split < H) {
-    top = w * 0.78;
-    from = roofY;
-    roofY = body(c, top, top, roofY, H, glass);
-    columns(top, split + 0.6, H);
-  }
-  roof(c, c.roof, top, top, roofY, glass, true, 0, 0, roofY - from);
+  c.g.userData.massing = kind === 'today' ? `today-${seed % 2 ? 82 : 76}${split < H ? '-set' : ''}` : kind;
 }
 
 // 3. Older buildings: one simple block of brick or weathered concrete with small deep windows, a heavy cornice,
@@ -170,20 +231,62 @@ function old(c) {
 }
 
 // 4. Luxury towers: a glass lobby, two or three tiers stepping back with planted terraces, tall glass, and the
-// family's roofs (terraces, stepped tops, distinctive crowns).
+// family's roofs (terraces, stepped tops, distinctive crowns). Or one of four other massings (MASSINGS): the same
+// tiers leaning to one corner, slender L tiers, rectangular tiers each turned 90 degrees on the one below, or a
+// tapered top. Each keeps within today's footprint and about today's glass area.
 function luxury(c) {
   const { kit, fw, H, seed, lit } = c, glass = kit.windows(seed, lit, false, 'luxury'), lobby = 2 * F;
+  const n = MASSINGS.luxury.length, kind = MASSINGS.luxury[c.mass % n], [sx, sz] = [[1, 1], [-1, 1], [-1, -1], [1, -1]][Math.floor(c.mass / n)];
   vol(c, fw * 0.95, fw * 0.95, 0, lobby, kit.windows(3, lit, true, 'shop'), 0, 0, 0.6, palette.gunmetal);
-  let y = lobby, w = fw * 0.88, from = lobby;
+  const level = (y, frac, last) => (last ? H : Math.min(H - F, y + Math.max(1, Math.round(((H - lobby) * frac) / F)) * F));
+  c.g.userData.massing = kind === 'today' ? `today-${seed % 2 ? 3 : 2}` : kind;
+  if (kind === 'turned') { // [frac, w, d]: each tier's long side across the one below's
+    const tiers = seed % 2 ? [[0.55, 0.86, 0.7], [0.27, 0.56, 0.84], [0.18, 0.7, 0.36]] : [[0.65, 0.86, 0.66], [0.35, 0.52, 0.84]];
+    let y = lobby, from = lobby, w = 0, d = 0;
+    tiers.forEach(([frac, tw, td], k) => {
+      const y1 = level(y, frac, k === tiers.length - 1);
+      if (k) terrace(c, w, d, y, 0, 0, 0, [-1, 1], w > d); // planters on the edges the tier above leaves free
+      [w, d, from] = [fw * tw, fw * td, y];
+      y = vol(c, w, d, y, Math.max(y1, y + F), glass, 0, 0, 0.3, palette.gunmetal);
+    });
+    roof(c, c.roof, w, d, y, glass, true, 0, 0, y - from);
+    return;
+  }
+  if (kind === 'taper') { // a body to about half its height, then up to five steps narrowing to a slim top
+    let w = fw * 0.86, from = lobby, y = vol(c, w, w, lobby, level(lobby, 0.58, false), glass, 0, 0, 0.3, palette.gunmetal);
+    const steps = Math.max(1, Math.min(5, Math.floor((H - y) / (F + 0.6))));
+    for (let k = 0; k < steps; k++) { // each step at least a storey, the last ending at H
+      const y1 = k === steps - 1 ? H : Math.min(H - (steps - 1 - k) * (F + 0.6), y + Math.max(1, Math.round((H - y) / (steps - k) / F)) * F);
+      [w, from] = [fw * (0.8 - (0.34 * k) / Math.max(1, steps - 1)), y];
+      y = vol(c, w, w, y, Math.max(y1, y + F), glass, 0, 0, 0.3, palette.gunmetal);
+    }
+    roof(c, c.roof, w, w, y, glass, true, 0, 0, y - from);
+    return;
+  }
   const tiers = seed % 2 ? [[0.55, 0.88], [0.27, 0.72], [0.18, 0.56]] : [[0.65, 0.86], [0.35, 0.64]];
+  if (kind === 'ell') { // each tier an L: a bar along its -z side and an arm up its -x side, outer faces flush
+    let y = lobby, from = lobby, s = 0, o = 0;
+    tiers.forEach(([frac, scale], k) => {
+      const y1 = level(y, frac, k === tiers.length - 1);
+      [s, from] = [fw * scale, y];
+      const t = s * 0.5;
+      o = Math.max(0, fw * 0.84 - s) / 2; // pushed toward the -x, -z corner
+      y = rooms(c, [[s, t, -o, -o - (s - t) / 2], [t, s - t, -o - (s - t) / 2, -o + t / 2, true]], y, Math.max(y1, y + F), glass, palette.gunmetal);
+    });
+    roof(c, c.roof, s, s * 0.5, y, glass, true, -o, -o - s / 4, y - from);
+    return;
+  }
+  // today's, or offset: the upper tiers flush with the first on the corner's two faces
+  const lean = kind === 'offset';
+  let y = lobby, w = fw * 0.88, from = lobby, x = 0, z = 0;
   tiers.forEach(([frac, scale], k) => {
-    const nw = fw * scale, y1 = k === tiers.length - 1 ? H : Math.min(H - F, y + Math.max(1, Math.round(((H - lobby) * frac) / F)) * F);
-    if (y > lobby) terrace(c, w, w, y, w - 1.5);
-    w = nw;
-    from = y;
-    y = vol(c, w, w, y, Math.max(y1, y + F), glass, 0, 0, 0.3, palette.gunmetal);
+    const nw = fw * scale, y1 = level(y, frac, k === tiers.length - 1);
+    const [nx, nz] = lean ? [(sx * Math.max(0, fw * 0.84 - nw)) / 2, (sz * Math.max(0, fw * 0.84 - nw)) / 2] : [0, 0];
+    if (y > lobby) terrace(c, w, w, y, lean ? 0 : w - 1.5, x, z, lean ? [-sz] : [-1, 1]);
+    [w, x, z, from] = [nw, nx, nz, y];
+    y = vol(c, w, w, y, Math.max(y1, y + F), glass, x, z, 0.3, palette.gunmetal);
   });
-  roof(c, c.roof, w, w, y, glass, true, 0, 0, y - from);
+  roof(c, c.roof, w, w, y, glass, true, x, z, y - from);
 }
 
 // 5. Industrial: a hall with high strip windows, a sawtooth roof on low halls (the family's utility roofs on the

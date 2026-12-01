@@ -5,7 +5,7 @@ import { box, outward, part, rng } from './geometry.js';
 import { plantOn } from './plant.js';
 import { construction, court, courtPlan, emptyLot, lotPlan, lotSeed, storefront } from './tiles.js';
 import { market } from './market.js';
-import { building, familyOf } from './families.js';
+import { building, familyOf, massingVariant } from './families.js';
 import { mergeByMaterial } from './merge.js';
 import { LOOK_STEP, VARIANT_STEP, facadeVariant, lightingIdentity } from './facade.js';
 import { buildStreets } from './streets.js';
@@ -230,7 +230,9 @@ export function buildCity(kit, snap) {
     // Each sector leans glass or concrete; about one building in four goes the other way.
     const concrete = ((sector * 7 + snap.seed) % 2 === 0) !== (rand() < 0.25);
     const family = t.k === 'house' && familyOf(t, near[i], !concrete);
-    const g = { house: () => building(kit, t, rand, fw, family, col + 2 * row, signature.has(i)), build: () => construction(kit, t.f, rand, t.on, fw),
+    // The old town and the landmarks keep today's facade and massing.
+    const keep = inTown(col, row) || signature.has(i) || heavy.has(i) || i === flag;
+    const g = { house: () => building(kit, t, rand, fw, family, col + 2 * row, signature.has(i), massingVariant(col, row, snap.seed, family, keep)), build: () => construction(kit, t.f, rand, t.on, fw),
       market: () => market(kit, rand, t.on, fw, t.s), plant: () => plantOn(kit, t), lot: () => emptyLot(kit, lots.get(i), lots.get(i).kind === 'parking' ? rand : rng(lotSeed(col, row, snap.seed) ^ 1), t.on),
       rail: () => railGround(kit), park: () => park(kit, rand, t.on), works: () => works(kit, rand, t.on), road: () => verge(kit, cuts.map((c) => c.map(([x, z]) => [x - pos(col), z - pos(row)]))),
       site: () => court(kit, rand, t.on, (col + 1) % HALF === 0, courts.get(i)) }[t.k](); // the HQ's own site tiles are skipped above
@@ -240,8 +242,7 @@ export function buildCity(kit, snap) {
     const [dx, dz] = [frontage(col), frontage(row)], lot = new THREE.Group();
     lot.position.set(cx, 0, cz);
     // Its windows' light tones (facade.js): the tile, plus the building's lighting identity; 0 is anything outside a lot.
-    // Then its facade variant, from its place alone; the old town and the landmarks keep today's facade.
-    const keep = inTown(col, row) || signature.has(i) || heavy.has(i) || i === flag;
+    // Then its facade variant, from its place alone.
     lot.userData.building = i + 1 + LOOK_STEP * lightingIdentity(t, family, col, row, snap.seed, signature.has(i))
       + VARIANT_STEP * facadeVariant(col, row, snap.seed, family, keep);
     lot.add(g);
@@ -464,20 +465,26 @@ function streetProps(kit, root, snap, { pos, n, lines }, lamps) {
 
 // Tower g's wall toward dir (+1 or -1) along axis between heights y0 and y1, measured from its parts: the
 // frontmost one at least `wide` m across and 2 m deep that covers those heights (so signs and balconies don't
-// count), as { front, lo, hi }: where its face is along axis, and its extent across. null if none.
+// count), as { front, lo, hi }: where its face is along axis, and its extent across. null if none, or if a part
+// marked proud (families.js rooms: a massing's piece standing out of a wider wall) stands in front of it there.
+// A proud part is never a wall itself: it can stand behind other parts at some heights.
 const bounds = new THREE.Box3();
-function wallOf(g, axis, dir, y0, y1, wide) {
-  const side = axis === 'x' ? 'z' : 'x';
+export function wallOf(g, axis, dir, y0, y1, wide) {
+  const side = axis === 'x' ? 'z' : 'x', proud = [];
   let best = null;
   g.updateWorldMatrix(true, true);
   g.traverse((o) => {
     if (!o.isMesh) return;
     bounds.setFromObject(o);
+    if (o.userData.proud) {
+      if (bounds.min.y < y1 && bounds.max.y > y0) proud.push({ front: dir > 0 ? bounds.max[axis] : bounds.min[axis], lo: bounds.min[side], hi: bounds.max[side] });
+      return;
+    }
     if (bounds.min.y > y0 + 0.2 || bounds.max.y < y1 || bounds.max[side] - bounds.min[side] < wide || bounds.max[axis] - bounds.min[axis] < 2) return;
     const front = dir > 0 ? bounds.max[axis] : bounds.min[axis];
     if (!best || (front - best.front) * dir > 0) best = { front, lo: bounds.min[side], hi: bounds.max[side] };
   });
-  return best;
+  return best && proud.some((p) => (p.front - best.front) * dir > 0.05 && p.lo < best.hi - 0.05 && p.hi > best.lo + 0.05) ? null : best;
 }
 
 // Billboards (tools/blender/billboards.py) on the corner towers of the busiest crossing, facing its streets: the
