@@ -46,6 +46,7 @@ export function building(kit, t, rand, fw, family, slot, signature = false, mass
   const c = { kit, g, d: detail, rand, lit: t.on, fw, f: t.f, H: t.f * F, s: t.s, seed: Math.floor(rand() * 6), warm: pick(rand, WARM),
     m: details(kit), roof: signature ? 'coreSignature' : roofType(family, t, slot), mass };
   ({ apartment, office, old, luxury, industrial, mega })[family](c);
+  g.userData.family = family; // for the skyline crowns (crowns.js)
   return g;
 }
 

@@ -16,7 +16,11 @@ export function podium(kit, g, rand, lit, warm, fw) {
   part(g, box(fw, 2 * F, fw, 1), kit.concrete(palette.slate), 0, F, 0);
   part(g, box(fw - 1, 2.6, 0.1, 1), lit ? kit.glow(palette.sodium, 0.8) : kit.glass(palette.charcoal), 0, 1.6, front + 0.01);
   part(g, box(fw + 0.4, 0.25, 1.8, 1), kit.mat('box_profile_metal_sheet', warm), 0, 3.2, front + 0.9).rotation.x = 0.12;
-  if (!lit) return;
+  if (!lit) { // what a lit podium draws, so a blackout never moves or turns the building (city.js places it after)
+    if (rand() < 0.6) rand();
+    rand();
+    return;
+  }
   if (rand() < 0.6) signBoard(g, Math.min(6, fw - 2), 1.2, 0.25, kit.steel(palette.graphite, 0.6), kit.sign(pick(rand, WORDS), warm), 0, 5.2, front + 0.15);
   if (rand() < 0.5) part(g, box(fw + 0.3, 0.14, fw + 0.3, 1), kit.glow(warm, 2), 0, 2 * F - 0.12, 0);
 }
@@ -49,7 +53,13 @@ export function storefront(kit, root, rand, lit, dx, dz) {
 // signs (materials.js liveSign); projections are light, in the hologram shader. Roof gear itself is roofs.js.
 export function dress({ kit, g, rand, lit, H, y, w, tall }, floors, roofY, free) {
   const frame = kit.steel(palette.graphite, 0.6);
-  if (lit && rand() < 0.45) {
+  if (!lit) { // what a lit tower draws below, so a blackout never moves or turns it (city.js places it after)
+    if (rand() < 0.45) rand(), rand();
+    if (free && floors >= 8 && rand() < 0.3) rand(), rand();
+    else if (free && tall && rand() < 0.25) rand();
+    return;
+  }
+  if (rand() < 0.45) {
     // Its foot above the one-storey shop strips and their roofs (city.js shopfronts), so they never cover it.
     const lo = Math.max(y + (H - y) * 0.2, 6), h = Math.min(24, y + (H - y) * 0.8 - lo), side = rand() < 0.5 ? 1 : -1;
     const ad = pick(rand, ADS), [name, line, mark, ink, color] = ad, x = side * (w / 2 + 0.3), cy = lo + h / 2;

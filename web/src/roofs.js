@@ -61,7 +61,10 @@ export function roof(c, type, w, d, y, wall, glass, x = 0, z = 0, below = 0) {
   const r = { ...c, g, d: small, w, d2: d, wall, glass, below, edge: glass ? c.kit.steel(palette.charcoal, 0.5) : c.kit.concrete(palette.gunmetal) };
   if (c.f >= AVIATION) for (const s of [-1, 1]) lamp(r, s * (w / 2 - 0.3), 1.2, s * (d / 2 - 0.3));
   accent(r, y);
-  return ROOFS[type](r);
+  const free = ROOFS[type](r);
+  // So a skyline crown (crowns.js) can take this roof's place later, built from the same call.
+  g.userData.roof = { c, type, args: [w, d, y, wall, glass, x, z, below], free, detail: small };
+  return free;
 }
 
 // Architectural light on a few lit buildings of 10+ floors, picked by a hash of the building (not the seeded
@@ -127,6 +130,35 @@ function frustum(w, d, h, k) {
   for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) p.setXYZ(i, p.getX(i) * k, p.getY(i), p.getZ(i) * k);
   geo.computeVertexNormals();
   return geo;
+}
+
+// A wedge w x d, h tall on its +z edge and low on its -z edge, its base at y 0.
+function wedge(w, d, h, low) {
+  const geo = new THREE.BoxGeometry(w, h, d), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) > 0 ? (p.getZ(i) > 0 ? h : low) : 0);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Skyline crowns (crowns.js picks the towers and their parameters): up to 15 m or 12% of the wall height above the
+// top floor, whichever is less. Their light is one of three glows the city already draws (stepped roofs' seam, mega
+// seams, the industrial kit's amber), the tower's own for every kind, so they merge into existing draw calls; dark
+// when the tower is (r.lit). Static: nothing moves.
+export const crownCap = (H) => Math.min(15, 0.12 * H);
+const LIGHTS = [[palette.coreBlood, 1.4], [palette.neonCyan, 1.6], [palette.agedAmber, 1]];
+// r.crown: { tint, h, share, u } (crowns.js crownKind): its height as a share of the room under the cap, its
+// footprint as a share of the top (kept inside the parapet), and four uniforms each kind reads its own way.
+function crownOf(r) {
+  const { kit } = r, p = r.crown ?? { tint: 0, h: 1, share: 0.8, u: [0.5, 0.5, 0.5, 0.5] };
+  parapet(r, 0.8); // the aviation lamps' perch, as on the ordinary roofs; everything else stays inside it
+  const room = r.H + crownCap(r.H) - r.g.position.y - 0.1;
+  return { ...p, a: Math.max(Math.min(room, 3), room * p.h), W: Math.min(r.w * p.share, r.w - 1.6), D: Math.min(r.d2 * p.share, r.d2 - 1.6),
+    glow: r.lit && kit.glow(...LIGHTS[p.tint]), frame: kit.steel(palette.gunmetal, 0.4), dark: kit.steel(palette.charcoal, 0.5) };
+}
+// A mast from y0 to y1 (radius rb at the foot, rt at the top) with a lit tip of size t, at (x, z).
+function mast(r, { frame, glow }, x, z, y0, y1, rb, rt, t) {
+  part(r.g, cyl(rt, rb, y1 - y0 - t, 6), frame, x, (y0 + y1 - t) / 2, z);
+  if (glow) part(r.g, box(t, t, t, 0), glow, x, y1 - t / 2, z);
 }
 
 // A reactor roof of that kind, or the fallback roof type where the roof is too small for any; never free.
@@ -240,6 +272,118 @@ const ROOFS = {
   coreIndustrial: (r) => reactor(r, 'industrial', 'utility'),
   coreLandmark: (r) => reactor(r, 'landmark', 'hvac'),
   coreSignature: (r) => reactor(r, 'signature', 'hvac'), // the three signature towers (city.js)
+  // Skyline crowns. Stepped: two to four storeys of the facade stepping in, a dark cap on each, a lit band under each.
+  crownStepped(r) {
+    const { a, W, D, glow, dark, u } = crownOf(r), n = Math.max(1, Math.min(2 + Math.floor(u[0] * 3), Math.floor(a / 2.4))), th = a / n;
+    for (let j = 0; j < n; j++) {
+      const f = 1 - ((0.25 + 0.25 * u[1]) * j) / Math.max(1, n - 1), [w, d] = [W * f, D * f];
+      part(r.g, box(w, th - 0.3, d, 1), r.wall, 0, j * th + (th - 0.3) / 2, 0);
+      part(r.g, box(w + 0.2, 0.3, d + 0.2, 1), dark, 0, j * th + th - 0.15, 0);
+      if (glow) rim(r, w + 0.3, d + 0.3, j * th + th - 0.45, glow);
+    }
+    return false;
+  },
+  // Sloped: a dark top rising from one face to the other (either way), lit along its ridge and its sloping edges.
+  crownSlope(r) {
+    const { a, W, D, glow, dark, u } = crownOf(r), low = a * (0.15 + 0.35 * u[0]), s = u[1] < 0.5 ? 1 : -1;
+    part(r.g, wedge(W, D, a, low), dark, 0, 0, 0).rotation.y = s < 0 ? Math.PI : 0;
+    if (!glow) return false;
+    part(r.g, box(W + 0.3, 0.25, 0.25, 0), glow, 0, a - 0.125, s * (D / 2 + 0.05));
+    const tilt = Math.atan2(a - low, D), len = Math.hypot(D, a - low);
+    for (const x of [-1, 1]) part(r.g, box(0.25, 0.25, len, 0), glow, x * (W / 2 + 0.08), (a + low) / 2, 0).rotation.x = -tilt * s;
+    return false;
+  },
+  // Spire: one mast on a plant plinth, its thickness and the plinth's height and size its own, a lit tip and seam.
+  crownSpire(r) {
+    const k = crownOf(r), { a, W, D, glow, dark, u } = k, ph = 1 + 2 * u[0], ps = 0.35 + 0.3 * u[1];
+    part(r.g, box(W * ps, ph, D * ps, 0), dark, 0, ph / 2, 0);
+    mast(r, k, 0, 0, ph, a, 0.45 + 0.6 * u[2], 0.12, 1);
+    if (glow) rim(r, W * ps + 0.3, D * ps + 0.3, ph - 0.3, glow);
+    return false;
+  },
+  // Twin masts on a long plinth, one shorter, each with a lit tip.
+  crownTwin(r) {
+    const k = crownOf(r), { a, W, D, u } = k, ph = 1.2, along = u[0] < 0.5, [l, t] = along ? [W, D * 0.4] : [W * 0.4, D];
+    part(r.g, box(l, ph, t, 0), k.dark, 0, ph / 2, 0);
+    for (const [s, top] of [[-1, a], [1, ph + 1.5 + (a - ph - 1.5) * (0.55 + 0.3 * u[1])]]) {
+      mast(r, k, along ? s * W * 0.32 : 0, along ? 0 : s * D * 0.32, ph, top, 0.3 + 0.3 * u[2], 0.1, 0.8);
+    }
+    return false;
+  },
+  // Antenna cluster: three to five thin masts of different heights on a plinth, each with a small lit tip.
+  crownCluster(r) {
+    const k = crownOf(r), { a, W, D, u } = k, ph = 1.4, m = 3 + Math.floor(u[0] * 3), rad = Math.min(W, D) * 0.2;
+    part(r.g, box(W * 0.6, ph, D * 0.6, 0), k.dark, 0, ph / 2, 0);
+    for (let j = 0; j < m; j++) {
+      const ang = u[1] * 6.283 + (j * 6.283) / m, f = 0.5 + 0.5 * ((u[2] + j * 0.618) % 1);
+      mast(r, k, Math.cos(ang) * rad, Math.sin(ang) * rad, ph, j === 0 ? a : ph + 1.5 + (a - ph - 1.5) * f, 0.2, 0.06, 0.5);
+    }
+    return false;
+  },
+  // Open frame: an exoskeleton of four posts and one to three rings of beams, lit nodes where they meet.
+  crownFrame(r) {
+    const { a, W, D, glow, frame, dark, u } = crownOf(r), [px, pz] = [W / 2 - 0.25, D / 2 - 0.25], rings = 1 + Math.floor(u[0] * 3);
+    part(r.g, box(W * 0.45, 1.4, D * 0.45, 0), dark, 0, 0.7, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(r.g, box(0.45, a - 0.15, 0.45, 0), frame, sx * px, (a - 0.15) / 2, sz * pz);
+    for (let j = 1; j <= rings; j++) {
+      const y = Math.max(2, (a - 0.65) * (j / rings));
+      for (const s of [-1, 1]) {
+        part(r.g, box(W - 0.9, 0.4, 0.4, 0), frame, 0, y, s * pz);
+        part(r.g, box(0.4, 0.4, D - 0.9, 0), frame, s * px, y, 0);
+        if (glow) for (const t of [-1, 1]) part(r.g, box(0.8, 0.8, 0.8, 0), glow, s * px, y, t * pz);
+      }
+    }
+    return false;
+  },
+  // Lantern: a dark box lit through three to seven slats a face (their width its own) or by horizontal bands, under a
+  // flat, stepped or sloped cap (from above it reads as a roof, not a bright platform), on a plinth.
+  crownLantern(r) {
+    const { a, W, D, glow, frame, dark, u } = crownOf(r), cap = Math.floor(u[3] * 3), ch = [0.5, 0.9, 1.4][cap];
+    const h = a - 0.8 - ch, [lw, ld] = [W * 0.6, D * 0.6], y = 0.8 + h / 2;
+    part(r.g, box(W * 0.75, 0.8, D * 0.75, 0), dark, 0, 0.4, 0);
+    part(r.g, box(lw, h, ld, 0), frame, 0, y, 0);
+    if (glow && u[2] < 0.35) { // bands
+      const n = 3 + Math.floor(u[0] * 3);
+      for (let j = 0; j < n; j++) rim(r, lw + 0.3, ld + 0.3, 0.8 + (h * (j + 0.5)) / n, glow);
+    } else if (glow) {
+      const n = 3 + Math.floor(u[0] * 5);
+      for (const [len, other, along] of [[lw, ld, true], [ld, lw, false]]) {
+        const sw = Math.min(0.2 + 0.3 * u[1], (0.4 * len) / n); // at most 40% of the face lit, so the slats never merge into a slab
+        for (let j = 0; j < n; j++) {
+          const v = -len / 2 + (j + 0.5) * (len / n);
+          for (const s of [-1, 1]) part(r.g, along ? box(sw, h - 0.6, 0.1, 0) : box(0.1, h - 0.6, sw, 0), glow, along ? v : s * (other / 2 + 0.05), y, along ? s * (other / 2 + 0.05) : v);
+        }
+      }
+    }
+    const top = 0.8 + h;
+    if (cap === 2) part(r.g, wedge(W * 0.75, D * 0.75, ch, 0.4), dark, 0, top, 0);
+    else {
+      part(r.g, box(W * 0.75, 0.5, D * 0.75, 0), dark, 0, top + 0.25, 0);
+      if (cap === 1) part(r.g, box(W * 0.45, 0.4, D * 0.45, 0), dark, 0, top + 0.7, 0);
+    }
+    return false;
+  },
+  // Stepped pyramid: four to six dark steps narrowing to a point, a lit ridge round every step's edge.
+  crownPyramid(r) {
+    const { a, W, D, glow, dark, frame, u } = crownOf(r), m = 4 + Math.floor(u[0] * 3), sh = a / m, mat = u[1] < 0.5 ? dark : frame;
+    for (let j = 0; j < m; j++) {
+      const f = 1 - (0.85 * j) / m, [w, d] = [W * f, D * f];
+      part(r.g, box(w, sh, d, 0), mat, 0, j * sh + sh / 2, 0);
+      if (glow) rim(r, w + 0.25, d + 0.25, j * sh + sh - 0.1, glow);
+    }
+    return false;
+  },
+  // Ring deck: an open platform on four posts round a core, a lit rim round its edge, a small pavilion on top.
+  crownDeck(r) {
+    const { a, W, D, glow, frame, dark, u } = crownOf(r), dy = Math.max(2, a * (0.5 + 0.25 * u[0])), [px, pz] = [W / 2 - 0.4, D / 2 - 0.4];
+    part(r.g, box(W * 0.3, dy, D * 0.3, 0), dark, 0, dy / 2, 0);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) part(r.g, box(0.4, dy, 0.4, 0), frame, sx * px, dy / 2, sz * pz);
+    part(r.g, box(W, 0.4, D, 0), dark, 0, dy + 0.2, 0);
+    if (glow) rim(r, W + 0.3, D + 0.3, dy + 0.2, glow);
+    const ph = Math.min(2.6, a - dy - 0.4);
+    if (ph > 0.6) part(r.g, box(W * (0.3 + 0.2 * u[1]), ph, D * (0.3 + 0.2 * u[1]), 0), frame, 0, dy + 0.4 + ph / 2, 0);
+    return false;
+  },
   // Mansard: steep slate sides to a flat top, with dormers; the one sloped roof, on historic old buildings.
   mansard(r) {
     const { kit } = r, h = 1.4 * F, slate = kit.steel(palette.gunmetal, 0.7);
