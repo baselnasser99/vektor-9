@@ -15,6 +15,7 @@ import { blockCuts, buildInterchange, hasInterchange } from './interchange.js';
 import { warningLamp } from './parts.js';
 import { buildHQ, hqSite, planSite } from './headquarters.js';
 import { masterplan } from './masterplan.js';
+import { crowns } from './crowns.js';
 import { BLOCK, CARS, F, HALF, HUB, STREETS, TALL, TERRAIN, TILE, WARM, WORDS, BRANDS, CORPS, MESSAGES, pick } from './world.js';
 
 // Tile centres in metres, before the district warp (cityWarp), and the street corridors between them. Across the
@@ -265,12 +266,14 @@ export function buildCity(kit, snap) {
     } else if (!['plant', 'lot', 'market'].includes(t.k)) shopfronts(kit, lot, t, rand, dx, dz); // a market is its own shop
     if (signature.has(i)) {
       retrofit(kit, g, (k) => openAbove(snap, col, row, g.rotation.y, k), rng(t.s * 7 + 3)); // its own generator: other buildings keep theirs
+      g.userData.landmark = 'signature';
     }
     if (heavy.has(i)) { // the same retrofit, held in an exoskeleton, with plant on the roof
       const clear = (k) => openAbove(snap, col, row, g.rotation.y, k), own = rng(t.s * 7 + 3), used = retrofit(kit, g, clear, own);
       if (used) {
         exoframe(g, clear, own, used);
         roofworks(kit, g, own);
+        g.userData.landmark = 'heavy';
       } else heavy.delete(i); // no shaft to dress: it stays as it was, sign and all
     }
     if (i === flag) { // the flagship: its showcase face is the one that looks most toward the centre
@@ -280,6 +283,7 @@ export function buildCity(kit, snap) {
         return -(x * Math.cos(turn) + z * Math.sin(turn)) * cx - (z * Math.cos(turn) - x * Math.sin(turn)) * cz;
       };
       if (!flagship(kit, g, clear, toward, rng(t.s * 13 + 7), t.on, CORPS[0])) flag = -1;
+      else g.userData.landmark = 'flagship';
     }
     let small = false; // small parts are drawn only near the camera, merged per sector (a storefront has its own)
     lot.traverse((o) => { if (o.name === 'detail') small = o.userData.lod = sector; });
@@ -304,7 +308,8 @@ export function buildCity(kit, snap) {
   for (const bridge of bridges) root.add(skybridge(kit, snap, bridge));
   billboards(kit, root, snap, towers);
   const askew = [...towers.keys()].filter((i) => inTown(i % n, Math.floor(i / n))); // turned a little: signs would not sit flush
-  corpSigns(kit, root, snap, towers, new Set([...signature, ...heavy, flag, ...hqTiles, ...crossing(snap).houses, ...bridges.flatMap((b) => [b.a, b.b]), ...askew]));
+  const signs = corpSigns(kit, root, snap, towers, new Set([...signature, ...heavy, flag, ...hqTiles, ...crossing(snap).houses, ...bridges.flatMap((b) => [b.a, b.b]), ...askew]));
+  const crowned = crowns(snap, layout, towers, new Set([...signature, ...heavy, flag, ...[...signs].filter(([, k]) => k === 'crown').map(([i]) => i)]));
   streetProps(kit, root, snap, layout, streets.lamps);
   const rail = railway(kit, root, rails, streets.hi);
   if (hq) { // a lot of its own, settled like any other; its windows corporate blue (lighting identity 1)
@@ -333,7 +338,7 @@ export function buildCity(kit, snap) {
   }
   const details = city.userData.lods.map((g) => ({ group: g, at: detail.get(g.userData.lod) }));
   return { city, details, warp, rail, hub: streets.hub, roads: streets.roads, parked, lines: streets.lines, edge: streets.hi,
-    benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, hq: hq && { x: hq.x, z: hq.z, heading: hq.heading, sector: hq.sector, street: hq.street } };
+    benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, crowns: crowned, hq: hq && { x: hq.x, z: hq.z, heading: hq.heading, sector: hq.sector, street: hq.street } };
 }
 
 // Where the headquarters' campus covers the mid street it straddles: that corridor, along the axis it runs, over
@@ -531,7 +536,7 @@ function billboards(kit, root, snap, towers) {
 // town), and in place of the tower's own banner or wall projection (tiles.js dress). Each
 // gets a crown on the roof line, a pylon high on a street wall or a band across one lower down (stepped by tower,
 // so they sit at different heights and neighbours differ), else the next kind that fits its measured wall. Each carries an invented corporation (CORPS): its
-// deep red mark and cold-white name, and a muted amber info display. Dark in a blackout.
+// deep red mark and cold-white name, and a muted amber info display. Dark in a blackout. Returns tile -> kind.
 // w: the wall it needs across; low and high: how far below and above its origin it reaches; face and info: each
 // display's pixels.
 const SIGNS = {
@@ -541,7 +546,7 @@ const SIGNS = {
 };
 const SPREAD = 6, COUNT = 16, ORDER = ['crown', 'pylon', 'band'];
 function corpSigns(kit, root, { size: n, tiles }, towers, skip) {
-  const picked = [];
+  const picked = [], kinds = new Map();
   const ids = [...towers.keys()].filter((i) => tiles[i].f >= 14 && !skip.has(i)).sort((a, b) => tiles[b].f - tiles[a].f || a - b);
   for (const i of ids) {
     if (picked.length >= COUNT) break;
@@ -571,7 +576,9 @@ function corpSigns(kit, root, { size: n, tiles }, towers, skip) {
     g.userData.rigid = true;
     root.add(g);
     picked.push(i);
+    kinds.set(i, kind);
   }
+  return kinds;
 }
 
 // Two skybridges over main streets (skybridge below): the pairs of towers facing each other across one with the

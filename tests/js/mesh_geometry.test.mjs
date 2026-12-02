@@ -7,6 +7,7 @@
 // Blender models are empty groups but for the detail kit's real parts), the desert, the traffic with its signals and
 // the trains (instanced, their geometry as built), every detail kit part (web/assets/models/kit-detail) as exported,
 // the power plant in each of its layouts, mirrored and not, every office and luxury massing (families.js MASSINGS),
+// every skyline crown (crowns.js CROWNS) on every family that takes one,
 // and the market hall in each roof and open side, both lit and dark. Not covered, browser only or not meshes: the
 // other Blender models' own geometry, people and figures, the HQ's eye, the aircars, the sky (atmosphere.js) and
 // steam.
@@ -20,6 +21,7 @@ import { rng } from '../../web/src/geometry.js';
 import { traffic, trains } from '../../web/src/life.js';
 import { mergeByMaterial } from '../../web/src/merge.js';
 import { MASSINGS, building } from '../../web/src/families.js';
+import { CROWNS, crownTop } from '../../web/src/crowns.js';
 import { market } from '../../web/src/market.js';
 import { powerPlant } from '../../web/src/plant.js';
 import { buildStreets } from '../../web/src/streets.js';
@@ -151,4 +153,20 @@ test('office and luxury massings, every variant and corner, low and tall, lit an
       }
     }
   }
+});
+
+test('skyline crowns, every kind at its parameter extremes on every family that takes one, low and tall, lit and dark: finite positions, unit normals and no zero-area triangle', () => {
+  let built = 0;
+  const ends = [[0.45, 0.5, 0], [0.72, 0.7, 0.5], [1, 0.9, 0.999]]; // h, share, every u: lowest, middle, highest
+  for (const type of CROWNS) for (const family of ['office', 'luxury', 'apartment', 'mega']) for (const [f, fw] of [[14, 11], [24, 11.6], [40, 12.5], [58, 12.5]]) {
+    for (const on of [true, false]) for (let s = 0; s < 6; s++) for (const [h, share, v] of ends) {
+      const g = building(kit, { f, s: 2000 + s, on, b: 3000 }, rng(s * 7 + 3), fw, family, s, false, s % 5);
+      const top = crownTop(g, { type, tint: s % 3, h, share, u: [v, (v + s / 6) % 1, v, 1 - v - 0.001] });
+      if (!top) continue; // twins, reactors and free roofs keep theirs
+      built++;
+      const wrong = problems(top);
+      assert.deepEqual(wrong.slice(0, 20), [], `${type} on ${family}, ${f} floors, lit ${on}, h ${h} share ${share} u ${v}: ${wrong.length} problems`);
+    }
+  }
+  assert.ok(built > 1000, `${built} crowns built`);
 });
