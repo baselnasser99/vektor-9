@@ -1,11 +1,17 @@
 # Current handoff | Vektor-9
 
-Updated: 2026-12-02 15:38 (+02:00)
-Milestone: M1 (the city goes live). S1 done (PR #65 merged, ADR-0017 Proposed). Traffic step 1 done (PR #66). Line endings and the flaky-test deadline done (PR #67). Road arrows from the lane graph done (PR #68). Road readability done (PR #69). Interchange paint and the ramp crossings test done (PR #70); its low-end work was reverted. Median ramp landings done (PR #71). Loop landings done (PR #72). Sweep landings done (PR #73). Landing polish done (PR #74). Parapet black screen fixed (PR #75). Signal lenses fixed (PR #76). Geometry checks for every built mesh (PR #77). Dead-end stubs closed (PR #78). HQ court paving (PR #79). Code-built power plants (PR #80). Code-built market halls and sign fix (PR #81). Blender detail kit (PR #82). Court kiosks from the detail kit (PR #83). HQ court dressing (PR #84). Facade variants (PR #85). Local server burst fix (PR #86). Frontier dressing (PR #87). ADR pointers (PR #88). City gateways (PR #89). Massing variants (PR #90). Skyline crowns (PR #91). The sim is at SIM_VERSION 4, schema 6. Nothing is deployed
-Branch: `main` at this handoff commit, on top of `e75452f` (the #91 merge)
-Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT_PLAN.md`, `AWS_*.md`, `URBAN_*`, `urban-audit/`) unless the owner has removed them (see Kept). `snapshots/` (v4, ignored by `.gitignore`), `snapshots-v3/`, `snapshots-v2/` and `snapshots-v1/` are shared: don't clean them
+Updated: 2026-12-03 22:06 (+02:00)
+Milestone: M1 (the city goes live). S1 done (PR #65 merged, ADR-0017 Proposed). Traffic step 1 done (PR #66). Line endings and the flaky-test deadline done (PR #67). Road arrows from the lane graph done (PR #68). Road readability done (PR #69). Interchange paint and the ramp crossings test done (PR #70); its low-end work was reverted. Median ramp landings done (PR #71). Loop landings done (PR #72). Sweep landings done (PR #73). Landing polish done (PR #74). Parapet black screen fixed (PR #75). Signal lenses fixed (PR #76). Geometry checks for every built mesh (PR #77). Dead-end stubs closed (PR #78). HQ court paving (PR #79). Code-built power plants (PR #80). Code-built market halls and sign fix (PR #81). Blender detail kit (PR #82). Court kiosks from the detail kit (PR #83). HQ court dressing (PR #84). Facade variants (PR #85). Local server burst fix (PR #86). Frontier dressing (PR #87). ADR pointers (PR #88). City gateways (PR #89). Massing variants (PR #90). Skyline crowns (PR #91). Low-rise old town, sim v5 (PR #92). The sim is at SIM_VERSION 5, schema 6. Nothing is deployed
+Branch: `main` at this handoff commit, on top of `218a028` (the #92 merge)
+Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT_PLAN.md`, `AWS_*.md`, `URBAN_*`, `urban-audit/`) unless the owner has removed them (see Kept). `snapshots/` (still v4; regenerate as v5 only with the owner's say-so; ignored by `.gitignore`), `snapshots-v3/`, `snapshots-v2/` and `snapshots-v1/` are shared: don't clean them
 
 ## Done (verified)
+- State after #92: `main` at `218a028` (#92 low-rise old town, sim v5) on `54765b6` (the previous handoff). SIM_VERSION 5, schema 6, nothing deployed. Tests: pytest 323 passed, 1 skipped; Node 371 (365 pass, 6 todo). First visit about 19.07 MB uncompressed (about 11.04 MB gzip): the #91 figure plus #92's +1,407 B (+443 B gzip, `city.js`, `headquarters.js`, `people.js`), all JS.
+- PR #92 (merge `218a028`, head `eb03c74`, CI passed): low-rise old town, SIM_VERSION 5, v4 golden kept.
+  - The old town is one corner sector of the middle ring (8 x 8 tiles, meeting the centre only diagonally): of the four, in row order, skip the one in the market quarter and any with road, site, rail or works tiles, take the least terrain, ties to (k + seed) % 4. Implemented in `sim/state.py` `old_town` and `web/src/city.js` `cityLayout` (`town`, `inTown`); every seed 0 to 99 has 2 or 3 candidates. Caps 3 to 8 floors (9 to 12 on 15 % of tiles) from a per-seed generator, so tick draws are unchanged.
+  - The market quarter (`market_quarter`, `market`/`inMarket`) keeps the old rule beside the centre: market lanes, street warp, crowd weighting, no skybridges. The lane-moves table and left-turn numbers are unchanged; the hqSite picks too. Old style, askew lots, heavy/flagship/crown exclusions and the `old` role follow the corner sector.
+  - Numbers on seed 7 at tick 4032: old-town median 24 to 4 floors, tallest 40 to 12; population +7.2 %. Early growth within about 16 % of v4 for seeds 7 and 3 (seed 7 identical through tick 864). 12-seed mean population -7.4 %, spread -20 % to +37 %. Bench (`?bench=1000x625`, median of 5): view 16 38.7 to 37.7 ms, draw calls 475 to 485; view 01 37.8 to 36.3 ms, 509 both; triangles about 3.5 % fewer.
+  - Tests: `tests/test_old_town.py` (sim sector equals a Python copy of the renderer's rule for seeds 0 to 99; placement invariants; the pick holds over three days for seeds 7 and 3; caps); golden caps case `OLD_TOWN_FLOORS = (30, 30)` on the chaotic case at tick 48; masterplan test expects one corner sector; crowns test measures in each building's own frame. ADR-0015 amendment and style guide updated.
 - State after #91: `main` at `e75452f5edeb476fd9d181471508ec5faf3bc987` (#91 skyline crowns) on `2f64eef` (the previous handoff). SIM_VERSION 4, schema 6, nothing deployed. Tests: Node 371 (365 pass, 6 todo); pytest unchanged (no Python change). First visit about 19.07 MB uncompressed (about 11.04 MB gzip): the #90 figure plus #91's +14,504 B (+5,128 B gzip), all JS.
 - PR #91 (merge `e75452f`, head `10751b3`, CI passed): skyline crowns, renderer only. No sim, snapshot or lane change: `tests/fixtures/lane-moves-seed7.json` unchanged, the left-turn checks pass.
   - `crowns.js` (new) and the `crown*` roof types in `roofs.js`: the top quarter of the office, luxury, apartment and mega towers by floors, weighted toward the centre (up to 40 % more score at the middle, 20 % in a centre or corporate sector), trade their roof for one of nine crowns, built through the tower's own `roof()` call (which now records its call on the roof group) on the same top volume, inside the parapet. Kept tops: signature, heavy and flagship towers (now tagged `userData.landmark` in `city.js`), the HQ, the old town, towers with a crown-kind corporate sign (`corpSigns` now returns tile to kind), twin tops, reactor, mansard and free roofs. Cap 15 m or 12 % of wall height, whichever is less; floors unchanged.
@@ -257,6 +263,11 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 - Traffic outcomes change with lane sampling density (adding points to a lane, even on its own line, changes later traffic) and can expose the junction overlap at (293, -80). Keep new lane points on the existing chords where a lane's length must stay the same.
 
 ## Open
+- When the genesis seed is chosen (D3), compare early growth under v5 for the candidate seeds.
+- The shared local `snapshots/` is still v4; regenerate as v5 only with the owner's say-so.
+- The old-town sector rule lives in both `web/src/city.js` and `sim/state.py`, tied by test (a Python copy of the renderer's rule), not by running `city.js` on sim output.
+- Tick time and snapshot size on v5 not measured.
+- The +10 draw calls at view 16 after #92 are attributed to the market quarter's new crowns and facades; not checked.
 - No v4 seed 3 fixture: the court tests run on seed 7 only; seed 3 was checked by hand. The frontier lot and visitor tests use v4 seed 7 and the v3 seed 3 fixture, which has no frontier.
 - Gateway booths are hard to pick out at road level under the canopy and behind the gantry (they read from high up).
 - The causeway deck stays plain concrete under the paint; the city's asphalt would cost a draw call.
@@ -296,7 +307,6 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
   - Landmark construction stages owned by the sim: a start and completion tick per landmark in the static plan (schema 7, needs an ADR).
   - Launch at tick 0 versus a genesis in the past: check `ResumeRefused` and the catch-up rate. Visual checks at ticks 0, 288 and 2016.
   - Outskirts style: wasteland versus "the megacity goes on".
-  - Old town look: only 12 of its 220 houses are below the 16-floor old-style limit (`families.js:20`).
   - Target hardware: the baseline runs 34 to 50 ms per frame on Intel UHD 630.
 - First visit is about 19.05 MB uncompressed (11.03 MB gzip) after #89: the #87 figure plus #89's +9,645 B (+3,924 B gzip, `gateway.js` 9,211 B and `desert.js` +434 B, gzip level 6 per file), all JS; #88 changed no `web/` file. Earlier: First visit is 19.04 MB uncompressed (11.03 MB gzip) after #87: the #85 figure below plus #87's +27,303 B (+8,694 B gzip, `git ls-tree -l` of `web/` at `dbe43de` and `b90183e`, gzip level 6 per file), all JS. Earlier: First visit is 19.01 MB uncompressed (11.02 MB gzip) after #85: the #84 figure (19.00 MB, 11.02 MB gzip, zlib default level, measured at view 01 on `48464ff`: 190 files plus the 152 KB snapshot) plus #85's +5,056 B (+1,749 B gzip) in the same three JS files; not re-measured as a whole (older figures may differ in method; 18.98 MB on `01554dd`; the 18.89 MB after #82 did not include #83's kiosk files); check whether sample-only models (`utility_box_01`, the three `modular_*`) load on the main page.
 - Ramp lane ids in `tests/fixtures/lane-moves-seed7.json` contain `undefined` for fields ramps don't have (unique and stable, but untidy).
@@ -310,6 +320,10 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 - Skyline crowns were tested through the whole city on v4 seed 7 only (the neighbour rule on seeds 3, 7 and 11).
 
 ## Checks
+- On `old-town-lowrise` @ `eb03c74` (every server stopped, no `snapshots/` copy, `tests/fixtures/` unchanged):
+  - `uv run pytest` → 323 passed, 1 skipped; `ruff check` and `ruff format --check` → pass.
+  - Node suite → 371 tests: 365 passed, 0 failed, 6 todo.
+- CI on PR #92 head `eb03c74`: `lint-and-test` passed.
 - On `city-gateways` @ `5ea798f` (same tree as `main` @ `66d5f83`; every server stopped, no `snapshots/`):
   - Node suite → 352 tests: 346 passed, 0 failed, 6 todo.
   - pytest unchanged (no Python change), not rerun.
@@ -410,9 +424,8 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 
 ## Next
 Visual work before AWS (owner decision, 2026-11-15). One session at a time. Each visual PR uses `docs/visual/VIEWS.md` for before/after shots and frame times.
-1. Old town look. Owner decision first: renderer only, or lower houses through a sim change before genesis.
-2. Plaza kiosks with a shared sign atlas.
-3. The remaining `URBAN_MASTERPLAN` steps.
-4. Traffic work: the junction overlap guard, and replacing the `life.js` turn fallback with an explicit rule (start from the ADR-0016 addendum, 2026-11-15, and `tests/fixtures/lane-moves-seed7.json`); then re-derive `SWEEP_HOLD` from the merge and drop the pin, reopen the stubs to cars and add the HQ-to-court crossing (see Parked).
-5. Interchange leftovers, parked: the slips of ramps 1 and 2 (move the split point so they can land at 14.3 percent or less, the `ramp_grades` todo; their open slab ends); the slips of ramps 0 and 3 at 14.6 percent; the `ramp_surface` seam todos; the sweeps clipping the expressway slab (the `ramp_landings` clipping todo).
-6. Then: outskirts O1 to O3; growth pace and landmark construction, in their own session; S2 (explicit log groups for all CDK functions; fix ADR-0017's stale text; fix the `AWS_M1_BACKLOG.md` status line; the test that the staged Lambda asset has no CR bytes in `.py` files), S3, S4, then D1, the dev deploy. D1 needs the owner's explicit approval. The pre-D1 LF checkout rule (under PR #67) stays.
+1. Plaza kiosks with a shared sign atlas.
+2. The remaining `URBAN_MASTERPLAN` steps.
+3. Traffic work: the junction overlap guard, and replacing the `life.js` turn fallback with an explicit rule (start from the ADR-0016 addendum, 2026-11-15, and `tests/fixtures/lane-moves-seed7.json`); then re-derive `SWEEP_HOLD` from the merge and drop the pin, reopen the stubs to cars and add the HQ-to-court crossing (see Parked).
+4. Interchange leftovers, parked: the slips of ramps 1 and 2 (move the split point so they can land at 14.3 percent or less, the `ramp_grades` todo; their open slab ends); the slips of ramps 0 and 3 at 14.6 percent; the `ramp_surface` seam todos; the sweeps clipping the expressway slab (the `ramp_landings` clipping todo).
+5. Then: outskirts O1 to O3; growth pace and landmark construction, in their own session; S2 (explicit log groups for all CDK functions; fix ADR-0017's stale text; fix the `AWS_M1_BACKLOG.md` status line; the test that the staged Lambda asset has no CR bytes in `.py` files), S3, S4, then D1, the dev deploy. D1 needs the owner's explicit approval. The pre-D1 LF checkout rule (under PR #67) stays.
