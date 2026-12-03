@@ -9,7 +9,7 @@ import pytest
 from sim import rules as R
 from sim.state import chebyshev, hub_plaza, new_city, plan_for, site_tiles, validate, xy
 from sim.step import RINGS, built_percent, height_cap, resume_error, step, tick_rng, weights
-from tests.test_golden import NEUTRAL
+from tests.test_golden import NEUTRAL, OLD_TOWN_NEUTRAL
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -33,7 +33,7 @@ def test_version_3_fixtures_continue_under_version_4(seed):
     plan = state["plan"]
     for _ in range(12):
         state, _ = step(state, [], tick_rng(state))
-        assert validate(state) == [] and state["sim"] == R.SIM_VERSION == 4
+        assert validate(state) == [] and state["sim"] == R.SIM_VERSION
         assert state["plan"] == plan
 
 
@@ -72,7 +72,7 @@ def test_weights_add_no_draws(monkeypatch, state, value):
 def test_frontage_weights_point_to_the_backbone():
     """A tile on the boulevard builds sooner and taller than one on an arterial, which beats one off
     the backbone, at the same distance from the centre."""
-    w = weights(new_city(7)["plan"])
+    w = weights(new_city(7)["plan"], 7)
     # Ring 18, in column 5: row 23 faces the boulevard, row 39 the arterial at 40, row 30 neither.
     rows = (23, 39, 30)
     assert {RINGS[y * R.SIZE + 5] for y in rows} == {18}
@@ -87,15 +87,17 @@ def test_frontage_weights_point_to_the_backbone():
 
 @pytest.mark.parametrize("avg", [0, 4, 12, 30, 60])
 def test_the_envelope_bounds_every_cap(avg):
-    """Every cap lies between FLOORS_MIN + 2 and FLOORS_MAX, under the envelope, and the envelope
-    falls toward the edge: at the edge ring, EDGE_FLOORS plus the frontage floors, about."""
+    """Every cap lies between FLOORS_MIN + 2 (or a lower old-town cap) and FLOORS_MAX, under the
+    envelope, and the envelope falls toward the edge: at the edge ring, EDGE_FLOORS plus the
+    frontage floors, about."""
     plan, tiles = new_city(7)["plan"], houses(avg)
-    w = weights(plan)
+    w = weights(plan, 7)
     for i, (f, c, _, top) in enumerate(w):
         x, y = xy(i)
         cap = height_cap(x, y, tiles, w[i])
         envelope = R.EDGE_FLOORS + int((R.FLOORS_MAX - R.EDGE_FLOORS) * c) + int(R.FRONT_FLOORS * f)
-        assert R.FLOORS_MIN + 2 <= cap <= min(top, envelope) and top <= R.FLOORS_MAX
+        # an old-town cap (top) may sit below FLOORS_MIN + 2 (ADR-0015, version 5)
+        assert min(top, R.FLOORS_MIN + 2) <= cap <= min(top, envelope) and top <= R.FLOORS_MAX
         if RINGS[i] == 23:
             assert cap <= R.EDGE_FLOORS + R.FRONT_FLOORS + 1
     # Off the backbone, the envelope never rises from one ring to the next going out.
@@ -149,7 +151,7 @@ def test_no_building_near_a_landmark_rises_above_its_clearance(seed):
             assert t["k"] not in ("build", "house") or max(t["f"], t["t"]) <= cap, (seed, i, t)
 
 
-def test_the_headquarters_clearance_holds_north_and_south():
+def test_the_headquarters_clearance_holds_north_and_south(monkeypatch):
     """The headquarters' site is north of the centre on some seeds and south on others; the
     clearance follows it, and only the tower's and its zones are capped."""
     plans = {}
@@ -159,9 +161,11 @@ def test_the_headquarters_clearance_holds_north_and_south():
         if len(plans) == 2:
             break
     assert len(plans) == 2
+    for name, value in OLD_TOWN_NEUTRAL.items():  # the old town's caps are tested on their own
+        monkeypatch.setattr(R, name, value)
     tiles = houses(R.FLOORS_MAX)
     for plan in plans.values():
-        w, zones = weights(plan), clearance_zones(plan)
+        w, zones = weights(plan, 0), clearance_zones(plan)
         assert any(cap == int(R.HQ_CLEAR_SHARE * R.HQ_FLOORS) for cap in zones.values())
         for i, (_, _, _, top) in enumerate(w):
             assert top == zones.get(i, R.FLOORS_MAX)
@@ -174,10 +178,12 @@ def test_clearance_radius_0_is_neutral(monkeypatch):
     other weights are untouched, which is round 3's growth (checked against its golden outputs when
     the clearance was added, ADR-0015)."""
     plan = new_city(7)["plan"]
-    real = weights(plan)
+    for name, value in OLD_TOWN_NEUTRAL.items():  # the old town's caps are tested on their own
+        monkeypatch.setattr(R, name, value)
+    real = weights(plan, 7)
     monkeypatch.setattr(R, "TOWER_CLEAR_RADIUS", 0)
     monkeypatch.setattr(R, "HQ_CLEAR_RADIUS", 0)
-    neutral = weights(plan)
+    neutral = weights(plan, 7)
     assert all(top == R.FLOORS_MAX for *_, top in neutral)
     assert [w[:3] for w in neutral] == [w[:3] for w in real]
     assert any(w[3] < R.FLOORS_MAX for w in real)

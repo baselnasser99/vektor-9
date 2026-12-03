@@ -31,12 +31,12 @@ export const HQ = Object.freeze({
 // The site: of every sector's four sides, the 6 x 4 block of tiles straddling its middle alley on that side (three
 // tiles either side of the alley, four deep from the main street, to the cross alley), if every one is a house, an
 // empty lot or a building site (nothing the city needs: no market, plant, park, rail or works), outside the old
-// town, clear of the tower's plaza and of `avoid` (tile indices): nearest the centre, then with the most floors.
+// town and the market quarter, clear of the tower's plaza and of `avoid` (tile indices): nearest the centre, then with the most floors.
 // Returns null if there is none, else { tiles, x, z, heading, street, floors, sector }: the 24 tile indices, the
 // block's centre (unwarped), the turn that points the site's front (+w) at the street, how far out the street's
 // centre line is (w), the tallest of them and the sector.
 const BUILDABLE = new Set(['house', 'lot', 'build']);
-export function hqSite(snap, { n, pos, inTown, lines }, avoid) {
+export function hqSite(snap, { n, pos, inTown, inMarket, lines }, avoid) {
   const { tiles } = snap, S = n / BLOCK, mid = n / 2, across = [HALF - 3, HALF - 2, HALF - 1, HALF, HALF + 1, HALF + 2];
   let best = null;
   for (let by = 0; by < S; by++) for (let bx = 0; bx < S; bx++) {
@@ -44,7 +44,7 @@ export function hqSite(snap, { n, pos, inTown, lines }, avoid) {
       const cells = across.flatMap((a) => deep.map((d) => (axis === 'z' ? [bx * BLOCK + a, by * BLOCK + d] : [bx * BLOCK + d, by * BLOCK + a])));
       const ids = cells.map(([c, r]) => r * n + c);
       const plaza = ([c, r]) => Math.abs(c + 0.5 - mid) < HUB && Math.abs(r + 0.5 - mid) < HUB; // the tower's plaza
-      if (ids.some((i) => !BUILDABLE.has(tiles[i].k) || avoid.has(i)) || cells.some(([c, r]) => inTown(c, r) || plaza([c, r]))) continue;
+      if (ids.some((i) => !BUILDABLE.has(tiles[i].k) || avoid.has(i)) || cells.some(([c, r]) => inTown(c, r) || inMarket(c, r) || plaza([c, r]))) continue;
       const cc = cells.reduce((s, [c]) => s + c, 0) / cells.length, rr = cells.reduce((s, [, r]) => s + r, 0) / cells.length;
       const ring = Math.max(Math.abs(cc + 0.5 - mid), Math.abs(rr + 0.5 - mid));
       const score = ids.reduce((s, i) => s + (tiles[i].f ?? 0), 0) - ring * 50; // near the centre first: it is the landmark
@@ -106,7 +106,7 @@ export function buildHQ(kit, site, lit) {
   return g;
 }
 
-// The site's frame: at(u, w) is a point of it in the world as [x, z] (unwarped: the site is never in the old town);
+// The site's frame: at(u, w) is a point of it in the world as [x, z] (unwarped: the site is never in the market quarter);
 // local(x, z) is the inverse, a world point as [u, w].
 export function siteFrame(site) {
   const c = Math.cos(site.heading), s = Math.sin(site.heading);

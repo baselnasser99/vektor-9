@@ -246,7 +246,7 @@ export function network(layout) {
 
 // Districts: per sector, how busy it is and who is about, from the tiles that never move.
 function districts(snap, layout, net) {
-  const { n, inTown } = layout, { tiles } = snap, { S, h } = net, busy = crossing(snap).corners;
+  const { n, inMarket } = layout, { tiles } = snap, { S, h } = net, busy = crossing(snap).corners;
   return Array.from({ length: S * S }, (_, k) => {
     const bx = k % S, by = Math.floor(k / S);
     let houses = 0, floors = 0, tall = 0, market = 0, industry = 0, lit = 0;
@@ -269,7 +269,7 @@ function districts(snap, layout, net) {
     let dens = (0.45 + commerce + 0.2 * Math.min(1, avg / 12) - 0.8 * ind) * (edge ? 0.5 : 1) * (0.3 + 0.7 * light);
     dens = Math.min(1.7, Math.max(0.1, dens));
     const corp = 0.5 + Math.min(2.5, tall * 0.15 + commerce);
-    const under = (inTown(bx * BLOCK, by * BLOCK) ? 2 : 1) * (light < 0.75 ? 1.6 : 1) * (edge ? 1.3 : 1);
+    const under = (inMarket(bx * BLOCK, by * BLOCK) ? 2 : 1) * (light < 0.75 ? 1.6 : 1) * (edge ? 1.3 : 1);
     const weights = ARCHETYPES.map((a, i) => a.share * [1, corp, 1 + 5 * ind, under, 1, 1][i]);
     return { bx, by, dens, weights, busy: isBusy, plaza };
   });

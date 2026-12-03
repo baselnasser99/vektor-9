@@ -155,6 +155,60 @@ def site_tiles(plan):
     )
 
 
+def market_quarter(plan):
+    """The renderer's market quarter (its mid streets are market lanes, web/src/city.js cityLayout)
+    as an inclusive tile rectangle (x0, y0, x1, y1): of the four 2 x 2-sector quarters touching the
+    centre, skip any holding interchange land or a plan site, then take the one with the least
+    terrain. The interchange fills both east quarters and the court always lies in a west one, so
+    exactly one is left and the terrain count never decides. It was the old town in round 1."""
+    q, c = 2 * R.BLOCK, R.SIZE // 2
+    kept = [xy(i) for i in (*interchange(), *site_tiles(plan))]
+    free = [
+        (x0, y0, x0 + q - 1, y0 + q - 1)
+        for y0 in (c - q, c)
+        for x0 in (c - q, c)
+        if not any(x0 <= x < x0 + q and y0 <= y < y0 + q for x, y in kept)
+    ]
+    if len(free) != 1:
+        raise ValueError(f"the plan leaves {len(free)} market quarters, not 1")
+    return free[0]
+
+
+def old_town(seed, plan):
+    """The old town as an inclusive tile rectangle (x0, y0, x1, y1): a corner sector of the middle
+    ring of sectors, the ring's only sectors that meet the centre at a crossing alone. The
+    renderer's rule (web/src/city.js cityLayout): of the four, in row order, skip the one in the
+    market quarter and any holding road, site, rail or works tiles, then take the one with the least
+    terrain, ties to (k + seed) % 4 for the k-th. With none left, the market quarter."""
+    b, s = R.BLOCK, R.SIZE // R.BLOCK
+    terrain, market = lay_terrain(seed, plan), market_quarter(plan)
+    best = None
+    for k, (sx, sy) in enumerate(((1, 1), (s - 2, 1), (1, s - 2), (s - 2, s - 2))):
+        x0, y0 = sx * b, sy * b
+        if market[0] <= x0 <= market[2] and market[1] <= y0 <= market[3]:
+            continue
+        kinds = [terrain.get(y * R.SIZE + x) for y in range(y0, y0 + b) for x in range(x0, x0 + b)]
+        if any(t in ("road", "site", "rail", "works") for t in kinds):
+            continue
+        key = (sum(t is not None for t in kinds), (k + seed) % 4)
+        if best is None or key < best[0]:
+            best = (key, (x0, y0, x0 + b - 1, y0 + b - 1))
+    return best[1] if best else market
+
+
+def old_town_caps(town, seed):
+    """{tile index: most floors} for every tile of the old town's rectangle, in row order from the
+    seed's own generator, so the tick's draws never change (ADR-0015, version 5)."""
+    rng = random.Random(f"{seed}:oldtown")
+    x0, y0, x1, y1 = town
+    caps = {}
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            tall = rng.random() < R.OLD_TOWN_TALL_SHARE
+            caps[y * R.SIZE + x] = randint(rng, *(R.OLD_TOWN_TALL if tall else R.OLD_TOWN_FLOORS))
+    return caps
+
+
 def lay_terrain(seed, plan):
     """Tile index -> terrain kind: the hub plaza, a railway in from one edge, the interchange's
     land, the plan's reserved sites, a few parks, an old industrial site.
@@ -283,6 +337,7 @@ def new_city(seed):
         for i in range(R.SIZE * R.SIZE)
         if chebyshev(*xy(i), c, c) <= R.START_RADIUS and i not in terrain and xy(i) != plant
     ]
+    caps = old_town_caps(old_town(seed, plan), seed)
     markets = set(sample(rng, core, R.START_MARKETS))
     market_xy = [xy(i) for i in markets]
     tiles = []
@@ -299,7 +354,7 @@ def new_city(seed):
             and near(x, y, market_xy, R.MARKET_RADIUS)
             and rng.random() < R.START_HOUSE_CHANCE
         ):
-            f = randint(rng, *R.START_FLOORS)
+            f = min(randint(rng, *R.START_FLOORS), caps.get(i, R.FLOORS_MAX))
             tiles.append(new_tile("house", rng, f, f, f * R.PEOPLE_PER_FLOOR // 2))
         else:
             tiles.append(new_tile("lot", rng))

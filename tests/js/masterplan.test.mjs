@@ -72,7 +72,10 @@ for (const seed of SEEDS) {
 
     test('the fixed roles follow the terrain and the street plan', () => {
       const has = (role) => plan.matches.flatMap((m, s) => (m.includes(role) ? [s] : []));
-      const town = [0, 1].flatMap((dy) => [0, 1].map((dx) => (layout.town[1] + dy) * S + layout.town[0] + dx)).sort((a, b) => a - b);
+      const [sx, sz, w] = layout.town, span = [...Array(w).keys()]; // a corner sector of the middle ring (version 5)
+      const town = span.flatMap((dy) => span.map((dx) => (sz + dy) * S + sx + dx)).sort((a, b) => a - b);
+      assert.equal(w, 1);
+      assert.ok([1, S - 2].includes(sx) && [1, S - 2].includes(sz), `old town in sector ${sx}, ${sz}`);
       assert.deepEqual(has('old'), town);
       assert.deepEqual(plan.roles.flatMap((r, s) => (r === 'old' ? [s] : [])), town);
       assert.deepEqual(has('centre'), [14, 15, 20, 21]); // the tower's plaza, round the middle crossing

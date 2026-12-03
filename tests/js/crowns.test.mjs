@@ -86,10 +86,12 @@ test('every crown stays within its cap above the top floor and inside its top\'s
   for (const [i, { group }] of city.crowns) {
     const H = snap.tiles[i].f * F, building = group.parent, [w, d] = group.userData.roof.args;
     building.updateWorldMatrix(true, true);
-    const local = new THREE.Box3();
+    const local = new THREE.Box3(), back = building.matrixWorld.clone().invert();
     group.traverse((m) => {
       if (!m.isMesh) return;
-      const b = new THREE.Box3().setFromObject(m).applyMatrix4(building.matrixWorld.clone().invert());
+      // In the building's own frame, not through a world box: the market quarter's warp turns buildings a little.
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      const b = m.geometry.boundingBox.clone().applyMatrix4(back.clone().multiply(m.matrixWorld));
       if (b.max.y < H + 1 && /^(glow|warning):/.test(m.material.name)) return; // the roof's accent line down one corner (roofs.js accent), as before
       local.union(b);
     });

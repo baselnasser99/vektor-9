@@ -12,7 +12,9 @@ SCHEMA = 6
 # 4: growth weighted by frontage on the plan's backbone and by distance from the centre, under a
 #    height envelope that falls toward the edge (ADR-0015). The same draws; only thresholds and
 #    ranges change.
-SIM_VERSION = 4
+# 5: a low-rise old town (ADR-0015): the renderer's old-town quarter is picked in the sim too, and
+#    each of its tiles gets a height cap from its own generator, so tick draws are unchanged.
+SIM_VERSION = 5
 SIZE = 48
 BLOCK = 8  # sectors are BLOCK x BLOCK tiles; streets run between them and are renderer-only
 TICKS_PER_DAY = 288  # one tick every 5 minutes
@@ -103,6 +105,14 @@ TOWER_CLEAR_RADIUS = 3
 TOWER_CLEAR_SHARE = 0.6  # 45 floors: nothing near the tower is taller than the headquarters
 HQ_CLEAR_RADIUS = 2
 HQ_CLEAR_SHARE = 0.6
+
+# Old town (ADR-0015, version 5): each tile of the quarter caps its buildings at a height drawn
+# once per seed, from OLD_TOWN_FLOORS, or OLD_TOWN_TALL for OLD_TOWN_TALL_SHARE of tiles. Always
+# below the renderer's 16-floor limit for the old style (web/src/families.js).
+# Neutral (version 4's growth): both ranges (FLOORS_MAX, FLOORS_MAX).
+OLD_TOWN_FLOORS = (3, 8)
+OLD_TOWN_TALL = (9, 12)
+OLD_TOWN_TALL_SHARE = 0.15
 
 # Power
 PLANT_RADIUS = 8  # Chebyshev distance
