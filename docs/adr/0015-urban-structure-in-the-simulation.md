@@ -505,3 +505,33 @@ The version-4 aerial review approved the density and the rise to the centre, but
   - The headquarters' zone follows its site on both the north and the south variant.
   - Radius 0 is neutral.
   - The renderer contract for `TOWER_FLOORS`, `HQ_FLOORS` and the floor height.
+
+## Amendment 2026-12-02: a low-rise old town (simulation version 5)
+
+**Decision.** The old town becomes a low-rise sector in the simulation, one ring out from the centre, before genesis (nothing is deployed, so no history breaks). On version 4, seed 7 at tick 4032, 12 of the 220 houses in the renderer's old town (then the quarter beside the centre) were under the renderer's 16-floor limit for the old style (`web/src/families.js`); the rest drew as ordinary towers.
+
+- **Where.** One sector, one ring out from the centre, so the centre round the tower stays the tallest part. `sim.state.old_town(seed, plan)` takes one of the four corner sectors of the middle ring, which are the only middle-ring sectors that meet the centre at a crossing alone, never along a street. Of the four, in row order, it skips the one inside the renderer's market quarter and any holding road, site, rail or works tiles. It then takes the one with the least terrain, with ties going to `(k + seed) % 4` for the k-th sector. Every seed from 0 to 99 leaves at least two candidates; with none left it would fall back to the market quarter. The renderer (`web/src/city.js` `cityLayout`) applies the same rule to the snapshot's tiles, and `tests/test_old_town.py` checks that the two agree.
+- **The market quarter stays.** The 2 x 2-sector quarter touching the centre that was the old town keeps its market lanes, winding streets, crowds and the headquarters' keep-out (`sim.state.market_quarter`, `layout.market` in the renderer). The street plan and the lane graph are therefore unchanged. Its buildings now grow as ordinary towers, and the masterplan gives its sectors the centre or residential role by the existing rules.
+- **The profile.** `old_town_caps(town, seed)` gives every tile of the quarter a most-floors cap, drawn once per seed in row order from its own generator `"{seed}:oldtown"`: `OLD_TOWN_FLOORS` (3 to 8), or `OLD_TOWN_TALL` (9 to 12) for `OLD_TOWN_TALL_SHARE` (0.15) of tiles. The cap lowers the tile's envelope ceiling in `weights` (as the landmark clearance does), so new buildings, rebuilds and visitor commissions stay at or under it; the starting core's houses there are clamped to it. Never above 12, so under 14 and the renderer's 16.
+- **No new draws.** The tick's rng is untouched: the caps come from their own generator, and a capped range is still one draw. With both ranges at `FLOORS_MAX` (neutral), every golden case gives version 4's recorded outputs, digest for digest.
+- **What it does not cover.** A tile already over its cap (a version 4 snapshot continued, or a synthetic state) is not cut down; it keeps its floors until it decays or is rebuilt.
+
+**Knock-on effects (measured, seed 7, tick 4032, version 4 against 5).**
+- Old-town houses go from 53 to 57. Median floors drop from 24 to 4 and the tallest from 40 to 12, so every house is under 16 floors.
+- Citywide population goes from 102,845 to 110,299 (+7.2%) and power demand from 104,170 to 111,529 (+7.1%). Plants go from 21 to 22.
+- Early growth stays close to version 4 because the sector lies outside the starting core. Seed 7 is identical through tick 864 and within 5% at ticks 1152 and 1728, but 20% lower at tick 1440. Seed 3 is within 5% through tick 576 and 11 to 16% lower through tick 1728.
+- Later in the run the cities drift apart. Seed 7 ranges from -25% to +7% between ticks 2304 and 4032, and seed 3 is 15% lower at tick 4032.
+- Over the 12 seeds of criterion 6 at tick 4032, mean population goes from 113,754 to 105,361 (-7.4%). Single seeds range from -20.1% to +36.9%.
+- The likely cause is the same as first measured: lower floors change when plants strain, and so when later plants arrive. It was inferred, not traced.
+- Growth pace is an open question for the owner and is not tuned here.
+
+**Tests.** `tests/test_old_town.py`:
+- For seeds 0 to 99, the old town is the renderer's corner sector. It is in no centre sector and meets none along a street, sits outside the market quarter, holds no reserved tile, and has at least two candidates.
+- The renderer finds the same sector at every sampled tick of a three-day run.
+- The caps follow the profile.
+- Over a week on seeds 7, 3 and 11, no old-town building has, or aims at, more floors than its cap.
+- From the same state, a version 5 tick leaves every tile outside the old town as version 4 left it whenever both ticks made the same number of draws.
+
+`tests/test_golden.py`:
+- Version 5 has its own golden file, and the neutral old town reproduces version 4.
+- The catch-a-change case for the caps runs on the chaotic case at tick 48. It is the only golden case that reaches a corner sector; the others end before the city grows there.

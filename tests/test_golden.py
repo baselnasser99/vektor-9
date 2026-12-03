@@ -141,6 +141,7 @@ def test_golden_cases_cover_every_event_kind():
         ("FRONT_BUILD", R.FRONT_BUILD * 2, "seed3-day", "96"),  # the growth weights (ADR-0015)
         ("CENTRE_FLOORS", R.CENTRE_FLOORS + 4, "seed7-day", "96"),
         ("EDGE_FLOORS", R.EDGE_FLOORS - 4, "chaotic-seed2", "48"),
+        ("OLD_TOWN_FLOORS", (30, 30), "chaotic-seed2", "48"),  # the only case reaching it
     ],
 )
 def test_golden_outputs_catch_a_rule_change(monkeypatch, name, value, case, tick):
@@ -152,9 +153,12 @@ def test_golden_outputs_catch_a_rule_change(monkeypatch, name, value, case, tick
 
 # The growth weights and landmark clearance at the values that switch them off (sim/rules.py):
 # version 3's growth.
+# The old-town caps at the values that switch them off: version 4's growth.
+OLD_TOWN_NEUTRAL = {"OLD_TOWN_FLOORS": (R.FLOORS_MAX, R.FLOORS_MAX),
+                    "OLD_TOWN_TALL": (R.FLOORS_MAX, R.FLOORS_MAX)}  # fmt: skip
 NEUTRAL = {"FRONT_BUILD": 0, "CENTRE_BUILD": 0, "FRONT_FLOORS": 0, "CENTRE_FLOORS": 0,
            "CENTRE_LOW": 0, "EDGE_FLOORS": R.FLOORS_MAX,
-           "TOWER_CLEAR_RADIUS": 0, "HQ_CLEAR_RADIUS": 0}  # fmt: skip
+           "TOWER_CLEAR_RADIUS": 0, "HQ_CLEAR_RADIUS": 0, **OLD_TOWN_NEUTRAL}  # fmt: skip
 
 
 def test_neutral_weights_reproduce_version_3(monkeypatch):
@@ -164,6 +168,15 @@ def test_neutral_weights_reproduce_version_3(monkeypatch):
     for name, value in NEUTRAL.items():
         monkeypatch.setattr(R, name, value)
     assert {case: run(case)[0] for case in CASES} == v3
+
+
+def test_neutral_old_town_reproduces_version_4(monkeypatch):
+    """Version 5 only caps the old town's heights (ADR-0015): switched off, every golden case gives
+    version 4's recorded outputs, digest for digest, so nothing else in the rules moved."""
+    v4 = json.loads((GOLDEN.parent / "sim-v4.json").read_text())["cases"]
+    for name, value in OLD_TOWN_NEUTRAL.items():
+        monkeypatch.setattr(R, name, value)
+    assert {case: run(case)[0] for case in CASES} == v4
 
 
 def write(force=False):

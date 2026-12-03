@@ -14,6 +14,8 @@ from sim.state import (
     is_count,
     near,
     new_tile,
+    old_town,
+    old_town_caps,
     power_grid,
     sector,
     xy,
@@ -70,7 +72,7 @@ def outside(x, y, rect):
 
 
 @cache
-def _weights(backbone, campus, arterial, minor, reach, front_build, centre_build, clear):
+def _weights(backbone, campus, arterial, minor, reach, front_build, centre_build, clear, town):
     best = {}  # tile index: the strongest backbone role it faces
     for along, at, role in backbone:
         for i in range(R.SIZE**2):
@@ -80,6 +82,7 @@ def _weights(backbone, campus, arterial, minor, reach, front_build, centre_build
     c0, h = R.SIZE // 2, R.HUB_PLAZA
     plaza = (c0 - h, c0 - h, c0 + h - 1, c0 + h - 1)  # sim.state.hub_plaza's tiles
     (tower_r, tower_cap), (hq_r, hq_cap) = clear
+    caps = old_town_caps(*town[:2])  # town's constants are in the key so a changed rule recomputes
     out = []
     for i, ring in enumerate(RINGS):
         f = {"boulevard": 1, "arterial": arterial}.get(best.get(i), minor)
@@ -88,22 +91,32 @@ def _weights(backbone, campus, arterial, minor, reach, front_build, centre_build
         for rect, radius, cap in ((plaza, tower_r, tower_cap), (campus, hq_r, hq_cap)):
             if 0 < outside(*xy(i), rect) <= radius:
                 top = min(top, cap)
+        top = min(top, caps.get(i, top))
         out.append((f, c, 1 + front_build * f + centre_build * c, top))
     return tuple(out)
 
 
-def weights(plan):
+@cache
+def _old_town(seed, sites):
+    """old_town, cached: it lays the seed's terrain, too slow for every tick."""
+    return old_town(seed, {"sites": [dict(s) for s in sites]})
+
+
+def weights(plan, seed):
     """(F, C, growth factor, highest envelope) for every tile index: its frontage on the plan's
     backbone, its centrality, what its build chance is multiplied by, and the landmark clearance
-    over its envelope (ADR-0015). Cached per plan and constants, so a tick pays for one lookup."""
+    and old-town cap over its envelope (ADR-0015). Cached per plan, seed and constants, so a tick
+    pays for one lookup."""
     backbone = tuple((b["along"], b["at"], b["role"]) for b in plan["backbone"])
     sites = [s for s in plan["sites"] if s["use"] in ("hq", "court")]
     campus = (min(s["x0"] for s in sites), min(s["y0"] for s in sites),
               max(s["x1"] for s in sites), max(s["y1"] for s in sites))  # fmt: skip
     clear = ((R.TOWER_CLEAR_RADIUS, int(R.TOWER_CLEAR_SHARE * R.TOWER_FLOORS)),
              (R.HQ_CLEAR_RADIUS, int(R.HQ_CLEAR_SHARE * R.HQ_FLOORS)))  # fmt: skip
+    sites = tuple(tuple(sorted(s.items())) for s in plan["sites"])
+    town = (_old_town(seed, sites), seed, R.OLD_TOWN_FLOORS, R.OLD_TOWN_TALL, R.OLD_TOWN_TALL_SHARE)
     return _weights(backbone, campus, R.ARTERIAL_SHARE, R.MINOR_SHARE, R.CENTRE_REACH,
-                    R.FRONT_BUILD, R.CENTRE_BUILD, clear)  # fmt: skip
+                    R.FRONT_BUILD, R.CENTRE_BUILD, clear, town)  # fmt: skip
 
 
 def height_cap(x, y, tiles, w):
@@ -153,7 +166,7 @@ def step(state, marks, rng):
     events = []
 
     # Visitor marks: malformed ones are dropped, each valid ID is handled at most once.
-    w = weights(state["plan"])
+    w = weights(state["plan"], state["seed"])
     seen = set(state["mark_ids"])
     mark_ids = list(state["mark_ids"])
     for m in marks:
