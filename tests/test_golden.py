@@ -70,6 +70,8 @@ CASES = {
     "seed5-marks": (lambda: new_city(5), 24, (1, 2, 12, 24), True),
     "chaotic-seed2": (lambda: chaotic_city(2), 48, (0, 1, 12, 48), False),
     "seed9-lone-market": (lambda: lone_market(9), 48, (0, 48), False),
+    # Inside the catch-up's fade (version 6), the only case past maturity.
+    "seed7-fade": (lambda: new_city(7), 8 * DAY, (8 * DAY,), False),
 }
 
 
@@ -139,9 +141,10 @@ def test_golden_cases_cover_every_event_kind():
         ("BUILD_CHANCE", R.BUILD_CHANCE * 2, "seed3-day", "96"),
         ("REDEVELOP_CHANCE", R.REDEVELOP_CHANCE * 3, "chaotic-seed2", "48"),
         ("FRONT_BUILD", R.FRONT_BUILD * 2, "seed3-day", "96"),  # the growth weights (ADR-0015)
-        ("CENTRE_FLOORS", R.CENTRE_FLOORS + 4, "seed7-day", "96"),
-        ("EDGE_FLOORS", R.EDGE_FLOORS - 4, "chaotic-seed2", "48"),
-        ("OLD_TOWN_FLOORS", (30, 30), "chaotic-seed2", "48"),  # the only case reaching it
+        ("YOUNG_CEILING", R.YOUNG_CEILING + 4, "seed7-day", "96"),  # the maturity ceiling
+        ("EDGE_LAG", R.EDGE_LAG + 8, "seed7-day", "96"),
+        ("CATCH_UP_CHANCE", R.CATCH_UP_CHANCE * 2, "seed7-3days", "576"),
+        ("CATCH_UP_FADE_TICKS", R.CATCH_UP_FADE_TICKS // 2, "seed7-fade", str(8 * DAY)),
     ],
 )
 def test_golden_outputs_catch_a_rule_change(monkeypatch, name, value, case, tick):
@@ -151,14 +154,35 @@ def test_golden_outputs_catch_a_rule_change(monkeypatch, name, value, case, tick
     assert outputs[tick] != golden
 
 
+@pytest.mark.parametrize(
+    "name, value, case, tick",
+    [
+        ("CENTRE_FLOORS", R.CENTRE_FLOORS + 4, "seed7-day", "96"),
+        ("EDGE_FLOORS", R.EDGE_FLOORS - 4, "chaotic-seed2", "48"),
+        ("OLD_TOWN_FLOORS", (30, 30), "chaotic-seed2", "48"),  # the only case reaching it
+    ],
+)
+def test_older_golden_outputs_catch_a_masked_rule_change(monkeypatch, name, value, case, tick):
+    """The young ceiling (version 6) masks these rules in every golden case's first three days, so
+    they are caught with the ceiling switched off, against version 5's outputs."""
+    golden = json.loads((GOLDEN.parent / "sim-v5.json").read_text())["cases"][case][tick]
+    for n, v in {**MATURITY_NEUTRAL, name: value}.items():
+        monkeypatch.setattr(R, n, v)
+    outputs, _ = run(case)
+    assert outputs[tick] != golden
+
+
 # The growth weights and landmark clearance at the values that switch them off (sim/rules.py):
 # version 3's growth.
 # The old-town caps at the values that switch them off: version 4's growth.
+# The maturity ceiling switched off: version 5's growth.
+MATURITY_NEUTRAL = {"MATURE_TICKS": 0}
 OLD_TOWN_NEUTRAL = {"OLD_TOWN_FLOORS": (R.FLOORS_MAX, R.FLOORS_MAX),
                     "OLD_TOWN_TALL": (R.FLOORS_MAX, R.FLOORS_MAX)}  # fmt: skip
 NEUTRAL = {"FRONT_BUILD": 0, "CENTRE_BUILD": 0, "FRONT_FLOORS": 0, "CENTRE_FLOORS": 0,
            "CENTRE_LOW": 0, "EDGE_FLOORS": R.FLOORS_MAX,
-           "TOWER_CLEAR_RADIUS": 0, "HQ_CLEAR_RADIUS": 0, **OLD_TOWN_NEUTRAL}  # fmt: skip
+           "TOWER_CLEAR_RADIUS": 0, "HQ_CLEAR_RADIUS": 0, **OLD_TOWN_NEUTRAL,
+           **MATURITY_NEUTRAL}  # fmt: skip
 
 
 def test_neutral_weights_reproduce_version_3(monkeypatch):
@@ -167,16 +191,25 @@ def test_neutral_weights_reproduce_version_3(monkeypatch):
     v3 = json.loads((GOLDEN.parent / "sim-v3.json").read_text())["cases"]
     for name, value in NEUTRAL.items():
         monkeypatch.setattr(R, name, value)
-    assert {case: run(case)[0] for case in CASES} == v3
+    assert {case: run(case)[0] for case in v3} == v3
 
 
 def test_neutral_old_town_reproduces_version_4(monkeypatch):
     """Version 5 only caps the old town's heights (ADR-0015): switched off, every golden case gives
     version 4's recorded outputs, digest for digest, so nothing else in the rules moved."""
     v4 = json.loads((GOLDEN.parent / "sim-v4.json").read_text())["cases"]
-    for name, value in OLD_TOWN_NEUTRAL.items():
+    for name, value in {**OLD_TOWN_NEUTRAL, **MATURITY_NEUTRAL}.items():
         monkeypatch.setattr(R, name, value)
-    assert {case: run(case)[0] for case in CASES} == v4
+    assert {case: run(case)[0] for case in v4} == v4
+
+
+def test_neutral_maturity_reproduces_version_5(monkeypatch):
+    """Version 6 only adds the maturity ceiling and its catch-up rebuilds (ADR-0015): switched off,
+    every golden case gives version 5's recorded outputs, digest for digest."""
+    v5 = json.loads((GOLDEN.parent / "sim-v5.json").read_text())["cases"]
+    for name, value in MATURITY_NEUTRAL.items():
+        monkeypatch.setattr(R, name, value)
+    assert {case: run(case)[0] for case in v5} == v5
 
 
 def write(force=False):

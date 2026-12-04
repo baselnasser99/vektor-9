@@ -14,7 +14,10 @@ SCHEMA = 6
 #    ranges change.
 # 5: a low-rise old town (ADR-0015): the renderer's old-town quarter is picked in the sim too, and
 #    each of its tiles gets a height cap from its own generator, so tick draws are unchanged.
-SIM_VERSION = 5
+# 6: a young city starts low (ADR-0015): a height ceiling, lagging toward the edge, and the low
+#    end of new buildings rise with the city's age, and houses well under their cap catch up by
+#    rebuilding, so day 1 is low-rise, the centre leads, and the full range opens by day 7.
+SIM_VERSION = 6
 SIZE = 48
 BLOCK = 8  # sectors are BLOCK x BLOCK tiles; streets run between them and are renderer-only
 TICKS_PER_DAY = 288  # one tick every 5 minutes
@@ -113,6 +116,24 @@ HQ_CLEAR_SHARE = 0.6
 OLD_TOWN_FLOORS = (3, 8)
 OLD_TOWN_TALL = (9, 12)
 OLD_TOWN_TALL_SHARE = 0.15
+
+# Maturity (ADR-0015, version 6): the city's age in ticks sets a citywide ceiling on new buildings,
+# YOUNG_CEILING at tick 0 rising in a straight line to FLOORS_MAX at MATURE_TICKS, and scales the
+# low end of their range (CENTRE_LOW) by the square of the same fraction, so young towers spread
+# low. Applied when a building is commissioned or rebuilt; standing buildings are never cut down.
+# Neutral (version 5's growth): MATURE_TICKS 0.
+YOUNG_CEILING = 16
+MATURE_TICKS = TICKS_PER_DAY * 7
+# So the centre stays tallest while young, the ceiling lags toward the edge by EDGE_LAG (1 - C)
+# floors, shrinking to none at MATURE_TICKS, and a house CATCH_UP_GAP or more floors under its cap
+# may be rebuilt taller without REDEVELOP_BUILT, at CATCH_UP_CHANCE per floor of the gap per tick
+# (or REDEVELOP_CHANCE if higher). Both off (EDGE_LAG 0, CATCH_UP_CHANCE 0): the first prototype.
+EDGE_LAG = 24
+CATCH_UP_GAP = 8
+CATCH_UP_CHANCE = 0.0005
+# From maturity the catch-up rate fades to 0 over CATCH_UP_FADE_TICKS, in sectors REDEVELOP_BUILT
+# built only. Neutral (the catch-up stops at maturity): 0.
+CATCH_UP_FADE_TICKS = TICKS_PER_DAY * 14
 
 # Power
 PLANT_RADIUS = 8  # Chebyshev distance

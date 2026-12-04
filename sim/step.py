@@ -119,10 +119,33 @@ def weights(plan, seed):
                     R.FRONT_BUILD, R.CENTRE_BUILD, clear, town)  # fmt: skip
 
 
-def height_cap(x, y, tiles, w):
+def maturity(tick):
+    """The city's age as a share of MATURE_TICKS, 0 at genesis to 1 when mature (ADR-0015)."""
+    return min(1, tick / R.MATURE_TICKS) if R.MATURE_TICKS else 1
+
+
+def catch_up(tick):
+    """The share of the catch-up rate at `tick`: 1 while the city is young, fading to 0 over
+    CATCH_UP_FADE_TICKS from maturity; 0 with the maturity ceiling off."""
+    if not R.MATURE_TICKS or tick >= R.MATURE_TICKS + R.CATCH_UP_FADE_TICKS:
+        return 0
+    return (
+        min(1, 1 - (tick - R.MATURE_TICKS) / R.CATCH_UP_FADE_TICKS) if tick > R.MATURE_TICKS else 1
+    )
+
+
+def ceiling(tick, c=1):
+    """The most floors a building commissioned at `tick` may aim at, at centrality `c`. Never falls;
+    while the city is young it lags toward the edge, so the centre stays tallest."""
+    m = maturity(tick)
+    lag = int(R.EDGE_LAG * (1 - c) * (1 - m))
+    return max(R.FLOORS_MIN + 2, R.YOUNG_CEILING + int((R.FLOORS_MAX - R.YOUNG_CEILING) * m) - lag)
+
+
+def height_cap(x, y, tiles, w, tick):
     """Tallest a new building here may be: a few floors above its neighbors' average, more on the
     backbone and toward the centre, never above the envelope that falls toward the edge and stays
-    below the landmarks near them."""
+    below the landmarks near them, nor above the city's ceiling at its age."""
     f, c, _, top = w
     r = R.HEIGHT_RADIUS
     floors = [
@@ -137,13 +160,13 @@ def height_cap(x, y, tiles, w):
     # landmark's clearance.
     envelope = min(top, R.EDGE_FLOORS + int((R.FLOORS_MAX - R.EDGE_FLOORS) * c) + front)
     wanted = avg + R.HEIGHT_STEP + front + int(R.CENTRE_FLOORS * c)
-    return min(envelope, max(R.FLOORS_MIN + 2, wanted))
+    return min(ceiling(tick, c), envelope, max(R.FLOORS_MIN + 2, wanted))
 
 
 def new_build(x, y, tiles, rng, tick, w, low=None):
-    cap = height_cap(x, y, tiles, w)
+    cap = height_cap(x, y, tiles, w, tick)
     if low is None:
-        low = min(cap, R.FLOORS_MIN + int(R.CENTRE_LOW * w[1]))
+        low = min(cap, R.FLOORS_MIN + int(R.CENTRE_LOW * w[1] * maturity(tick) ** 2))
     return new_tile("build", rng, target=randint(rng, low, cap), tick=tick)
 
 
@@ -233,14 +256,15 @@ def step(state, marks, rng):
             if t["f"] == 0:
                 tiles[i] = new_tile("lot", rng, tick=tick)
                 events.append(event("collapse", x, y))
-            elif (
-                can_grow
-                and not declining
-                and built[s] >= R.REDEVELOP_BUILT
-                and rng.random() < R.REDEVELOP_CHANCE
-                and height_cap(x, y, old, w[i]) >= t["f"] + 2
-            ):
-                tiles[i] = new_build(x, y, old, rng, tick, w[i], low=t["f"] + 2)
+            elif can_grow and not declining:
+                chance = R.REDEVELOP_CHANCE if built[s] >= R.REDEVELOP_BUILT else 0
+                young = maturity(tick) < 1
+                cap = height_cap(x, y, old, w[i], tick) if chance or young else 0
+                fade = catch_up(tick) if young or chance else 0  # from maturity, busy sectors only
+                if fade and cap - t["f"] >= R.CATCH_UP_GAP:  # houses climb with the ceiling
+                    chance = max(chance, R.CATCH_UP_CHANCE * fade * (cap - t["f"]))
+                if chance and rng.random() < chance and cap >= t["f"] + 2:
+                    tiles[i] = new_build(x, y, old, rng, tick, w[i], low=t["f"] + 2)
         elif k == "market":
             if not houses_near(x, y, R.MARKET_RADIUS) and rng.random() < R.MARKET_CLOSE_CHANCE:
                 tiles[i] = new_tile("lot", rng, tick=tick)

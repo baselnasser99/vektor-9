@@ -9,9 +9,10 @@ import pytest
 from sim import rules as R
 from sim.state import chebyshev, hub_plaza, new_city, plan_for, site_tiles, validate, xy
 from sim.step import RINGS, built_percent, height_cap, resume_error, step, tick_rng, weights
-from tests.test_golden import NEUTRAL, OLD_TOWN_NEUTRAL
+from tests.test_golden import MATURITY_NEUTRAL, NEUTRAL, OLD_TOWN_NEUTRAL
 
 FIXTURES = Path(__file__).parent / "fixtures"
+MATURE = R.MATURE_TICKS  # a mature city's tick: the ceiling (ADR-0015, version 6) is FLOORS_MAX
 
 
 def fixture(seed):
@@ -60,6 +61,8 @@ def test_weights_add_no_draws(monkeypatch, state, value):
     legitimately, so new_city stands in: no sector there is busy enough to redevelop.)"""
     if value == 0.0:
         assert max(built_percent(state["tiles"]).values()) < R.REDEVELOP_BUILT
+    for name, v in MATURITY_NEUTRAL.items():  # catch-up rebuilds draw by the cap (version 6)
+        monkeypatch.setattr(R, name, v)
     real = Counting(value)
     step(state, [], real)
     for name, v in NEUTRAL.items():
@@ -81,7 +84,7 @@ def test_frontage_weights_point_to_the_backbone():
     assert boulevard[2] > arterial[2] > minor[2]
     for avg in (0, 10, 30, 60):
         tiles = houses(avg)
-        caps = [height_cap(5, y, tiles, w[y * R.SIZE + 5]) for y in rows]
+        caps = [height_cap(5, y, tiles, w[y * R.SIZE + 5], MATURE) for y in rows]
         assert caps == sorted(caps, reverse=True)
 
 
@@ -94,7 +97,7 @@ def test_the_envelope_bounds_every_cap(avg):
     w = weights(plan, 7)
     for i, (f, c, _, top) in enumerate(w):
         x, y = xy(i)
-        cap = height_cap(x, y, tiles, w[i])
+        cap = height_cap(x, y, tiles, w[i], MATURE)
         envelope = R.EDGE_FLOORS + int((R.FLOORS_MAX - R.EDGE_FLOORS) * c) + int(R.FRONT_FLOORS * f)
         # an old-town cap (top) may sit below FLOORS_MIN + 2 (ADR-0015, version 5)
         assert min(top, R.FLOORS_MIN + 2) <= cap <= min(top, envelope) and top <= R.FLOORS_MAX
@@ -106,9 +109,12 @@ def test_the_envelope_bounds_every_cap(avg):
     assert [off[r] for r in sorted(off)] == sorted(off.values(), reverse=True)
 
 
-def test_the_centre_grows_taller_than_the_edge():
-    """ADR-0015's short-horizon property: seed 7 after three days, the median floors of houses in
-    bands 0-7 exceed those of bands 16-23."""
+def test_the_centre_grows_taller_than_the_edge(monkeypatch):
+    """ADR-0015's short-horizon property of the growth weights: seed 7 after three days, the median
+    floors of houses in bands 0-7 exceed those of bands 16-23. With the maturity ceiling on
+    (version 6) tests/test_maturity.py checks the profile while the city grows."""
+    for name, value in MATURITY_NEUTRAL.items():
+        monkeypatch.setattr(R, name, value)
     state = new_city(7)
     for _ in range(3 * R.TICKS_PER_DAY):
         state, _ = step(state, [], tick_rng(state))
@@ -170,7 +176,7 @@ def test_the_headquarters_clearance_holds_north_and_south(monkeypatch):
         for i, (_, _, _, top) in enumerate(w):
             assert top == zones.get(i, R.FLOORS_MAX)
             if i in zones:
-                assert height_cap(*xy(i), tiles, w[i]) <= zones[i]
+                assert height_cap(*xy(i), tiles, w[i], MATURE) <= zones[i]
 
 
 def test_clearance_radius_0_is_neutral(monkeypatch):

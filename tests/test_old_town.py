@@ -106,11 +106,12 @@ def test_caps_follow_the_low_rise_profile():
 
 @pytest.mark.parametrize("seed", [7, 3, 11])
 def test_no_old_town_building_rises_above_its_cap(seed):
-    """Over a week from a new city, no house or building site in the old town has, or aims at,
-    more floors than its tile's cap."""
+    """Over fourteen days from a new city, no house or building site in the old town has, or aims
+    at, more floors than its tile's cap. (Fourteen, not seven: under the maturity ceiling, version
+    6, seed 7's old town has no house before tick 3000.)"""
     state = new_city(seed)
     caps = old_town_caps(old_town(seed, state["plan"]), seed)
-    for _ in range(7 * R.TICKS_PER_DAY + 1):
+    for _ in range(14 * R.TICKS_PER_DAY + 1):
         for i, cap in caps.items():
             t = state["tiles"][i]
             assert t["k"] not in ("build", "house") or max(t["f"], t["t"]) <= cap, (seed, i, t)
