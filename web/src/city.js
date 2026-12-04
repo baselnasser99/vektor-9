@@ -10,7 +10,8 @@ import { mergeByMaterial } from './merge.js';
 import { LOOK_STEP, VARIANT_STEP, facadeVariant, lightingIdentity } from './facade.js';
 import { buildStreets } from './streets.js';
 import { exoframe, flagship, retrofit, roofworks } from './landmarks.js';
-import { park, railGround, railLine, railway, verge, works } from './terrain.js';
+import { railGround, railLine, railway, verge, works } from './terrain.js';
+import { parkPlan, parks } from './parks.js';
 import { blockCuts, buildInterchange, hasInterchange } from './interchange.js';
 import { warningLamp } from './parts.js';
 import { buildHQ, hqSite, planSite } from './headquarters.js';
@@ -236,8 +237,7 @@ export function buildCity(kit, snap) {
   snap.tiles.forEach((t, i) => {
     const col = i % n, row = Math.floor(i / n);
     if (hqTiles.has(i)) return; // drawn as the headquarters, below
-    const atHub = Math.abs(col + 0.5 - n / 2) < HUB && Math.abs(row + 0.5 - n / 2) < HUB;
-    if (atHub && t.k === 'park') return; // the tower's plaza, paved by streets.js; a snapshot from before it still draws
+    if (t.k === 'park') return; // the tower's plaza, paved by streets.js; any other park is drawn whole below (parks.js)
     const rand = rng(t.s), fw = footprint(t, rand);
     const sector = Math.floor(row / BLOCK) * (n / BLOCK) + Math.floor(col / BLOCK);
     // Each sector leans glass or concrete; about one building in four goes the other way.
@@ -247,7 +247,7 @@ export function buildCity(kit, snap) {
     const keep = inTown(col, row) || signature.has(i) || heavy.has(i) || i === flag;
     const g = { house: () => building(kit, t, rand, fw, family, col + 2 * row, signature.has(i), massingVariant(col, row, snap.seed, family, keep)), build: () => construction(kit, t.f, rand, t.on, fw),
       market: () => market(kit, rand, t.on, fw, t.s), plant: () => plantOn(kit, t), lot: () => emptyLot(kit, lots.get(i), lots.get(i).kind === 'parking' ? rand : rng(lotSeed(col, row, snap.seed) ^ 1), t.on),
-      rail: () => railGround(kit), park: () => park(kit, rand, t.on), works: () => works(kit, rand, t.on), road: () => verge(kit, cuts.map((c) => c.map(([x, z]) => [x - pos(col), z - pos(row)]))),
+      rail: () => railGround(kit), works: () => works(kit, rand, t.on), road: () => verge(kit, cuts.map((c) => c.map(([x, z]) => [x - pos(col), z - pos(row)]))),
       site: () => court(kit, rand, t.on, (col + 1) % HALF === 0, courts.get(i)) }[t.k](); // the HQ's own site tiles are skipped above
     // Perimeter blocks: lots on a street or alley push their building up to it, so streets get a continuous wall
     // and each quarter-block keeps a courtyard behind; inner lots sit anywhere on theirs.
@@ -316,6 +316,12 @@ export function buildCity(kit, snap) {
       if (t.on) for (const x of [a + 6.5, b - 6.5]) warningLamp(kit, root, x, y - 1.7, cz - 1.85); // clearance lamps
     }
   });
+  const parkLand = parkPlan(snap, layout, hqTiles);
+  parks(kit, root, parkLand); // one per connected set of park tiles
+  for (const a of parkLand.areas) for (const [x, z, count, y, tile] of a.visitors) { // on its squares and by its pond (people.js visitorPlan)
+    const col = tile % n, row = Math.floor(tile / n);
+    visitors.push({ sector: Math.floor(row / BLOCK) * (n / BLOCK) + Math.floor(col / BLOCK), tile, x, z, count, y, park: true });
+  }
   const bridges = bridgePairs(snap, layout, new Set([...signature, ...heavy, flag, ...hqTiles]), towers); // their machinery faces the streets
   for (const bridge of bridges) root.add(skybridge(kit, snap, bridge));
   billboards(kit, root, snap, towers);
