@@ -432,13 +432,14 @@ function hqPlaces(hq, hqAt, rand) {
 
 // A small group standing on the HQ's court (tiles.js dressCourt: c.count people, 2 to 5, round (c.x, c.z)), facing its
 // middle, loosely spaced (a wider ring for more people, each a little in or out), within 0.8 m of the spot, up on the
-// court's paving (COURT_FLOOR). Nobody walks across the court: it is not on the walking network.
+// court's paving (COURT_FLOOR, or y where the group says: a park's, parks.js). Nobody walks across the court: it is
+// not on the walking network.
 const COURT_FLOOR = 0.38; // the site tile at 0.18 (city.js), its slabs' top 0.2 above that (tiles.js court)
-function courtGroup({ x, z, count }, rand) {
+function courtGroup({ x, z, count, y = COURT_FLOOR }, rand) {
   const turn = rand() * Math.PI * 2, members = Array.from({ length: count }, (_, i) => {
     const a = turn + (i * Math.PI * 2) / count + (rand() - 0.5) * 0.5, rr = 0.35 + count * 0.07 + (rand() - 0.5) * 0.16;
     const mx = x + Math.sin(a) * rr, mz = z + Math.cos(a) * rr;
-    return { x: mx, z: mz, heading: Math.atan2(x - mx, z - mz), y: COURT_FLOOR };
+    return { x: mx, z: mz, heading: Math.atan2(x - mx, z - mz), y };
   });
   return { members, acts: ['talk', 'talk', 'device', 'look'], first: true };
 }
@@ -448,8 +449,9 @@ function courtGroup({ x, z, count }, rand) {
 // residents. VISIT: the most people at them in one sector and in the whole city, at density 1. Groups are taken a lot
 // at a time in turn (every lot's first group, then every lot's second, then third), sectors in order, so the caps
 // thin every lot alike. [{ sector, tile, x, z, count }] in city order -> the groups that come out; none with crowd off.
-export const VISIT = { sector: 45, city: 180 };
-export function visitorPlan(groups, crowd = null) {
+// PARK_VISIT: the same for the groups on park squares and by ponds (parks.js), capped apart so they never crowd out the lots.
+export const VISIT = { sector: 45, city: 180 }, PARK_VISIT = { sector: 20, city: 60 };
+export function visitorPlan(groups, crowd = null, caps = VISIT) {
   if (crowd === 'off') return [];
   const lots = new Map(), people = new Map(), out = [];
   for (const g of groups) {
@@ -462,7 +464,7 @@ export function visitorPlan(groups, crowd = null) {
   for (let k = 0; k < Math.max(0, ...order.map((l) => l.length)); k++) {
     for (const lot of order) {
       const g = lot[k], had = g && (people.get(g.sector) ?? 0);
-      if (!g || had + g.count > VISIT.sector || city + g.count > VISIT.city) continue;
+      if (!g || had + g.count > caps.sector || city + g.count > caps.city) continue;
       people.set(g.sector, had + g.count);
       city += g.count;
       out.push(g);
@@ -530,7 +532,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   const fig = figures(CAPACITY), arr = fig.data.image.data;
   const sectors = info.map((d, k) => ({ ...d, k, active: false, live: [], slots: null,
     rect: [net.e0[d.bx] - 25, net.e1[d.bx] + 25, net.e0[d.by] - 25, net.e1[d.by] + 25], guests: [] }));
-  const visits = visitorPlan(visitors, params.get('crowd'));
+  const visits = [...visitorPlan(visitors.filter((v) => !v.park), params.get('crowd')), ...visitorPlan(visitors.filter((v) => v.park), params.get('crowd'), PARK_VISIT)];
   for (const s of sectors) s.visits = visits.filter((v) => v.sector === s.k).map((v, i) => { // each group's people, seeded by its lot
     const rand = rng(snap.seed * 6151 + v.tile * 31 + i);
     return { spot: courtGroup(v, rand), seed: Math.floor(rand() * 1e9), n: v.count };

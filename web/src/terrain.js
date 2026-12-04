@@ -1,9 +1,9 @@
-// Terrain the simulation lays out and never changes (ADR-0003): the railway, parks and the old industrial site.
+// Terrain the simulation lays out and never changes (ADR-0003): the railway and the old industrial site (parks: parks.js).
 // One builder per terrain tile, plus the railway viaduct, drawn once along the line the rail tiles follow.
 import * as THREE from 'three';
 import { palette } from './palette.js';
 import { box, cutRing, cyl, part, REPEAT } from './geometry.js';
-import { streetLamp, tree, warningLamp } from './parts.js';
+import { warningLamp } from './parts.js';
 import { TILE } from './world.js';
 import { duneHeight } from './desert.js';
 import { STATION, station } from './landmarks.js';
@@ -33,16 +33,6 @@ export function verge(kit, cuts = []) {
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / REPEAT, uv.getY(i) / REPEAT); // metres, as everywhere
     part(g, geo, kit.concrete(palette.oliveGrey));
   }
-  return g;
-}
-
-// Park: dark lawn, a path across it, a few trees, and a lamp when the park has power.
-export function park(kit, rand, lit) {
-  const g = new THREE.Group();
-  part(g, box(13.4, 0.3, 13.4, 1), kit.concrete(palette.gunmetal), 0, 0.15, 0);
-  part(g, box(2.2, 0.06, 13.4, 0), kit.concrete(palette.roseGrey), (rand() - 0.5) * 4, 0.32, 0);
-  for (let k = 2 + Math.floor(rand() * 3); k > 0; k--) tree(kit, g, (rand() - 0.5) * 11, (rand() - 0.5) * 11, 5 + rand() * 4);
-  if (lit) streetLamp(kit, g, 3, 3, rand() * Math.PI * 2);
   return g;
 }
 
