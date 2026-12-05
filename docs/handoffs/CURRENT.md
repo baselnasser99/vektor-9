@@ -1,11 +1,17 @@
 # Current handoff | Vektor-9
 
-Updated: 2026-12-04 13:28 (+02:00)
-Milestone: M1 (the city goes live). S1 done (PR #65 merged, ADR-0017 Proposed). Traffic step 1 done (PR #66). Line endings and the flaky-test deadline done (PR #67). Road arrows from the lane graph done (PR #68). Road readability done (PR #69). Interchange paint and the ramp crossings test done (PR #70); its low-end work was reverted. Median ramp landings done (PR #71). Loop landings done (PR #72). Sweep landings done (PR #73). Landing polish done (PR #74). Parapet black screen fixed (PR #75). Signal lenses fixed (PR #76). Geometry checks for every built mesh (PR #77). Dead-end stubs closed (PR #78). HQ court paving (PR #79). Code-built power plants (PR #80). Code-built market halls and sign fix (PR #81). Blender detail kit (PR #82). Court kiosks from the detail kit (PR #83). HQ court dressing (PR #84). Facade variants (PR #85). Local server burst fix (PR #86). Frontier dressing (PR #87). ADR pointers (PR #88). City gateways (PR #89). Massing variants (PR #90). Skyline crowns (PR #91). Low-rise old town, sim v5 (PR #92). Parks as connected areas (PR #93). The sim is at SIM_VERSION 5, schema 6. Nothing is deployed
-Branch: `main` at this handoff commit, on top of `2d6b10c` (the #93 merge)
-Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT_PLAN.md`, `AWS_*.md`, `URBAN_*`, `urban-audit/`) unless the owner has removed them (see Kept). `snapshots/` (still v4; regenerate as v5 only with the owner's say-so; ignored by `.gitignore`), `snapshots-v3/`, `snapshots-v2/` and `snapshots-v1/` are shared: don't clean them
+Updated: 2026-12-05 14:27 (+02:00)
+Milestone: M1 (the city goes live). S1 done (PR #65 merged, ADR-0017 Proposed). Traffic step 1 done (PR #66). Line endings and the flaky-test deadline done (PR #67). Road arrows from the lane graph done (PR #68). Road readability done (PR #69). Interchange paint and the ramp crossings test done (PR #70); its low-end work was reverted. Median ramp landings done (PR #71). Loop landings done (PR #72). Sweep landings done (PR #73). Landing polish done (PR #74). Parapet black screen fixed (PR #75). Signal lenses fixed (PR #76). Geometry checks for every built mesh (PR #77). Dead-end stubs closed (PR #78). HQ court paving (PR #79). Code-built power plants (PR #80). Code-built market halls and sign fix (PR #81). Blender detail kit (PR #82). Court kiosks from the detail kit (PR #83). HQ court dressing (PR #84). Facade variants (PR #85). Local server burst fix (PR #86). Frontier dressing (PR #87). ADR pointers (PR #88). City gateways (PR #89). Massing variants (PR #90). Skyline crowns (PR #91). Low-rise old town, sim v5 (PR #92). Parks as connected areas (PR #93). Young city starts low, sim v6 (PR #94). The sim is at SIM_VERSION 6, schema 6. Nothing is deployed
+Branch: `main` at this handoff commit, on top of `10b4361` (the #94 merge)
+Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT_PLAN.md`, `AWS_*.md`, `URBAN_*`, `urban-audit/`) unless the owner has removed them (see Kept). `snapshots/` (still v4; regenerate as v6 only with the owner's say-so; ignored by `.gitignore`), `snapshots-v3/`, `snapshots-v2/` and `snapshots-v1/` are shared: don't clean them
 
 ## Done (verified)
+- State after #94: `main` at `10b4361` (#94 young city starts low, sim v6) on `11c6f04` (the previous handoff). SIM_VERSION 6, schema 6, nothing deployed. Tests: pytest 339 passed, 1 skipped; Node 383 (377 pass, 6 todo). First visit unchanged from #93 (no `web/` change).
+- PR #94 (merge `10b4361`, head `9695479`, CI passed): sim v6, a young city starts low and grows taller (ADR-0015 amendment 2026-12-04); v1 to v5 golden files kept.
+  - Height ceiling on new buildings, rebuilds and visitor commissions, by the city's age in ticks: 16 floors at genesis, 60 from day 7 (`YOUNG_CEILING`, `MATURE_TICKS`); never falls, standing buildings never cut down. While young it lags toward the edge by up to `EDGE_LAG` 24 floors, never below 4.
+  - Catch-up rebuilds: while young, a house 8 or more floors under its cap rebuilds without the 60 %-built condition at `CATCH_UP_CHANCE` per floor of the gap; from day 7 the rate fades to 0 at day 21 (`CATCH_UP_FADE_TICKS`), in 60 %-built sectors only. `MATURE_TICKS` 0 reproduces v5 digest for digest.
+  - Measured: the centre's median floors exceed the edge's from day 2 to day 14 on seeds 7, 3 and 11; day 1 median 7 to 10 floors; day-14 median 25, 23, 22 on seeds 7, 3, 11 (v5: 23 each); 12-seed mean population at tick 4032 +6.9 % against v5 (criterion 6 met); tick cost unchanged on local CPython (Lambda not measured).
+  - Tests: `tests/test_maturity.py` (new); golden case `seed7-fade` to tick 2304 inside the fade with a `CATCH_UP_FADE_TICKS` catch case; `CENTRE_FLOORS`, `EDGE_FLOORS` and old-town catch cases run with the ceiling off against `sim-v5.json`; the old-town cap test runs 14 days.
 - State after #93: `main` at `2d6b10c` (#93 parks as connected areas) on `5252d11` (the previous handoff). SIM_VERSION 5, schema 6, nothing deployed. Tests: pytest 323 passed, 1 skipped (unchanged, no Python in #93); Node 383 (377 pass, 6 todo). First visit about 19.09 MB uncompressed (about 11.05 MB gzip): the #92 figure plus #93's +20,583 B (+7,370 B gzip, `parks.js` new, `terrain.js`, `city.js`, `people.js`), all JS.
 - PR #93 (merge `2d6b10c`, head `acb941e`, CI passed): parks as connected areas (URBAN_MASTERPLAN step 7), renderer only.
   - `web/src/parks.js` `parkPlan` (pure, deterministic) groups park tiles into connected parks: one lawn per block with no gutters, one path network (slate, 1.5 m) from street edges and crossings to paved squares and, in parks of 16 tiles or more, a ring round a pond (lit surface, sheen, cyan rim). Groves per block, avenues along main runs, lawn scatter, open lawn round squares and ponds. Lamps every 10 m (both sides of main runs) with sodium pools, dark in a blackout. Raised slate tables with zebra paint where a car street cuts a park (visual only). `terrain.js` `park()` removed.
@@ -271,8 +277,11 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 - Walkers do not use the park paths or the new park crossings (belongs with mid-street walkers, exchange item 008).
 - No park falls in the market quarter on the seeds checked: the park warp (lawn and paths bend, trees, lamps and zebra stripes kept whole) was not seen on screen.
 - Parks were checked on v4 seed 7 and v3 seed 3 only.
-- When the genesis seed is chosen (D3), compare early growth under v5 for the candidate seeds.
-- The shared local `snapshots/` is still v4; regenerate as v5 only with the owner's say-so.
+- When the genesis seed is chosen (D3), compare early growth under v6 for the candidate seeds.
+- The shared local `snapshots/` is still v4; regenerate as v6 only with the owner's say-so.
+- Sim v6: per-seed population at day 14 spreads from -23 % (seed 7) to +45 % (seed 6) against v5, though the 12-seed mean is within ±10 %.
+- Sim v6: seed 7's old town has no house until after tick 3000.
+- Sim v6: the per-house cap check while young adds no measurable tick cost locally; not measured on Lambda.
 - The old-town sector rule lives in both `web/src/city.js` and `sim/state.py`, tied by test (a Python copy of the renderer's rule), not by running `city.js` on sim output.
 - Tick time and snapshot size on v5 not measured.
 - The +10 draw calls at view 16 after #92 are attributed to the market quarter's new crowns and facades; not checked.
@@ -432,6 +441,7 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 
 ## Next
 Visual work before AWS (owner decision, 2026-11-15). One session at a time. Each visual PR uses `docs/visual/VIEWS.md` for before/after shots and frame times.
+0. Next after #94: the young city in the renderer (lively dressing only beyond the built edge, plain unbuilt land, visitors scaled to population, HQ built up over time, all derived from the snapshot); then the genesis seed on v6; then a design note on streets appearing as the city reaches them.
 1. Plaza kiosks with a shared sign atlas.
 2. The remaining `URBAN_MASTERPLAN` steps (step 7, parks as connected areas, is done in #93).
 3. Traffic work: the junction overlap guard, and replacing the `life.js` turn fallback with an explicit rule (start from the ADR-0016 addendum, 2026-11-15, and `tests/fixtures/lane-moves-seed7.json`); then re-derive `SWEEP_HOLD` from the merge and drop the pin, reopen the stubs to cars and add the HQ-to-court crossing (see Parked).
