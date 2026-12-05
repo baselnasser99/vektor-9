@@ -535,3 +535,42 @@ The version-4 aerial review approved the density and the rise to the centre, but
 `tests/test_golden.py`:
 - Version 5 has its own golden file, and the neutral old town reproduces version 4.
 - The catch-a-change case for the caps runs on the chaotic case at tick 48. It is the only golden case that reaches a corner sector; the others end before the city grows there.
+
+## Amendment 2026-12-04: a young city starts low (simulation version 6)
+
+**Decision.** New buildings are held under a height ceiling that rises with the city's age, so the first days read as a low city growing taller rather than a downtown appearing on day 1, and the centre round the telecom tower stays the tallest part while it grows. Under version 5 the median house on day 1 (seed 7, tick 288) had 45 floors and the tallest 60: near the centre `CENTRE_LOW` put the low end of every new building's range close to the envelope.
+
+- **What drives it.** The tick, as the city's age: `maturity(tick) = min(1, tick / MATURE_TICKS)` with `MATURE_TICKS` 2016 (day 7). Population or built tiles would tie the ceiling to growth, but both depend on the floors the ceiling allows (population is capped at floors x `PEOPLE_PER_FLOOR`), which makes a feedback loop whose timing shifts with every plant; the tick gives the same curve on every seed, needs no new state and replays from any snapshot.
+- **The ceiling.** `ceiling(tick, C) = max(FLOORS_MIN + 2, YOUNG_CEILING + int((FLOORS_MAX - YOUNG_CEILING) x maturity) - int(EDGE_LAG x (1 - C) x (1 - maturity)))`. At the centre (C 1): 16 floors at genesis, 22 on day 1, 37 at tick 1000. Toward the edge it lags by up to `EDGE_LAG` (24) floors, never below `FLOORS_MIN + 2`, by less as the city ages, and from day 7 it is 60 everywhere. It never falls. `height_cap` takes the lowest of it, the envelope and the neighbour rule, so new buildings, rebuilds and visitor commissions all stay under the ceiling of their tile at the tick they are commissioned. Buildings that already stand are never cut down.
+- **Catch-up rebuilds.** Built first under the lowest ceiling, the centre would otherwise rise only through redevelopment, which needs a sector 60 % built and runs at 0.003 per tick, so from day 3 to day 10 the edge, built later under a higher ceiling, stood as tall as the centre or taller. While maturity is below 1, a powered house in a sector not in decline that stands `CATCH_UP_GAP` (8) or more floors under its cap may be rebuilt without the built-share condition, at `CATCH_UP_CHANCE` (0.0005) per floor of the gap per tick, or `REDEVELOP_CHANCE` if that is higher. It goes through the existing redevelopment path: one rebuild at a time per tile, to a target between its floors plus 2 and the cap. From maturity the rate fades in a straight line to 0 over `CATCH_UP_FADE_TICKS` (4032, so it ends on day 21), and then applies only in sectors at least 60 % built: without the fade, the edge built under the lagging ceiling stayed low and the day-14 median house was 2 to 8 floors under version 5's. Neither the lag nor the catch-up alone kept the centre ahead on every seed (below); both together do.
+- **The low end.** `CENTRE_LOW`'s term is scaled by maturity squared, so a young city's towers spread from `FLOORS_MIN` up to the ceiling instead of clustering at it; from day 7 it is version 5's.
+- **The old town.** Its caps stay as version 5 set them; the ceiling applies on top.
+- **Draws.** A ceilinged range is still one draw. A catch-up rebuild draws where version 5 drew nothing (a house in a sector under 60 % built), so a young city's draw sequence differs; with `MATURE_TICKS` 0 (neutral) maturity is 1, the catch-up and its fade never apply, and every golden case gives version 5's recorded outputs, digest for digest.
+
+**Floors (median / tallest house, version 5 against 6).**
+
+| Seed | Tick 288 | Tick 1000 | Tick 2016 | Tick 4032 |
+|---|---|---|---|---|
+| 7 | 45 / 60 to 9 / 17 | 43 / 60 to 16 / 32 | 30 / 60 to 24 / 57 | 23 / 58 to 25 / 60 |
+| 3 | 45 / 59 to 10 / 19 | 38 / 59 to 15 / 34 | 33 / 58 to 21 / 57 | 23 / 60 to 23 / 60 |
+| 11 | 44 / 60 to 7 / 20 | 40 / 60 to 12 / 33 | 34 / 60 to 23 / 57 | 23 / 60 to 22 / 60 |
+
+**Centre against edge (median floors of houses in rings 0 to 7 / rings 16 to 23, version 6; a dash where the edge has no house yet).**
+
+| Seed | Tick 288 | 576 | 864 | 1000 | 2016 | 3000 | 4032 |
+|---|---|---|---|---|---|---|---|
+| 7 | 9 / - | 10 / 6 | 12 / 6 | 18 / 10.5 | 27 / 19 | 37 / 19 | 35 / 20 |
+| 3 | 10 / - | 12 / 9 | 14 / 12 | 19 / 12 | 25 / 18 | 34 / 18 | 28 / 18 |
+| 11 | 8 / 3 | 12 / 8 | 16 / 10 | 17 / 11 | 30 / 19 | 27 / 19 | 32 / 18 |
+
+With the lag alone (`CATCH_UP_CHANCE` 0) seed 3 is inverted at tick 1000 (10 / 12) and seed 11 tied (12 / 12); with the catch-up alone seed 7 is inverted at ticks 576 and 1000 and seed 3 at 576.
+
+**Knock-on effects (measured).**
+- Population against version 5: seed 7 -57%, -30%, -32%, -23% at ticks 288, 1000, 2016 and 4032; seed 3 +80%, +35%, +21%, +13%; seed 11 -7%, +12%, +33%, +14%.
+- Over the 12 seeds of criterion 6 at tick 4032, mean population goes from 105,361 to 112,613 (+6.9%), inside the criterion's ±10%. Per seed it ranges from -23% (seed 7) to +45% (seed 6). No population or power constant was changed to compensate. (Without the fade: +10.7%; with a 2016-tick fade: +7.2%.)
+- The day-14 median house is within 2 floors of version 5's on seeds 7, 3 and 11 (23 to 25, 23 to 23, 23 to 22) and on seeds 4 and 9; on the other seven it is 3 to 5 floors lower. A 2016-tick fade left seeds 3 and 11 3 floors under.
+- Seed 7's old town has no house until after tick 3000 (38 on day 14); seeds 3 and 11 fill theirs by tick 1000.
+- Seed 3's centre fell from day 7 to day 14 without the fade (median 25 to 21): all of it was empty houses losing floors in sectors in a district decline wave (version 5's rule), not rebuild vacancy, overcrowding or low new buildings. With the fade, rebuilds outpace it (25 to 28).
+- Tick cost (seed 7, `step` + `validate`, one process): median 14.5 and 15.3 to 15.7 ms per tick over ticks 0 to 2016 and 2016 to 4032, against version 5's 13.9 to 14.8 and 16.0 to 16.8 ms.
+
+**Tests.** `tests/test_maturity.py`: the ceiling only rises, lags toward the edge by less as the city ages, and reaches `FLOORS_MAX` everywhere at `MATURE_TICKS`; `MATURE_TICKS` 0 is neutral; the catch-up fades monotonically to 0 at `MATURE_TICKS + CATCH_UP_FADE_TICKS`, and a 0 fade stops it at maturity; on seeds 7, 3 and 11, with visitor commissions, every site commissioned or rebuilt over eight days (seed 7: through the end of the fade) (catch-up rebuilds included) aims at most at its tile's ceiling at its tick, no house stands above the ceiling of the tick its site began, and day 1's median is at most 12 floors; on the same seeds the centre's median exceeds the edge's at days 3, 7 and 14. `tests/test_golden.py`: version 6's golden file; the neutral ceiling reproduces version 5 and, with the other switches, versions 4 and 3; catch-a-change cases for `YOUNG_CEILING`, `EDGE_LAG` and `CATCH_UP_CHANCE`, and a case for seed 7 to tick 2304 (inside the fade, the only golden case past maturity) with one for `CATCH_UP_FADE_TICKS`. The young ceiling masks `CENTRE_FLOORS`, `EDGE_FLOORS` and the old-town caps in every golden case's first three days, so their catch-a-change cases run with the ceiling switched off, against version 5's outputs. The short-horizon centre-taller property of the growth weights (three days) is checked with the ceiling switched off, and the old-town cap test runs fourteen days (seed 7's old town has no house before tick 3000).
