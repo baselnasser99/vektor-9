@@ -1,11 +1,19 @@
 # Current handoff | Vektor-9
 
-Updated: 2026-12-05 14:27 (+02:00)
-Milestone: M1 (the city goes live). S1 done (PR #65 merged, ADR-0017 Proposed). Traffic step 1 done (PR #66). Line endings and the flaky-test deadline done (PR #67). Road arrows from the lane graph done (PR #68). Road readability done (PR #69). Interchange paint and the ramp crossings test done (PR #70); its low-end work was reverted. Median ramp landings done (PR #71). Loop landings done (PR #72). Sweep landings done (PR #73). Landing polish done (PR #74). Parapet black screen fixed (PR #75). Signal lenses fixed (PR #76). Geometry checks for every built mesh (PR #77). Dead-end stubs closed (PR #78). HQ court paving (PR #79). Code-built power plants (PR #80). Code-built market halls and sign fix (PR #81). Blender detail kit (PR #82). Court kiosks from the detail kit (PR #83). HQ court dressing (PR #84). Facade variants (PR #85). Local server burst fix (PR #86). Frontier dressing (PR #87). ADR pointers (PR #88). City gateways (PR #89). Massing variants (PR #90). Skyline crowns (PR #91). Low-rise old town, sim v5 (PR #92). Parks as connected areas (PR #93). Young city starts low, sim v6 (PR #94). The sim is at SIM_VERSION 6, schema 6. Nothing is deployed
-Branch: `main` at this handoff commit, on top of `10b4361` (the #94 merge)
-Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT_PLAN.md`, `AWS_*.md`, `URBAN_*`, `urban-audit/`) unless the owner has removed them (see Kept). `snapshots/` (still v4; regenerate as v6 only with the owner's say-so; ignored by `.gitignore`), `snapshots-v3/`, `snapshots-v2/` and `snapshots-v1/` are shared: don't clean them
+Updated: 2026-12-06 20:49 (+02:00)
+Milestone: M1 (the city goes live). S1 done (PR #65 merged, ADR-0017 Proposed). Traffic step 1 done (PR #66). Line endings and the flaky-test deadline done (PR #67). Road arrows from the lane graph done (PR #68). Road readability done (PR #69). Interchange paint and the ramp crossings test done (PR #70); its low-end work was reverted. Median ramp landings done (PR #71). Loop landings done (PR #72). Sweep landings done (PR #73). Landing polish done (PR #74). Parapet black screen fixed (PR #75). Signal lenses fixed (PR #76). Geometry checks for every built mesh (PR #77). Dead-end stubs closed (PR #78). HQ court paving (PR #79). Code-built power plants (PR #80). Code-built market halls and sign fix (PR #81). Blender detail kit (PR #82). Court kiosks from the detail kit (PR #83). HQ court dressing (PR #84). Facade variants (PR #85). Local server burst fix (PR #86). Frontier dressing (PR #87). ADR pointers (PR #88). City gateways (PR #89). Massing variants (PR #90). Skyline crowns (PR #91). Low-rise old town, sim v5 (PR #92). Parks as connected areas (PR #93). Young city starts low, sim v6 (PR #94). City extent, sim v7 (PR #95). The sim is at SIM_VERSION 7, schema 7. Nothing is deployed
+Branch: `main` at this handoff commit, on top of `d5be332` (the #95 merge)
+Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT_PLAN.md`, `AWS_*.md`, `URBAN_*`, `urban-audit/`) unless the owner has removed them (see Kept). `snapshots/` (still v4; regenerate as v7 only with the owner's say-so; ignored by `.gitignore`), `snapshots-v3/`, `snapshots-v2/` and `snapshots-v1/` are shared: don't clean them
 
 ## Done (verified)
+- State after #95: `main` at `d5be332` (#95 city extent, sim v7) on `10f84cf` (the previous handoff). SIM_VERSION 7, schema 7, nothing deployed. Tests: pytest 379 passed, 1 skipped; Node 383 (377 pass, 6 todo). First visit unchanged apart from the schema check in `web/src/main.js` (the renderer accepts schema 7 and ignores `extent`).
+- PR #95 (merge `d5be332`, head `ba44803`, CI passed): sim v7, the city extent (ADR-0021, exchange item 016 step 1); v1 to v6 golden files kept.
+  - Snapshot field `extent` (schema 7): 144 values, one per 4 x 4-tile block, the tick the block opened or -1 while closed. Closed lots make no draw and never build; marks on closed land are recorded and do nothing; new plants go on open lots only.
+  - Genesis: the 2 x 2 blocks round the plaza; markets on opposite sides of the plaza, houses within `GENESIS_RADIUS` 3. Terrain and plan unchanged (`START_RADIUS` 4).
+  - Stages: the next opens when built tiles reach 60 % of the lots on open land, at least `EXTENT_MIN_GAP` 144 ticks after the last, or after `EXTENT_STALL_TICKS` 576 regardless; half the frontier (at least 4), ranked by frontage, centrality and a jitter from `Random(f"{seed}:extent:{tick}")`; all of it once the frontier is under 8 blocks; terrain-only blocks open when they touch open land.
+  - Block age replaces the city's age for the ceiling, low end, maturity and catch-up of new buildings. Neutral values (`EXTENT_START` 6, `GENESIS_RADIUS` 4, `PLAZA_MARKETS` False) reproduce v6 digest for digest.
+  - Measured on 24 seeds to tick 4032: map full at day 10.0 median (earliest 7.5); gaps 144 to 576; seeds 17 and 22 not full at day 14 (accepted: slow seeds count as slow); gate (centre at least as tall as edge) passes on all 24; seeds 1 to 12 mean population +3.0 % against v6 (per seed -28 % to +45 %). `next_extent` costs about 0.1 ms per tick locally; Lambda not measured. Snapshot +186 B gzipped.
+  - Tests: `tests/test_extent.py` (new); golden case `seed7-stages` either side of the stages at 144 and 288 and past a two-day net at 440, with catch cases for `GENESIS_RADIUS`, `EXTENT_TRIGGER`, `EXTENT_MIN_GAP`, `EXTENT_STALL_TICKS` and the extent generator; neutral-extent test against `sim-v6.json`.
 - State after #94: `main` at `10b4361` (#94 young city starts low, sim v6) on `11c6f04` (the previous handoff). SIM_VERSION 6, schema 6, nothing deployed. Tests: pytest 339 passed, 1 skipped; Node 383 (377 pass, 6 todo). First visit unchanged from #93 (no `web/` change).
 - PR #94 (merge `10b4361`, head `9695479`, CI passed): sim v6, a young city starts low and grows taller (ADR-0015 amendment 2026-12-04); v1 to v5 golden files kept.
   - Height ceiling on new buildings, rebuilds and visitor commissions, by the city's age in ticks: 16 floors at genesis, 60 from day 7 (`YOUNG_CEILING`, `MATURE_TICKS`); never falls, standing buildings never cut down. While young it lags toward the edge by up to `EDGE_LAG` 24 floors, never below 4.
@@ -277,8 +285,12 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 - Walkers do not use the park paths or the new park crossings (belongs with mid-street walkers, exchange item 008).
 - No park falls in the market quarter on the seeds checked: the park warp (lawn and paths bend, trees, lamps and zebra stripes kept whole) was not seen on screen.
 - Parks were checked on v4 seed 7 and v3 seed 3 only.
-- When the genesis seed is chosen (D3), compare early growth under v6 for the candidate seeds.
-- The shared local `snapshots/` is still v4; regenerate as v6 only with the owner's say-so.
+- When the genesis seed is chosen (D3), compare early growth under v7 for the candidate seeds.
+- The shared local `snapshots/` is still v4; regenerate as v7 only with the owner's say-so.
+- Sim v7: the renderer still draws the full street grid; closed land is drawn in 016 step 2.
+- Sim v7: seeds 17 and 22 still have closed blocks at day 14 (138 and 134 of 144); the two-day net keeps them opening.
+- Sim v7: whole-tick time on seed 7 measured noisy locally (v7 city larger than v6's); Lambda not measured.
+- Sim v7 moves the tick Lambda's keys to `city/v7/` (through `R.SCHEMA`): a deploy starts a fresh city.
 - Sim v6: per-seed population at day 14 spreads from -23 % (seed 7) to +45 % (seed 6) against v5, though the 12-seed mean is within ±10 %.
 - Sim v6: seed 7's old town has no house until after tick 3000.
 - Sim v6: the per-house cap check while young adds no measurable tick cost locally; not measured on Lambda.
@@ -441,7 +453,7 @@ Working tree: untracked duplicates of `docs/proposals/` at the repo root (`AUDIT
 
 ## Next
 Visual work before AWS (owner decision, 2026-11-15). One session at a time. Each visual PR uses `docs/visual/VIEWS.md` for before/after shots and frame times.
-0. Next after #94: the young city in the renderer (lively dressing only beyond the built edge, plain unbuilt land, visitors scaled to population, HQ built up over time, all derived from the snapshot); then the genesis seed on v6; then a design note on streets appearing as the city reaches them.
+0. Next after #95, in this order (it replaces the order after #94): 016 step 2, the renderer draws closed land and opens streets, lamps, signals, traffic and walkers with the extent; then 017, the code health survey (read-only); then 014, the young city's dressing as reshaped by 016; then 015, the genesis seed on v7.
 1. Plaza kiosks with a shared sign atlas.
 2. The remaining `URBAN_MASTERPLAN` steps (step 7, parks as connected areas, is done in #93).
 3. Traffic work: the junction overlap guard, and replacing the `life.js` turn fallback with an explicit rule (start from the ADR-0016 addendum, 2026-11-15, and `tests/fixtures/lane-moves-seed7.json`); then re-derive `SWEEP_HOLD` from the merge and drop the pin, reopen the stubs to cars and add the HQ-to-court crossing (see Parked).
