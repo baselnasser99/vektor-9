@@ -12,6 +12,8 @@ from sim.__main__ import main
 from sim.cycles import blackout_starts, wave
 from sim.rng import choice, randint, randrange
 from sim.state import (
+    BLOCKS,
+    N_BLOCKS,
     apply_power,
     chebyshev,
     counter,
@@ -62,7 +64,8 @@ def random_city(seed):
         floors = randrange(rng, target) if kind == "build" else target
         people = randint(rng, 0, floors * R.PEOPLE_PER_FLOOR * 2) if kind == "house" else 0
         tiles.append(new_tile(kind, rng, floors, target, people))
-    return {**city, "tiles": tiles, "power": apply_power(tiles)}
+    # Every block open (ADR-0021): closed land holds nothing built.
+    return {**city, "tiles": tiles, "power": apply_power(tiles), "extent": [0] * N_BLOCKS}
 
 
 def roundtrip(state):
@@ -108,7 +111,8 @@ def test_step_does_not_mutate_input():
 
 def test_mark_applied_at_most_once():
     state = new_city(1)
-    i = next(i for i, t in enumerate(state["tiles"]) if t["k"] == "lot")
+    extent = state["extent"]
+    i = next(i for i, t in enumerate(state["tiles"]) if t["k"] == "lot" and extent[BLOCKS[i]] >= 0)
     mark = {"id": "visitor-1", "kind": "commission", "x": i % R.SIZE, "y": i // R.SIZE}
     state, events = step(state, [mark, dict(mark)], tick_rng(state))
     assert [e["kind"] for e in events].count("commissioned") == 1
@@ -264,12 +268,13 @@ def test_replay_mid_blackout_keeps_the_same_plant_dark():
 
 
 def overloaded_city():
-    """New city (next tick is never in a blackout window), one house drawing full capacity."""
+    """New city (next tick is never in a blackout window), one house drawing full capacity, every
+    block open so a new plant may go past the start blocks (ADR-0021)."""
     state = new_city(7)
     tiles = [dict(t) for t in state["tiles"]]
     house = next(i for i, t in enumerate(tiles) if t["k"] == "house")
     tiles[house]["p"] = R.PLANT_CAPACITY
-    return {**state, "tiles": tiles, "power": apply_power(tiles)}, house
+    return {**state, "tiles": tiles, "power": apply_power(tiles), "extent": [0] * N_BLOCKS}, house
 
 
 def test_overloaded_plant_keeps_power_but_stops_growth(monkeypatch):

@@ -1,7 +1,7 @@
 """Constants for the simulation. Tuning these changes behavior, not the snapshot schema."""
 
 # The snapshot format (ADR-0003). Bump when keys, kinds or their meaning change.
-SCHEMA = 6
+SCHEMA = 7
 # The simulation rules (ADR-0013). Bump when new_city() or step() can give a different result for
 # any input: a constant here, a rule, the order or kind of random draws (all through sim/rng.py).
 # The golden-output test (tests/test_golden.py) fails until this is bumped and recorded.
@@ -17,7 +17,10 @@ SCHEMA = 6
 # 6: a young city starts low (ADR-0015): a height ceiling, lagging toward the edge, and the low
 #    end of new buildings rise with the city's age, and houses well under their cap catch up by
 #    rebuilding, so day 1 is low-rise, the centre leads, and the full range opens by day 7.
-SIM_VERSION = 6
+# 7: the city extent (ADR-0021): land opens in stages of 4 x 4-tile blocks from the centre, each
+#    block's age replaces the city's for the ceiling, low end and catch-up of its new buildings, and
+#    genesis sits inside the start blocks with its markets on opposite sides of the plaza.
+SIM_VERSION = 7
 SIZE = 48
 BLOCK = 8  # sectors are BLOCK x BLOCK tiles; streets run between them and are renderer-only
 TICKS_PER_DAY = 288  # one tick every 5 minutes
@@ -47,6 +50,30 @@ START_RADIUS = 4  # Chebyshev distance from the center
 START_MARKETS = 2
 START_HOUSE_CHANCE = 0.4
 START_FLOORS = (2, 4)
+# Version 7: genesis markets and houses stay within GENESIS_RADIUS, inside the start blocks; the
+# markets stand one each side of the hub plaza on an axis drawn from the seed, so the whole start
+# area is within market reach. START_RADIUS still clears the terrain and checks the plan.
+# Neutral (version 6's genesis): GENESIS_RADIUS = START_RADIUS, PLAZA_MARKETS False.
+GENESIS_RADIUS = 3
+PLAZA_MARKETS = True
+
+# The city extent (ADR-0021, version 7): the map is EXTENT_BLOCK-tile blocks, a block of the
+# renderer's street grid. Blocks less than EXTENT_START rings from the centre are open at genesis
+# (1: the 2 x 2 round the plaza). Each tick, once built tiles reach EXTENT_TRIGGER of the lots on
+# open land (terrain aside) and EXTENT_MIN_GAP ticks have passed since the last stage, or no stage
+# has opened for EXTENT_STALL_TICKS, the next stage opens: EXTENT_GROW_SHARE of the frontier (at
+# least EXTENT_GROW_MIN), best scored first, or all of it when it is under EXTENT_RAGGED blocks.
+# Blocks with no buildable tile open as soon as they touch open land. Closed lots never build.
+# Neutral (version 6: every block open at genesis): EXTENT_START 6.
+EXTENT_BLOCK = 4
+EXTENT_START = 1
+EXTENT_TRIGGER = 0.6
+EXTENT_STALL_TICKS = TICKS_PER_DAY * 2
+EXTENT_MIN_GAP = TICKS_PER_DAY // 2
+EXTENT_GROW_SHARE = 0.5
+EXTENT_GROW_MIN = 4
+EXTENT_RAGGED = 8
+EXTENT_CENTRE = 0.5  # a frontier block's score: frontage + EXTENT_CENTRE x centrality + jitter
 
 # Terrain the city grows around: a railway in from one edge to a terminus in the outer ring, a
 # few parks, an old industrial site.

@@ -1,0 +1,25 @@
+# ADR-0021: The city extent
+
+**Status:** Proposed (2026-12-05)
+
+## Context
+Every snapshot so far has the whole 48 x 48 map open from tick 0: on day 1 the renderer draws the full street grid, its lamps, signals and traffic round a city of a few dozen houses. The owner asked for streets to appear as the city reaches them. Where the city may build is a rule of the city, so it belongs in the simulation: the renderer cannot derive it from the tiles alone (an empty lot inside the city and one beyond it look the same), and a renderer-side guess would differ between versions of the renderer, and between snapshots of one city.
+
+## Decision
+- **State.** The snapshot carries `extent` (schema 7, ADR-0003): 144 integers, one per 4 x 4-tile block (`EXTENT_BLOCK`, a block of the renderer's street grid) in row order, each the tick the block opened, or -1 while closed.
+- **Genesis.** The 2 x 2 blocks round the hub plaza (`EXTENT_START` 1) are open at tick 0. Genesis markets and houses stay within `GENESIS_RADIUS` 3 of the centre, inside those blocks, and the two markets stand one each side of the plaza on an axis drawn from the seed, so every start tile is within market reach. `START_RADIUS` (4) still clears the terrain and checks the plan, so terrain and the static plan are version 6's.
+- **Closed land.** A closed lot makes no draw and never builds. Visitor commissions on closed land are recorded (applied at most once) and do nothing. New plants are placed on open lots only.
+- **Stages.** After the tile loop and plant placement, the next stage opens when built tiles reach `EXTENT_TRIGGER` (0.6) of the lots on open land (built or empty, terrain aside) and at least `EXTENT_MIN_GAP` (144, half a day) ticks have passed since the last stage, or, whatever the share, when no stage has opened for `EXTENT_STALL_TICKS` (576, two days). The net is part of the pace: on a slow city a stage still opens at least every two days. Slow seeds count as slow: a city whose map is not fully open by day 14 (seeds 17 and 22) keeps opening a stage at least every two days, as the city runs indefinitely. The ±10 % population limit (ADR-0015, criterion 6) is the mean over seeds 1 to 12; the spread per seed is reported, not gated. A stage opens `EXTENT_GROW_SHARE` (0.5) of the frontier, the closed blocks touching open land, at least `EXTENT_GROW_MIN` (4), ranked by the block's strongest backbone frontage + `EXTENT_CENTRE` (0.5) x its centrality + a jitter from `Random(f"{seed}:extent:{tick}")`; once the frontier is under `EXTENT_RAGGED` (8) blocks, every closed block opens. Blocks with no buildable tile (parks, rail, the interchange) open as soon as they touch open land. New blocks carry the tick and take effect from the next tick. The extent generator is apart from the tick's, and the last stage's tick is the largest value in `extent`, so any tick still replays from its snapshot alone (ADR-0003).
+- **Heights.** Each block's age, ticks since it opened, replaces the city's age (ADR-0015, version 6) in the ceiling, the low end and the catch-up of new buildings and rebuilds on it. A block opened late starts low, as the whole city did, so the centre stays tallest while the city spreads. `YOUNG_CEILING`, `EDGE_LAG`, the catch-up and its fade, and never cutting a building down are kept.
+- **Neutral values.** `EXTENT_START` 6 (every block open at genesis), `GENESIS_RADIUS = START_RADIUS` and `PLAZA_MARKETS` False give version 6's outputs, digest for digest (`tests/test_golden.py`).
+- **The renderer.** It accepts schema 7 and ignores `extent` for now. A later step draws closed land (graded, without paint, lamps, signals or traffic) and limits traffic and walkers to open streets. The interchange, the tower, highways, causeways and gateways stand from day one.
+
+## Alternatives considered
+- **Renderer-derived reach** (streets shown within some distance of built tiles): no schema change, but closed and open land would be a guess per renderer version, could shrink when houses collapse, and could not gate where the city builds, so streets would appear where nothing may follow.
+- **A road state per tile:** finer than blocks, but streets are the renderer's (ADR-0009), and blocks match the street grid the renderer draws.
+- **A share over eligible lots** (built against built plus the empty lots that could have started building this tick: powered by a plant with spare capacity, within market reach): newly opened blocks have neither power nor a market yet, so they never entered the share, and a blackout emptied the dark plant's lots from it, so the share read high on every blackout tick. In the first implementation every seed opened its whole map within half a day, in bursts of stages on consecutive ticks.
+- **Maturity counted in stages** (the city's age as the open share of the map): late blocks opened under a high ceiling and outgrew the centre.
+
+## Consequences
+- Schema 7 is a fresh genesis: the tick Lambda's keys move to `city/v7/` (it reads `SCHEMA`), schema-6 snapshots are not migrated and this code refuses to advance them.
+- The snapshot grows by the extent list (about 190 bytes gzipped at tick 4032).
