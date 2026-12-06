@@ -20,6 +20,65 @@ def sector(x, y):
 # Sector of every tile index, computed once: the tick asks for it thousands of times.
 SECTORS = [sector(i % R.SIZE, i // R.SIZE) for i in range(R.SIZE * R.SIZE)]
 LOADS = {"build": R.BUILD_LOAD, "market": R.MARKET_LOAD}
+BUILT = ("house", "build", "market", "plant")
+
+# The city extent (ADR-0021): EXTENT_BLOCK-tile blocks in row order, and the block of every tile.
+BLOCKS_WIDE = R.SIZE // R.EXTENT_BLOCK
+N_BLOCKS = BLOCKS_WIDE * BLOCKS_WIDE
+BLOCKS = [(i // R.SIZE // R.EXTENT_BLOCK) * BLOCKS_WIDE + i % R.SIZE // R.EXTENT_BLOCK
+          for i in range(R.SIZE * R.SIZE)]  # fmt: skip
+
+
+def block_ring(b):
+    """A block's ring: 0 for the 2 x 2 round the centre, out to BLOCKS_WIDE // 2 - 1 at the edge."""
+    bx, by = b % BLOCKS_WIDE, b // BLOCKS_WIDE
+    return max(abs(2 * bx + 1 - BLOCKS_WIDE), abs(2 * by + 1 - BLOCKS_WIDE)) // 2
+
+
+def block_neighbours(b):
+    """The blocks sharing a side with block b."""
+    bx, by = b % BLOCKS_WIDE, b // BLOCKS_WIDE
+    return [(by + dy) * BLOCKS_WIDE + bx + dx for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+            if 0 <= bx + dx < BLOCKS_WIDE and 0 <= by + dy < BLOCKS_WIDE]  # fmt: skip
+
+
+def block_room(tiles):
+    """Buildable (not terrain) tiles in each block."""
+    room = [0] * N_BLOCKS
+    for b, t in zip(BLOCKS, tiles, strict=True):
+        room[b] += t["k"] not in R.TERRAIN
+    return room
+
+
+def open_terrain_blocks(extent, room, tick):
+    """Open, in place at `tick`, every closed block with no buildable tile that touches open land,
+    until none is left: parks, rail and the interchange never wait for a stage."""
+    grew = True
+    while grew:
+        grew = False
+        for b in range(N_BLOCKS):
+            if extent[b] < 0 and not room[b] and any(extent[n] >= 0 for n in block_neighbours(b)):
+                extent[b] = tick
+                grew = True
+
+
+def genesis_extent(tiles):
+    """The extent at tick 0: blocks under EXTENT_START rings and the terrain blocks they touch."""
+    extent = [0 if block_ring(b) < R.EXTENT_START else -1 for b in range(N_BLOCKS)]
+    open_terrain_blocks(extent, block_room(tiles), 0)
+    return extent
+
+
+def plaza_markets(rng):
+    """Genesis markets (version 7): one each side of the hub plaza, on an axis drawn from the seed,
+    each beside the plaza's middle, so their reach covers the start blocks."""
+    c, h = R.SIZE // 2, R.HUB_PLAZA
+    along_x = randrange(rng, 2) == 0
+    out = []
+    for edge in (c - h - 1, c + h):
+        mid = c - 1 + randrange(rng, 2)
+        out.append(edge + mid * R.SIZE if along_x else mid + edge * R.SIZE)
+    return out
 
 
 def chebyshev(x, y, px, py):
@@ -325,8 +384,9 @@ def lay_works(rng, clear, terrain, rails):
 
 def new_city(seed):
     """A small core around the center: one plant just off the hub plaza, a couple of markets, a
-    few low houses, and the terrain (hub plaza, railway, interchange, parks, industrial site) the
-    city will grow around, and the static plan that reserves land for the headquarters."""
+    few low houses, the open start blocks (ADR-0021), and the terrain (hub plaza, railway,
+    interchange, parks, industrial site) the city will grow around, and the static plan that
+    reserves land for the headquarters."""
     rng = random.Random(seed)
     plan = plan_for(seed)
     terrain = lay_terrain(seed, plan)
@@ -335,10 +395,10 @@ def new_city(seed):
     core = [
         i
         for i in range(R.SIZE * R.SIZE)
-        if chebyshev(*xy(i), c, c) <= R.START_RADIUS and i not in terrain and xy(i) != plant
+        if chebyshev(*xy(i), c, c) <= R.GENESIS_RADIUS and i not in terrain and xy(i) != plant
     ]
     caps = old_town_caps(old_town(seed, plan), seed)
-    markets = set(sample(rng, core, R.START_MARKETS))
+    markets = set(plaza_markets(rng) if R.PLAZA_MARKETS else sample(rng, core, R.START_MARKETS))
     market_xy = [xy(i) for i in markets]
     tiles = []
     for i in range(R.SIZE * R.SIZE):
@@ -350,7 +410,7 @@ def new_city(seed):
         elif i in markets:
             tiles.append(new_tile("market", rng))
         elif (
-            chebyshev(x, y, c, c) <= R.START_RADIUS
+            chebyshev(x, y, c, c) <= R.GENESIS_RADIUS
             and near(x, y, market_xy, R.MARKET_RADIUS)
             and rng.random() < R.START_HOUSE_CHANCE
         ):
@@ -367,6 +427,7 @@ def new_city(seed):
         "plan": plan,
         "tiles": tiles,
         "power": apply_power(tiles),
+        "extent": genesis_extent(tiles),
         "events": [],
         "mark_ids": [],
     }
@@ -431,6 +492,35 @@ def plan_errors(plan, tiles):
     return errors
 
 
+def extent_errors(extent, tiles, tick):
+    """What is wrong with a snapshot's extent (ADR-0021): one open tick per block (-1 closed, else
+    0 to the current tick), open land 4-connected round the start blocks, nothing built on closed
+    land (closed land is lots and the terrain the city was laid with)."""
+    if not (isinstance(extent, list) and len(extent) == N_BLOCKS and all(map(is_int, extent))):
+        return [f"extent must be a list of {N_BLOCKS} integers"]
+    last = tick if is_count(tick) else 0
+    errors = [f"extent: block {b} opened at {v}"
+              for b, v in enumerate(extent) if not -1 <= v <= last]  # fmt: skip
+    start = [b for b in range(N_BLOCKS) if block_ring(b) < R.EXTENT_START]
+    if any(extent[b] < 0 for b in start):
+        errors.append("extent: a start block is closed")
+    seen, todo = set(start), list(start)
+    while todo:
+        for n in block_neighbours(todo.pop()):
+            if n not in seen and extent[n] >= 0:
+                seen.add(n)
+                todo.append(n)
+    if any(v >= 0 and b not in seen for b, v in enumerate(extent)):
+        errors.append("extent: open land is not connected to the start blocks")
+    if len(tiles) == R.SIZE * R.SIZE:
+        errors += [
+            f"tile {xy(i)}: {t['k']} on a closed block"
+            for i, t in enumerate(tiles)
+            if isinstance(t, dict) and t.get("k") in BUILT and extent[BLOCKS[i]] < 0
+        ]
+    return errors
+
+
 def validate(state):
     """Return a list of contract violations; empty means the snapshot is valid."""
     errors = []
@@ -477,6 +567,7 @@ def validate(state):
             errors.append(f"{where}: terrain has no floors")
 
     errors += plan_errors(state.get("plan"), tiles)
+    errors += extent_errors(state.get("extent"), tiles, state.get("tick"))
 
     power = state.get("power")
     if not isinstance(power, dict) or not all(is_count(power.get(k)) for k in POWER_KEYS):

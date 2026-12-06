@@ -7,8 +7,15 @@ from sim import rules as R
 from sim.cycles import blackout_window, wave
 from sim.rng import choice, randint
 from sim.state import (
+    BLOCKS,
+    BLOCKS_WIDE,
+    BUILT,
+    N_BLOCKS,
     SECTORS,
     apply_power,
+    block_neighbours,
+    block_ring,
+    block_room,
     chebyshev,
     counter,
     is_count,
@@ -16,6 +23,7 @@ from sim.state import (
     new_tile,
     old_town,
     old_town_caps,
+    open_terrain_blocks,
     power_grid,
     sector,
     xy,
@@ -120,7 +128,8 @@ def weights(plan, seed):
 
 
 def maturity(tick):
-    """The city's age as a share of MATURE_TICKS, 0 at genesis to 1 when mature (ADR-0015)."""
+    """An age as a share of MATURE_TICKS, 0 at genesis to 1 when mature (ADR-0015). Since version 7
+    the age is the tile's block's, ticks since it opened (ADR-0021)."""
     return min(1, tick / R.MATURE_TICKS) if R.MATURE_TICKS else 1
 
 
@@ -163,11 +172,66 @@ def height_cap(x, y, tiles, w, tick):
     return min(ceiling(tick, c), envelope, max(R.FLOORS_MIN + 2, wanted))
 
 
-def new_build(x, y, tiles, rng, tick, w, low=None):
-    cap = height_cap(x, y, tiles, w, tick)
+def new_build(x, y, tiles, rng, tick, w, age, low=None):
+    """A building site commissioned at `tick` on a block `age` ticks old (ADR-0021)."""
+    cap = height_cap(x, y, tiles, w, age)
     if low is None:
-        low = min(cap, R.FLOORS_MIN + int(R.CENTRE_LOW * w[1] * maturity(tick) ** 2))
+        low = min(cap, R.FLOORS_MIN + int(R.CENTRE_LOW * w[1] * maturity(age) ** 2))
     return new_tile("build", rng, target=randint(rng, low, cap), tick=tick)
+
+
+@cache
+def _block_frontage(weights_):
+    """Each block's strongest frontage on the backbone (ADR-0015's F)."""
+    front = [0] * N_BLOCKS
+    for b, w in zip(BLOCKS, weights_, strict=True):
+        front[b] = max(front[b], w[0])
+    return tuple(front)
+
+
+def extent_rng(seed, tick):
+    """The generator for a stage opened at `tick`, apart from the tick's, so replay needs no more
+    than the snapshot."""
+    return random.Random(f"{seed}:extent:{tick}")
+
+
+def next_extent(state, tiles, tick):
+    """The extent after `tick` (ADR-0021). The next stage opens once built tiles reach
+    EXTENT_TRIGGER of the lots on open land (terrain aside) and EXTENT_MIN_GAP ticks have passed
+    since the last stage, or EXTENT_STALL_TICKS after it whatever the share: the best-scored
+    EXTENT_GROW_SHARE of the frontier (the closed blocks touching open land), or every closed block
+    once the frontier is under EXTENT_RAGGED, then the terrain blocks they touch. New blocks carry
+    `tick` and take effect from the next tick."""
+    extent = state["extent"]
+    if min(extent) >= 0:
+        return extent
+    since = tick - max(extent)
+    if since < R.EXTENT_MIN_GAP:
+        return extent
+    if since < R.EXTENT_STALL_TICKS:
+        room = built = 0
+        for b, t in zip(BLOCKS, tiles, strict=True):
+            if extent[b] >= 0 and t["k"] not in R.TERRAIN:
+                room += 1
+                built += t["k"] in BUILT
+        if built < R.EXTENT_TRIGGER * room:
+            return extent
+    extent = list(extent)
+    frontier = [b for b in range(N_BLOCKS)
+                if extent[b] < 0 and any(extent[n] >= 0 for n in block_neighbours(b))]  # fmt: skip
+    if len(frontier) < R.EXTENT_RAGGED:
+        opening = [b for b in range(N_BLOCKS) if extent[b] < 0]
+    else:
+        rng, rings = extent_rng(state["seed"], tick), BLOCKS_WIDE // 2
+        front = _block_frontage(weights(state["plan"], state["seed"]))
+        score = {b: front[b] + R.EXTENT_CENTRE * (1 - block_ring(b) / rings) + rng.random()
+                 for b in frontier}  # fmt: skip
+        k = max(R.EXTENT_GROW_MIN, round(R.EXTENT_GROW_SHARE * len(frontier)))
+        opening = sorted(frontier, key=lambda b: -score[b])[:k]
+    for b in opening:
+        extent[b] = tick
+    open_terrain_blocks(extent, block_room(tiles), tick)
+    return extent
 
 
 def built_percent(tiles):
@@ -187,6 +251,12 @@ def step(state, marks, rng):
     tiles = [dict(t) for t in old]
     tick = state["tick"] + 1
     events = []
+    # The extent (ADR-0021): closed land never builds; each block's age, once a tick, stands in for
+    # the city's in the ceiling, low end and catch-up of new buildings.
+    extent = state["extent"]
+    shut = [v < 0 for v in extent]
+    block_age = [tick - v for v in extent]
+    ages = [block_age[b] for b in BLOCKS]
 
     # Visitor marks: malformed ones are dropped, each valid ID is handled at most once.
     w = weights(state["plan"], state["seed"])
@@ -198,8 +268,8 @@ def step(state, marks, rng):
         seen.add(m["id"])
         mark_ids.append(m["id"])
         i = m["y"] * R.SIZE + m["x"]
-        if tiles[i]["k"] == "lot":
-            tiles[i] = new_build(m["x"], m["y"], old, rng, tick, w[i])
+        if tiles[i]["k"] == "lot" and not shut[BLOCKS[i]]:
+            tiles[i] = new_build(m["x"], m["y"], old, rng, tick, w[i], ages[i])
             events.append(event("commissioned", m["x"], m["y"]))
 
     # Growth and decay read last tick's layout and power: a change shows up for neighbors next tick.
@@ -218,10 +288,12 @@ def step(state, marks, rng):
         can_grow = powered and serving[i] is not None and not maxed[serving[i]]
         booming, declining = booms[s], declines[s]
         k = t["k"]
+        if k == "lot" and shut[BLOCKS[i]]:
+            continue  # closed land: no draw is made for it
         if k == "lot":
             chance = R.BUILD_CHANCE * (R.BOOM_BUILD_BONUS if booming else 1) * w[i][2]
             if can_grow and not declining and rng.random() < chance and has_market:
-                tiles[i] = new_build(x, y, old, rng, tick, w[i])
+                tiles[i] = new_build(x, y, old, rng, tick, w[i], ages[i])
             elif (
                 rng.random() < R.MARKET_OPEN_CHANCE
                 and not has_market
@@ -258,13 +330,14 @@ def step(state, marks, rng):
                 events.append(event("collapse", x, y))
             elif can_grow and not declining:
                 chance = R.REDEVELOP_CHANCE if built[s] >= R.REDEVELOP_BUILT else 0
-                young = maturity(tick) < 1
-                cap = height_cap(x, y, old, w[i], tick) if chance or young else 0
-                fade = catch_up(tick) if young or chance else 0  # from maturity, busy sectors only
+                age = ages[i]
+                young = maturity(age) < 1
+                cap = height_cap(x, y, old, w[i], age) if chance or young else 0
+                fade = catch_up(age) if young or chance else 0  # from maturity, busy sectors only
                 if fade and cap - t["f"] >= R.CATCH_UP_GAP:  # houses climb with the ceiling
                     chance = max(chance, R.CATCH_UP_CHANCE * fade * (cap - t["f"]))
                 if chance and rng.random() < chance and cap >= t["f"] + 2:
-                    tiles[i] = new_build(x, y, old, rng, tick, w[i], low=t["f"] + 2)
+                    tiles[i] = new_build(x, y, old, rng, tick, w[i], age, low=t["f"] + 2)
         elif k == "market":
             if not houses_near(x, y, R.MARKET_RADIUS) and rng.random() < R.MARKET_CLOSE_CHANCE:
                 tiles[i] = new_tile("lot", rng, tick=tick)
@@ -281,6 +354,7 @@ def step(state, marks, rng):
             i
             for i, t in enumerate(tiles)
             if t["k"] == "lot"
+            and not shut[BLOCKS[i]]
             and chebyshev(*xy(i), *hub) <= R.PLANT_REACH
             and not near(*xy(i), plant_xy, R.PLANT_SPACING - 1)
             and houses_near(*xy(i), 1)
@@ -289,6 +363,8 @@ def step(state, marks, rng):
             i = choice(rng, spots)
             tiles[i] = new_tile("plant", rng, tick=tick)
             events.append(event("plant_opened", *xy(i)))
+
+    extent = next_extent(state, tiles, tick)
 
     # Scheduled blackout: the most loaded plant goes dark for the whole window.
     dark = None
@@ -307,6 +383,7 @@ def step(state, marks, rng):
         "tick": tick,
         "tiles": tiles,
         "power": power,
+        "extent": extent,
         "events": events,
         "mark_ids": mark_ids[-R.MARK_IDS_KEEP :],
     }

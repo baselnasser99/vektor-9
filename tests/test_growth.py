@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from sim import rules as R
-from sim.state import chebyshev, hub_plaza, new_city, plan_for, site_tiles, validate, xy
+from sim.state import N_BLOCKS, chebyshev, hub_plaza, new_city, plan_for, site_tiles, validate, xy
 from sim.step import RINGS, built_percent, height_cap, resume_error, step, tick_rng, weights
 from tests.test_golden import MATURITY_NEUTRAL, NEUTRAL, OLD_TOWN_NEUTRAL
 
@@ -19,17 +19,25 @@ def fixture(seed):
     return json.loads(gzip.decompress((FIXTURES / f"sim-v3-seed{seed}-t288.json.gz").read_bytes()))
 
 
+def opened(state):
+    """A schema-6 snapshot as schema 7 with every block open (ADR-0021): a grown city to run."""
+    return {**state, "schema": R.SCHEMA, "extent": [0] * N_BLOCKS}
+
+
 def houses(floors):
     """Every tile a house of `floors` floors, so height_cap sees that neighbors' average."""
     return [{"k": "house", "f": floors}] * R.SIZE**2
 
 
 @pytest.mark.parametrize("seed", [7, 3])
-def test_version_3_fixtures_continue_under_version_4(seed):
+def test_version_3_fixtures_continue_under_the_current_version(seed):
     """ADR-0013's cross-version continuation: a snapshot from older rules validates, this code may
-    continue it, and every tick after it records the new version. The plan never changes."""
-    state = fixture(seed)
-    assert (state["schema"], state["sim"], state["tick"]) == (R.SCHEMA, 3, 288)
+    continue it, and every tick after it records the new version. The plan never changes. The
+    fixtures are schema 6, which this code refuses (ADR-0021); with every block open they are a
+    schema-7 snapshot from version 3's rules."""
+    raw = fixture(seed)
+    assert (raw["schema"], raw["sim"], raw["tick"]) == (6, 3, 288) and resume_error(raw)
+    state = opened(raw)
     assert validate(state) == [] and resume_error(state) is None
     plan = state["plan"]
     for _ in range(12):
@@ -51,7 +59,7 @@ class Counting:
 
 
 @pytest.mark.parametrize(
-    "state, value", [(new_city(7), 0.0), (fixture(7), 0.999), (fixture(3), 0.999)]
+    "state, value", [(new_city(7), 0.0), (opened(fixture(7)), 0.999), (opened(fixture(3)), 0.999)]
 )
 def test_weights_add_no_draws(monkeypatch, state, value):
     """The weights change thresholds and ranges, never the number of draws. With every draw fixed

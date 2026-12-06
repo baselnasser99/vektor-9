@@ -48,6 +48,7 @@ The simulation state **is** the snapshot: `step()` takes and returns the same pl
 
 ## Versions
 - **1** (2026-11-02): first version.
+- **7** (2026-12-05): adds the top-level `extent` (ADR-0021): for each 4 x 4-tile block in row order, the tick it opened, or -1 while closed. `validate()` checks its length and values (-1 or 0 to the current tick), that open land is 4-connected and holds the start blocks, and that nothing is built on a closed block. A fresh genesis: schema-6 snapshots are not migrated and code for schema 7 refuses to advance them; the renderer draws schemas 4 to 7 and ignores `extent` for now.
 - **6** (2026-11-12): adds the top-level `plan` and terrain kind `site` (ADR-0015): the headquarters' site and its court, reserved from tick 0, and the backbone corridors' roles. Terrain tiles must have no floors. A fresh genesis: schema-5 snapshots are not migrated and code for schema 6 refuses to advance them; the renderer still draws schemas 4, 5 and 6.
 - **5** (2026-11-11): adds the top-level `sim`, the simulation version that produced the snapshot (ADR-0013). Nothing else changes; the renderer draws schemas 4 and 5 the same way.
 - **4** (2026-11-09): adds terrain kind `road`, the land of the highway interchange (ADR-0011): four blocks round one crossing on the +x side, on every seed.
