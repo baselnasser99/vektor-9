@@ -17,7 +17,7 @@ export const glslColor = (c) => `vec3(${new THREE.Color(c).toArray().map((x) => 
 // stretches and weak over others; glow: light pollution [color, strength], patchy round the
 // horizon. A faint darker smoke layer sits over the smog. Storm clouds are added by the dome only (skyDome), so
 // every material's fog keeps this cheap version.
-// Also `vec3 hazeAt(vec3 d, float depth)`, what fog fades to: the sky, but below the horizon it turns from the cold
+// Also `vec3 hazeAt(vec3 d, float depth)`, what fog fades to: the sky (its red corrected for AgX), but below the horizon it turns from the cold
 // haze to far: [color, from, to metres] with distance, so near things stay cool and far ones go red-violet. It lets
 // go of that just above where the smog starts, so the horizon itself is the sky's. The dome passes a huge depth.
 export function skyGlsl(stops, { haze, smog, crimson, glow: [glow, strength], far: [far, from, to] }) {
@@ -42,7 +42,10 @@ ${mixes.join('\n')}
     + ${glslColor(glow)} * ${strength.toFixed(2)} * patchy * (exp(-e / 0.05) * 0.6 + exp(-e / 0.2) * 0.4)) * low;
 }
 vec3 hazeAt(vec3 d, float depth) {
-  return mix(skyAt(d), ${glslColor(far)}, smoothstep(${from.toFixed(1)}, ${to.toFixed(1)}, depth) * (1.0 - smoothstep(-0.1, -0.05, d.y)));
+  // Red corrected for AgX as the windows' is (facade.js fDeep), so the glowing horizon stays red, not salmon.
+  vec3 s = skyAt(d);
+  s -= vec3(0.0, 0.13, 0.07) * s.r * 0.8;
+  return mix(s, ${glslColor(far)}, smoothstep(${from.toFixed(1)}, ${to.toFixed(1)}, depth) * (1.0 - smoothstep(-0.1, -0.05, d.y)));
 }`;
 }
 
@@ -184,42 +187,6 @@ export function horizon(radius, onFrame) {
     ring(radius * 0.8, 400, 170, new THREE.MeshBasicMaterial({ ...flat, map: skyline, opacity: 0.65 }), -1),
     ring(radius * 0.78, 300, 70, new THREE.MeshBasicMaterial({ ...flat, map: smog, color: palette.burntSmog }), -0.5), // after the skylines, which it sits in front of
   ];
-}
-
-// Light pollution over the densest districts: a faint, broad glow in the low smog above the two most industrial
-// sectors (power plants, old works) and the two most commercial (markets, tall floors), rusty red and dirty amber
-// over industry, cold off-white and amber over commerce. Additive and dim, so it brightens the smog without beams
-// or bloom; one sprite each. Positions ignore the district warp, which moves blocks far less than a glow's size.
-// A glow fades out as the camera comes within a few hundred metres, since from inside it would only wash the view.
-export function districtGlows(snap, { n, pos, openTile }, camera, onFrame) {
-  const S = n / 8, sectors = [];
-  for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
-    let industry = 0, commerce = 0;
-    for (let y = sy * 8; y < sy * 8 + 8; y++) for (let x = sx * 8; x < sx * 8 + 8; x++) {
-      const t = snap.tiles[y * n + x];
-      if (!openTile(x, y)) continue; // closed land (ADR-0021) is desert: no glow from it
-      industry += t.k === 'plant' ? 4 : t.k === 'works' ? 1 : 0;
-      commerce += t.k === 'market' ? 3 : t.f / 20;
-    }
-    sectors.push({ x: (pos(sx * 8) + pos(sx * 8 + 7)) / 2, z: (pos(sy * 8) + pos(sy * 8 + 7)) / 2, industry, commerce });
-  }
-  const top = (key) => [...sectors].sort((p, q) => q[key] - p[key]);
-  const ind = top('industry').slice(0, 2), com = top('commerce').filter((s) => !ind.includes(s)).slice(0, 2);
-  const map = radialTexture(128);
-  const glows = [[ind[0], palette.glowRust], [ind[1], palette.glowAmber], [com[0], palette.glowOffWhite], [com[1], palette.glowAmber]]
-    .filter(([s]) => s).map(([s, color]) => {
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map, color, transparent: true, opacity: 0.14,
-        blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-      glow.position.set(s.x, 150, s.z);
-      glow.scale.set(700, 260, 1);
-      return glow;
-    });
-  onFrame(() => glows.forEach((g) => {
-    const near = THREE.MathUtils.smoothstep(g.position.distanceTo(camera.position), 350, 800);
-    g.material.opacity = 0.14 * near;
-    g.visible = near > 0;
-  }));
-  return glows;
 }
 
 // Two airships circling slowly above the towers, each with an ad on both flanks (one of the billboards' brands,

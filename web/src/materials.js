@@ -226,9 +226,10 @@ export async function loadKit(renderer, models = [], base = './assets') {
       new THREE.MeshStandardMaterial({ color, roughness: 0.25, transparent: true, opacity, emissive: glow ?? 0, emissiveIntensity: intensity * NEON })),
     glow: (color, intensity = 2.5) => once(`glow:${color}:${intensity}`, () =>
       new THREE.MeshStandardMaterial({ color: palette.deepNavy, emissive: color, emissiveIntensity: intensity * NEON })),
-    // The one red warning light (masts, machinery, industry, security indicators): deep crimson, steady, never
-    // neon, one material so every lamp in the city merges into a single draw call.
-    warning() { return this.glow(palette.crimson, 5); },
+    // The one red warning light (masts, machinery, industry, security indicators, red roof strips and corner
+    // lines): deep crimson, steady, bright enough to cut through the red haze and bloom; one material so every lamp
+    // in the city merges into a single draw call.
+    warning() { return this.glow(palette.crimson, 8); },
     // Cast concrete drawn in code: soft blotches, rain streaks, faint formwork seams; no tiling grid.
     concrete: (color) => once(`concrete:${color}`, () => new THREE.MeshStandardMaterial({
       map: once('concreteMap', concreteTexture), color, roughness: 0.9, metalness: 0 })),
@@ -241,7 +242,7 @@ export async function loadKit(renderer, models = [], base = './assets') {
         map: STYLES[kind].glass ? null : once('concreteMap', concreteTexture) })),
     // Lit sign with an invented word: glowing text and frame on a dark panel.
     sign: (text, color, vertical = false) => once(`sign:${text}:${color}:${vertical}`, () =>
-      lit(textTexture(text, color, vertical, palette.deepNavy), 1.3 * NEON)),
+      lit(textTexture(text, color, vertical, palette.deepNavy), 1.6 * NEON)),
     // Billboard ad: an invented word over bands of color, lit from within.
     billboard: (text, a, b) => once(`ad:${text}:${a}:${b}`, () => lit(adTexture(text, a, b), 1.1 * NEON)),
     // Advertisement on a billboard display (textures.js posterTexture), lit from within; size in pixels.
@@ -251,7 +252,7 @@ export async function loadKit(renderer, models = [], base = './assets') {
     message: (lines, w, h) => once(`message:${lines.join('/')}:${w}x${h}`, () => lit(messageTexture(lines, w, h))),
     // A large corporate sign's face (textures.js corpTexture), lit from within; size in pixels.
     corp: (name, line, mark, w, h, ink, markColor) => once(`corp:${name}:${w}x${h}`, () =>
-      liveSign(lit(corpTexture(name, line, mark, w, h, ink, markColor)), 0, phaseOf(`${name}${w}`))),
+      liveSign(lit(corpTexture(name, line, mark, w, h, ink, markColor), 1.4 * NEON), 0, phaseOf(`${name}${w}`))),
     // A projected ad (hologram above): the ad in the corporate-sign style, cast in its ink as the projector's tint.
     projection: (name, line, mark, ink, markColor, w, h) => once(`projection:${name}:${w}x${h}`, () =>
       hologram(corpTexture(name, line, mark, w, h, ink, markColor, true), ink, 0, phaseOf(`${name}${w}`), 1.5)),
