@@ -20,7 +20,9 @@ SCHEMA = 7
 # 7: the city extent (ADR-0021): land opens in stages of 4 x 4-tile blocks from the centre, each
 #    block's age replaces the city's for the ceiling, low end and catch-up of its new buildings, and
 #    genesis sits inside the start blocks with its markets on opposite sides of the plaza.
-SIM_VERSION = 7
+# 8: the extent fills from the inside out: a closed block with 3 or 4 open neighbours opens first,
+#    and stages open the frontier ring by ring, frontage and jitter only ordering a ring.
+SIM_VERSION = 8
 SIZE = 48
 BLOCK = 8  # sectors are BLOCK x BLOCK tiles; streets run between them and are renderer-only
 TICKS_PER_DAY = 288  # one tick every 5 minutes
@@ -73,7 +75,17 @@ EXTENT_MIN_GAP = TICKS_PER_DAY // 2
 EXTENT_GROW_SHARE = 0.5
 EXTENT_GROW_MIN = 4
 EXTENT_RAGGED = 8
-EXTENT_CENTRE = 0.5  # a frontier block's score: frontage + EXTENT_CENTRE x centrality + jitter
+EXTENT_CENTRE = 0.5  # a frontier block's score, see EXTENT_RING
+# Version 8: a frontier block's score is EXTENT_FRONT x frontage + EXTENT_CENTRE x centrality +
+# EXTENT_JITTER x jitter - EXTENT_RING x ring. Frontage and jitter (each 0 to 1) add under 1
+# between them, less than one ring, so a stage takes inner rings first and they only order a ring.
+# With EXTENT_HOLES, any closed block with 3 or 4 open neighbours (a hole) opens first in a stage,
+# counting towards its size, and holes the stage leaves open in the same stage.
+# Neutral (version 7): EXTENT_RING 0, EXTENT_FRONT 1, EXTENT_JITTER 1, EXTENT_HOLES False.
+EXTENT_RING = 1
+EXTENT_FRONT = 0.4
+EXTENT_JITTER = 0.4
+EXTENT_HOLES = True
 
 # Terrain the city grows around: a railway in from one edge to a terminus in the outer ring, a
 # few parks, an old industrial site.

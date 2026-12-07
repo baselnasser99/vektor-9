@@ -200,8 +200,9 @@ def next_extent(state, tiles, tick):
     EXTENT_TRIGGER of the lots on open land (terrain aside) and EXTENT_MIN_GAP ticks have passed
     since the last stage, or EXTENT_STALL_TICKS after it whatever the share: the best-scored
     EXTENT_GROW_SHARE of the frontier (the closed blocks touching open land), or every closed block
-    once the frontier is under EXTENT_RAGGED, then the terrain blocks they touch. New blocks carry
-    `tick` and take effect from the next tick."""
+    once the frontier is under EXTENT_RAGGED, then the terrain blocks they touch. With EXTENT_HOLES,
+    holes (closed blocks with 3 or 4 open neighbours) come first and any the stage leaves are filled
+    (version 8). New blocks carry `tick` and take effect from the next tick."""
     extent = state["extent"]
     if min(extent) >= 0:
         return extent
@@ -224,14 +225,27 @@ def next_extent(state, tiles, tick):
     else:
         rng, rings = extent_rng(state["seed"], tick), BLOCKS_WIDE // 2
         front = _block_frontage(weights(state["plan"], state["seed"]))
-        score = {b: front[b] + R.EXTENT_CENTRE * (1 - block_ring(b) / rings) + rng.random()
+        score = {b: R.EXTENT_FRONT * front[b] + R.EXTENT_CENTRE * (1 - block_ring(b) / rings)
+                 + R.EXTENT_JITTER * rng.random() - R.EXTENT_RING * block_ring(b)
                  for b in frontier}  # fmt: skip
         k = max(R.EXTENT_GROW_MIN, round(R.EXTENT_GROW_SHARE * len(frontier)))
-        opening = sorted(frontier, key=lambda b: -score[b])[:k]
+        holes = [b for b in frontier if R.EXTENT_HOLES and is_hole(extent, b)]
+        rest = sorted((b for b in frontier if b not in holes), key=lambda b: -score[b])
+        opening = holes + rest[: max(0, k - len(holes))]
     for b in opening:
         extent[b] = tick
-    open_terrain_blocks(extent, block_room(tiles), tick)
+    room = block_room(tiles)
+    open_terrain_blocks(extent, room, tick)
+    while R.EXTENT_HOLES and (left := [b for b in range(N_BLOCKS) if is_hole(extent, b)]):
+        for b in left:  # holes this stage left: filled in it
+            extent[b] = tick
+        open_terrain_blocks(extent, room, tick)
     return extent
+
+
+def is_hole(extent, b):
+    """A closed block with 3 or 4 open neighbours (3 of 3 at the map's edge) (version 8)."""
+    return extent[b] < 0 and sum(extent[n] >= 0 for n in block_neighbours(b)) >= 3
 
 
 def built_percent(tiles):
