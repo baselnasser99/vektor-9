@@ -1114,6 +1114,17 @@ export function interchangeLanes(roads, layout, reach) {
     return N;
   };
   const [rIn, rLoopIn, rLoopOut, rOut] = ramps;
+  // The main street's outer lanes, where the ramps meet them, and the boulevard's crossings at `west` and `mid`.
+  const street = (dir, v) => links.find((L) => L.axis === 'z' && Math.abs(L.c - xs) < 1 && L.dir === dir && L.k === L.n - 1
+    && Math.min(L.from, L.to) < v && v < Math.max(L.from, L.to));
+  const W = nodes.find((N) => N.key === `${Math.round(west.c)}|${Math.round(z0)}`), M = nodes.find((N) => N.key === `${Math.round(mid.c)}|${Math.round(z0)}`);
+  const like = (dir) => links.find((L) => L.axis === 'x' && Math.abs(L.c - z0) < 1 && L.dir === dir && (dir < 0 ? L.end : L.start) === W);
+  const slipLane = (s) => links.find((O) => O.axis === 'x' && Math.abs(O.c - s.street.c) < 1 && O.dir === s.dir && Math.abs(O.at - s.z) < 0.5
+    && Math.min(O.from, O.to) < s.x && s.x < Math.max(O.from, O.to));
+  // Until the city has reached every street the interchange joins (ADR-0021), the expressway carries no cars: its
+  // ramps would lead onto closed land. Always true without an extent.
+  if (!W || !M || !like(-1) || !like(1) || [[-1, rIn.to[1]], [1, rLoopIn.to[1]], [1, rLoopOut.from[1]], [-1, rOut.from[1]]].some(([d, v]) => !street(d, v + z0))
+    || slips.some((p) => !slipLane(p))) return roads;
   // Inbound: three lanes from the haze to the edge, into one; a split for the right turn; the loop at its end.
   const inEdge = node(edge + 40, z0 - LANE), split = node(rIn.from[1], z0 - LANE), end = node(rLoopIn.from[1], z0 - LANE);
   lane(outer, -1, reach, edge + 60, { out: 'source', end: inEdge }); // one lane in for the ramps: what they can take
@@ -1125,8 +1136,7 @@ export function interchangeLanes(roads, layout, reach) {
   lane(outer, 1, join.x + 1, edge + 20, { start: join, end: outEdge });
   for (let k = 0; k < lanes.length; k++) lane(k, 1, edge + 60, reach, { out: 'sink', start: outEdge });
   // The inner lanes and the median ramps, to and from the boulevard at `west`.
-  const W = nodes.find((N) => N.key === `${Math.round(west.c)}|${Math.round(z0)}`), down = node(xa, z0 - INNER), up = node(xa, z0 + INNER);
-  const like = (dir) => links.find((L) => L.axis === 'x' && Math.abs(L.c - z0) < 1 && L.dir === dir && (dir < 0 ? L.end : L.start) === W);
+  const down = node(xa, z0 - INNER), up = node(xa, z0 + INNER);
   lane(0, -1, reach, xa + 1, { out: 'source', end: down });
   wire({ ...like(-1), kind: 'boulevard', k: 0, n: lanes.length, off: INNER, at: z0 - INNER, from: xa, start: down, y: 0.65, pts: median[0].pts.map(([x, y, z]) => [x, y + 0.65, z]) });
   const climb = like(1);
@@ -1135,12 +1145,9 @@ export function interchangeLanes(roads, layout, reach) {
   lane(0, 1, xa + 1, edge + 20, { start: up, end: outEdge });
   for (const L of W.ins) L.may = turnsAt(layout, L.axis, L.c, west.c, L.dir, L.k, L.kind) ?? lanesMay(L.kind, L.k, L.n);
   // Under the median ramps: no lights (the decks are too low for signal arms), the avenue has priority.
-  const M = nodes.find((N) => N.key === `${Math.round(mid.c)}|${Math.round(z0)}`);
   M.type = 'priority';
   for (const L of M.ins) L.may = turnsAt(layout, L.axis, L.c, L.axis === 'x' ? mid.c : z0, L.dir, L.k, L.kind) ?? lanesMay(L.kind, L.k, L.n);
   // The main street's outer lanes, cut where the ramps meet them; each ramp cut where its slip road parts or joins.
-  const street = (dir, v) => links.find((L) => L.axis === 'z' && Math.abs(L.c - xs) < 1 && L.dir === dir && L.k === L.n - 1
-    && Math.min(L.from, L.to) < v && v < Math.max(L.from, L.to));
   const ends = [[rIn, split, cut(street(-1, rIn.to[1] + z0), rIn.to[1] + z0)], [rLoopIn, end, cut(street(1, rLoopIn.to[1] + z0), rLoopIn.to[1] + z0)],
     [rLoopOut, cut(street(1, rLoopOut.from[1] + z0), rLoopOut.from[1] + z0), begin], [rOut, cut(street(-1, rOut.from[1] + z0), rOut.from[1] + z0), join]];
   const ramp = (pts, start, endN, extra) => wire({ kind: 'boulevard', k: 0, n: 1, dir: 1, y: 0, from: 0, to: 1, start, end: endN, ramp: true,
@@ -1159,8 +1166,7 @@ export function interchangeLanes(roads, layout, reach) {
     const N = node(r.pts[s.at][0], r.pts[s.at][2]), k = s.up ? s.at + 1 : s.at;
     ramp(r.pts.slice(0, k), start, N, { share, ...shut });
     ramp(r.pts.slice(k), N, endN, { share: s.up ? undefined : 2, ...shut, ...foot }); // two in three stay on the ramp down
-    const L = links.find((O) => O.axis === 'x' && Math.abs(O.c - s.street.c) < 1 && O.dir === s.dir && Math.abs(O.at - s.z) < 0.5
-      && Math.min(O.from, O.to) < s.x && s.x < Math.max(O.from, O.to));
+    const L = slipLane(s);
     console.assert(L, `interchange: no lane on the cross street at ${s.street.c} for a slip road`);
     if (!L) continue;
     const S = cut(L, s.x);

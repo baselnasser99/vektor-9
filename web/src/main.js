@@ -19,7 +19,7 @@ document.body.style.background = css(palette.nightZenith); // dark while the cit
 // Snapshot schemas this renderer draws (ADR-0003). 5 only adds the simulation version "sim" (ADR-0013),
 // which the city does not depend on, so schema-4 snapshots draw the same way. 6 adds the plan and its site tiles
 // (ADR-0015): the headquarters stands where the plan puts it, its court across the avenue. 7 adds the extent
-// (ADR-0021), not drawn yet: the full grid still shows.
+// (ADR-0021): blocks the city has not reached are desert, their streets graded tracks, with no traffic or walkers.
 const SCHEMAS = [4, 5, 6, 7];
 
 const params = new URLSearchParams(location.search);
@@ -56,7 +56,7 @@ onFrame(() => {
   const { x, y, z } = camera.position;
   for (const { group, at } of details) group.visible = (x - at[0]) ** 2 + y * y * 0.5 + (z - at[1]) ** 2 < DETAIL * DETAIL;
 });
-const desert = buildDesert(kit, edge, lines, onFrame, layout);
+const desert = buildDesert(kit, edge, lines, onFrame, layout, warp);
 const cars = traffic(kit, roads, onFrame, warp, hub, parked); // roads: carried out of town already (streets.js)
 scene.add(city, desert, farSprawl(edge), cars);
 // People on the sidewalks, crossing with the cars' lights (P shows the crowd settings).

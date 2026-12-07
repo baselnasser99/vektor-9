@@ -125,8 +125,19 @@ function paths(roads, warp, hub) {
   }
   // Connectors through each crossing.
   const heading = (L) => (L.axis === 'x' ? [L.dir, 0] : [0, L.dir]);
-  const curve = (N, I, O, m) => {
+  const curve = (N, I, O, m, back) => {
     const a = lineOf(I, I.to), b = lineOf(O, O.from), y0 = heightAt(I, I.to), y1 = heightAt(O, O.from), pts = [];
+    if (back && N.type !== 'round') { // a u-turn at the edge of the open city (streets.js laneMoves): on into the crossing, round, back
+      const r = Math.abs(I.at - O.at) / 2, mid = (I.at + O.at) / 2, c = I.to + I.dir * Math.max(r, (I.reach ?? 2 * r) - r);
+      const p = (along, lat, y) => pt(...(I.axis === 'x' ? [along, lat] : [lat, along]), y);
+      pts.push(pt(...a, y0));
+      for (let k = 0; k <= 12; k++) {
+        const t = (k / 12) * Math.PI;
+        pts.push(p(c + I.dir * r * Math.sin(t), mid + (I.at - mid) * Math.cos(t), y0 + ((y1 - y0) * k) / 12));
+      }
+      pts.push(pt(...b, y1));
+      return pts;
+    }
     if (N.type === 'round') {
       // Round the island: in to the car's ring, along it the way it is heading, out on the exit's ring.
       const c = hub.c, ring = (L, along) => [lineOf(L, along)[0] - c, lineOf(L, along)[1] - c];
@@ -162,7 +173,7 @@ function paths(roads, warp, hub) {
   };
   laneMoves(roads); // dead-end lanes dropped, and each lane's moves (streets.js, which paints its arrows from them)
   for (const N of nodes) for (const I of N.ins) for (const mv of I.moves) {
-    mv.edge = edge(N.type === 'free' ? [I.edge.pts.at(-1), mv.out.edge.pts[0]] : curve(N, I, mv.out, mv.move), { node: N, from: I, next: mv.out.edge });
+    mv.edge = edge(N.type === 'free' ? [I.edge.pts.at(-1), mv.out.edge.pts[0]] : curve(N, I, mv.out, mv.move, mv.back), { node: N, from: I, next: mv.out.edge });
   }
   // Merges (a free node with two lanes in), where the two lanes run into one: where each lane's cars wait their turn
   // (L.hold, metres short of the node), far enough back that a car's nose there clears the other lane by a car's
