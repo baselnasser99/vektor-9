@@ -69,7 +69,7 @@ scene.add(stars(sky), ...moon(sky), ...horizon(sky, onFrame), ...cloudDeck(REACH
 // ?rain=0..1 previews weather the snapshot does not have; ?rainspeed=, ?raincount=, ?rainstreak= tune it (atmosphere.js RAIN).
 rainTuning(params);
 const wet = params.has('rain') ? Number(params.get('rain')) : rainAmount(snap);
-if (wet) scene.add(rain(wet, camera.position, onFrame, stage.still)); // round the camera, where rain is seen
+if (wet) scene.add(rain(wet, controls.target, city, stage.still)); // over the city in view
 console.info(`weather: ${wet ? `rain ${wet.toFixed(2)}` : 'dry'}`);
 stage.captureReflections([0, 60, 0]);
 stage.start();
