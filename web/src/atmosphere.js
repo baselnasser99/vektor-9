@@ -265,29 +265,36 @@ export function rainAmount(snap) {
 }
 
 // Rain streaks in a box that follows the camera's focus point.
-export function rain(amount, target, onFrame) {
-  const count = Math.round(5000 * amount), size = [500, 260, 500], rand = rng(5);
+// Rain: streaks round the camera (centre: its position, followed each frame), falling at a real drop's speed,
+// thinner with distance from it.
+// Every parameter here. count: streaks at amount 1 (scaled by the snapshot's rain, rainAmount); speed m/s; streak:
+// its length in m (about a frame's travel, so it reads as a drop, not a rod); slant: sideways drift per metre
+// fallen; spread: radial falloff (1 even, higher thins the edges); still: the share of count kept under
+// prefers-reduced-motion (stage.js still), where the frame loop does not run and the rain holds still.
+export const RAIN = { count: 1700, speed: 8, streak: 0.6, slant: 0.1, box: [500, 260], spread: 1.4, opacity: [0.08, 0.14], still: 0.25 };
+export function rain(amount, centre, onFrame, still = false) {
+  const keep = still ? RAIN.still : 1, count = Math.round(RAIN.count * amount * keep), [w, h] = RAIN.box, rand = rng(5);
   const pos = new Float32Array(count * 6);
   for (let i = 0; i < count; i++) {
-    const [x, y, z] = [(rand() - 0.5) * size[0], rand() * size[1], (rand() - 0.5) * size[2]];
-    pos.set([x, y, z, x + 0.25, y - 2.5, z + 0.1], i * 6);
+    const r = (w / 2) * rand() ** RAIN.spread, a = rand() * Math.PI * 2, [x, y, z] = [Math.cos(a) * r, rand() * h, Math.sin(a) * r];
+    pos.set([x, y, z, x + RAIN.slant * RAIN.streak, y - RAIN.streak, z], i * 6);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
-    color: palette.glassHighlight, transparent: true, opacity: 0.05 + 0.1 * amount, depthWrite: false }));
+    color: palette.glassHighlight, transparent: true, opacity: RAIN.opacity[0] + RAIN.opacity[1] * amount, depthWrite: false }));
   lines.frustumCulled = false;
   onFrame((dt) => {
-    const fall = 70 * dt;
+    const fall = RAIN.speed * dt;
     for (let i = 0; i < count; i++) {
       let y = pos[i * 6 + 1] - fall;
-      if (y < 0) y += size[1];
+      if (y < 0) y += h;
       pos[i * 6 + 1] = y;
-      pos[i * 6 + 4] = y - 2.5;
+      pos[i * 6 + 4] = y - RAIN.streak;
     }
     geo.attributes.position.needsUpdate = true;
-    lines.position.set(target.x, 0, target.z);
+    lines.position.set(centre.x, 0, centre.z);
   });
-  lines.position.set(target.x, 0, target.z);
+  lines.position.set(centre.x, 0, centre.z);
   return lines;
 }
