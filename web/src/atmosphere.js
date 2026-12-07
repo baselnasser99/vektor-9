@@ -264,30 +264,75 @@ export function rainAmount(snap) {
   return r < 0.75 ? 0 : 0.2 + 0.8 * ((r - 0.75) / 0.25);
 }
 
-// Rain streaks in a box that follows the camera's focus point.
-export function rain(amount, target, onFrame) {
-  const count = Math.round(5000 * amount), size = [500, 260, 500], rand = rng(5);
-  const pos = new Float32Array(count * 6);
+// Rain: streaks fixed in the world, falling on the city in view. The volume is a `box`-wide square round the
+// orbit target (focus), from the ground to about 100 m above the city's highest point (at most 600 m). It tiles
+// the world: when the focus moves, a drop leaving one side comes back on the other at the same spacing, so the
+// pattern never moves with the camera and only drops at the edges hop. Falling, slant and the wrap run in the
+// shader. Streaks fade with distance from the camera (from the focus's distance out to the volume's far side) and
+// towards the volume's round edge, so far rain thins instead of ending at a wall. Stylised for a city seen from tens
+// to hundreds of metres away: faster and longer than real drops.
+// Every parameter here. count: streaks at amount 1 (scaled by the snapshot's rain, rainAmount); speed m/s;
+// streak: its length in m; slant: sideways drift per metre fallen; box: the volume's width in m; low: [share,
+// metres]: that share of the streaks falls only through the lowest metres, so the streets get the density the high
+// view does not need; blur: [metres, times]: beyond that distance a streak lengthens with it, up to that many
+// times, so far rain still reads as streaks; opacity: [base, per unit of rain]; still: the share of count kept
+// under prefers-reduced-motion (stage.js still), where the rain holds still.
+export const RAIN = { count: 60000, speed: 30, streak: 1.5, slant: 0.1, box: 1000, low: [0.75, 60], blur: [25, 12], opacity: [0.1, 0.18], still: 0.25 };
+// ?rainspeed=, ?raincount= and ?rainstreak= override the defaults, within these bounds (for tuning by eye).
+const TUNE = { rainspeed: ['speed', 5, 80], raincount: ['count', 500, 150000], rainstreak: ['streak', 0.3, 4] };
+export function rainTuning(params) {
+  for (const [key, [field, lo, hi]] of Object.entries(TUNE)) {
+    const v = Number(params.get(key));
+    if (params.has(key) && Number.isFinite(v)) RAIN[field] = Math.min(hi, Math.max(lo, v));
+  }
+  return RAIN;
+}
+export function rain(amount, focus, city, still = false) {
+  const top = Math.round(Math.min(600, new THREE.Box3().setFromObject(city).max.y + 100)), [share, low] = RAIN.low;
+  const count = Math.round(RAIN.count * amount * (still ? RAIN.still : 1)), w = RAIN.box, rand = rng(5);
+  const base = new Float32Array(count * 6), drop = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
-    const [x, y, z] = [(rand() - 0.5) * size[0], rand() * size[1], (rand() - 0.5) * size[2]];
-    pos.set([x, y, z, x + 0.25, y - 2.5, z + 0.1], i * 6);
+    const h = i < count * share ? low : top, p = [rand() * w, rand() * h, rand() * w]; // its place in one tile of the world
+    base.set([...p, ...p], i * 6);
+    drop.set([0, h, 1, h], i * 4); // per end: lower end?, the height it falls through
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
-    color: palette.glassHighlight, transparent: true, opacity: 0.05 + 0.1 * amount, depthWrite: false }));
+  geo.setAttribute('position', new THREE.BufferAttribute(base, 3));
+  geo.setAttribute('drop', new THREE.BufferAttribute(drop, 2));
+  const v2 = (x = 0, y = 0) => ({ value: new THREE.Vector2(x, y) });
+  const uniforms = { uFocus: v2(), uFall: v2(), uNear: { value: 0 }, uBlur: v2(...RAIN.blur), uSize: v2(w, top),
+    uStreak: v2(RAIN.slant * RAIN.streak, RAIN.streak), uColor: { value: new THREE.Color(palette.glassHighlight) },
+    uOpacity: { value: RAIN.opacity[0] + RAIN.opacity[1] * amount } };
+  const lines = new THREE.LineSegments(geo, new THREE.ShaderMaterial({ uniforms, transparent: true, depthWrite: false, fog: false,
+    vertexShader: `attribute vec2 drop;
+      uniform vec2 uFocus, uFall, uSize, uStreak, uBlur;
+      uniform float uNear, uOpacity;
+      varying float vAlpha;
+      void main() {
+        // uFall: metres fallen (wrapped by a multiple of both heights) and sideways drift (wrapped by the width).
+        vec2 xz = position.xz + vec2(uFall.y, 0.0);
+        xz = uFocus + mod(xz - uFocus + 0.5 * uSize.x, uSize.x) - 0.5 * uSize.x; // the tile copy nearest the focus
+        vec3 p = vec3(xz.x, mod(position.y - uFall.x, drop.y), xz.y);
+        float d = distance(p, cameraPosition), edge = length(xz - uFocus) / (0.5 * uSize.x);
+        // Beyond uBlur.x metres a streak lengthens with distance (to uBlur.y times), keeping its length on screen,
+        // and dims a little faster, so far rain adds up to less than real streaks would and does not whiten the view.
+        float blur = clamp(d / uBlur.x, 1.0, uBlur.y);
+        p += vec3(uStreak.x, -uStreak.y, 0.0) * drop.x * blur;
+        vAlpha = uOpacity / pow(blur, 1.25) * (1.0 - smoothstep(uNear, uNear + 0.5 * uSize.x, d))
+          * (1.0 - smoothstep(0.6, 1.0, edge)) * (1.0 - smoothstep(0.7, 1.0, p.y / drop.y)); // far, edge, top
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `uniform vec3 uColor;
+      varying float vAlpha;
+      void main() { gl_FragColor = vec4(uColor, vAlpha); }` }));
+  lines.name = 'rain';
   lines.frustumCulled = false;
-  onFrame((dt) => {
-    const fall = 70 * dt;
-    for (let i = 0; i < count; i++) {
-      let y = pos[i * 6 + 1] - fall;
-      if (y < 0) y += size[1];
-      pos[i * 6 + 1] = y;
-      pos[i * 6 + 4] = y - 2.5;
-    }
-    geo.attributes.position.needsUpdate = true;
-    lines.position.set(target.x, 0, target.z);
-  });
-  lines.position.set(target.x, 0, target.z);
+  const start = performance.now();
+  lines.onBeforeRender = (renderer, scene, camera) => {
+    const fall = still ? 0 : (RAIN.speed * (performance.now() - start)) / 1000;
+    uniforms.uFall.value.set(fall % (top * low), (RAIN.slant * fall) % w);
+    uniforms.uFocus.value.set(focus.x, focus.z);
+    uniforms.uNear.value = camera.position.distanceTo(focus); // fading from the focus out to the volume's far side
+  };
   return lines;
 }

@@ -10,7 +10,7 @@ import { mergeByMaterial } from './merge.js';
 import { LOOK_STEP, VARIANT_STEP, facadeVariant, lightingIdentity } from './facade.js';
 import { buildStreets } from './streets.js';
 import { exoframe, flagship, retrofit, roofworks } from './landmarks.js';
-import { railGround, railLine, railway, verge, works } from './terrain.js';
+import { railGround, railway, verge, works } from './terrain.js';
 import { parkPlan, parks } from './parks.js';
 import { blockCuts, buildInterchange, hasInterchange } from './interchange.js';
 import { warningLamp } from './parts.js';
@@ -19,7 +19,7 @@ import { masterplan } from './masterplan.js';
 import { crowns } from './crowns.js';
 import { BLOCK, CARS, F, HALF, HUB, STREETS, TALL, TERRAIN, TILE, WARM, WORDS, BRANDS, CORPS, MESSAGES, pick } from './world.js';
 
-// Tile centres in metres, before the district warp (cityWarp), and the street corridors between them. Across the
+// Tile centres in metres, and the street corridors between them. Across the
 // city, corridors and runs of HALF tiles alternate: a main street between every two sectors (lines, k = 0 and the
 // last being the ring road) and a mid street splitting every sector (mids: a local street in the inner sectors, a
 // service alley in the outermost ones), so the city is a grid of blocks HALF tiles a side. Each corridor has its
@@ -73,7 +73,7 @@ export function cityLayout(snap) {
   };
   const lines = cross.filter((l) => !l.mid), mids = cross.filter((l) => l.mid);
   // The market quarter: of the four 2x2-sector quarters touching the centre, the one with the least terrain. Its mid
-  // streets are market lanes and its streets wind (cityWarp); it was the old town until simulation version 5.
+  // streets are market lanes; it was the old town until simulation version 5.
   const within = (col, row, [sx, sz, w = 2]) => [col / BLOCK - sx, row / BLOCK - sz].every((v) => v >= 0 && v < w);
   const terrain = (q) => snap.tiles.filter((t, i) => TERRAIN.includes(t.k) && within(i % n, Math.floor(i / n), q)).length;
   // The interchange and the headquarters' court (schema 6's site tiles) stay out of the market quarter.
@@ -146,31 +146,6 @@ export function cityLayout(snap) {
   return layout;
 }
 
-// Districts: the city is not one plan. The market quarter (2x2 sectors beside the centre, the one with the
-// least terrain, ties broken by the seed) has winding streets and oddly shaped blocks; everything else is modern
-// and stays straight. The warp is zero on the market quarter's bounding streets and along the railway, so the viaduct
-// and the rest of the city stay straight, and round the tower's plaza at the centre, so its roundabout stays round.
-// Buildings ride it whole (settle), only the ground bends.
-function cityWarp(snap, layout, rail) {
-  const { lines, market: town } = layout, rand = rng(snap.seed * 31 + 7), [a, b, c, d] = [0, 0, 0, 0].map(() => rand() * Math.PI * 2);
-  const [x0, x1, z0, z1] = [lines[town[0]].c, lines[town[0] + 2].c, lines[town[1]].c, lines[town[1] + 2].c];
-  const k1 = (2 * Math.PI) / 150, k2 = (2 * Math.PI) / 80, hub = lines[lines.length >> 1].c;
-  const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
-  // The shift at (x, z), written into out as [dx, dz] (no garbage: merge calls it for every vertex).
-  return (x, z, out) => {
-    // Two crossed waves, full strength from 50 m inside the market quarter's bounding streets; zero outside it.
-    const old = smooth(Math.min(x - x0, x1 - x, z - z0, z1 - z) / 50) * smooth((Math.hypot(x - hub, z - hub) - 80) / 50);
-    if (old === 0) {
-      out[0] = out[1] = 0;
-      return out;
-    }
-    const keep = rail ? smooth((Math.abs((x - rail.mx) * rail.uz - (z - rail.mz) * rail.ux) - 12) / 40) : 1;
-    out[0] = keep * old * (6 * Math.sin(k1 * z + a) + 3.5 * Math.sin(k2 * (x + z) + b));
-    out[1] = keep * old * (6 * Math.sin(k1 * x + c) + 3.5 * Math.sin(k2 * (x - z) + d));
-    return out;
-  };
-}
-
 // Moves and turns a tile's group (or a street prop) with the warp at its origin, as a whole, so it never bends.
 const UP = new THREE.Vector3(0, 1, 0), yaw = new THREE.Quaternion();
 const turnAt = (warp, x, z) => {
@@ -241,7 +216,9 @@ export function buildCity(kit, snap) {
   const { layout, hq } = cityPlan(snap), { n, pos, inTown } = layout, root = new THREE.Group();
   const rails = snap.tiles.flatMap((t, i) => (t.k === 'rail' ? [[pos(i % n), pos(Math.floor(i / n))]] : []));
   const hqTiles = hq?.tiles ?? new Set();
-  const warp = cityWarp(snap, layout, railLine(rails)), streets = buildStreets(kit, layout, root);
+  // The city lies straight: the market quarter's streets once wound (a district warp). Every builder still takes a
+  // warp, (x, z, out) -> [dx, dz], now none.
+  const warp = (x, z, out) => ((out[0] = out[1] = 0), out), streets = buildStreets(kit, layout, root);
   if (layout.expressway) buildInterchange(kit, root, layout, snap); // the highway in on a viaduct, its ramps on the road land
   const signature = signatureTowers(snap), heavy = heavyTowers(snap, layout, signature), shops = storefrontTiles(snap), towers = new Map(), near = surroundings(snap, layout), detail = new Map(); // sector -> centre
 
@@ -630,7 +607,7 @@ function corpSigns(kit, root, { size: n, tiles }, towers, skip) {
 }
 
 // Two skybridges over main streets (skybridge below): the pairs of towers facing each other across one with the
-// most floors between them, both 16 floors or more, outside the market quarter (its streets bend) and not signature
+// most floors between them, both 16 floors or more, outside the market quarter and not signature
 // towers (their machinery faces the streets), whose walls a corridor can meet (meet), the second at least 16 tiles
 // from the first. Each is { a, b, axis, y, u0, u1, across }: tile a on the low side, b across the street, the
 // bridge running along axis at floor height y from a's wall at u0 to b's at u1, centred on `across`.
