@@ -163,6 +163,10 @@ def test_golden_cases_cover_every_event_kind():
         ("EXTENT_TRIGGER", 0.9, "seed7-stages", "289"),
         ("EXTENT_MIN_GAP", 100, "seed7-stages", "143"),
         ("EXTENT_STALL_TICKS", 5, "seed7-stages", "440"),
+        ("EXTENT_RING", 0, "seed7-stages", "440"),  # inside out (version 8)
+        ("EXTENT_FRONT", 1, "seed7-stages", "440"),
+        ("EXTENT_JITTER", 3, "seed7-stages", "440"),  # enough to skip a ring
+        ("EXTENT_HOLES", False, "seed7-3days", "864"),  # seed 7 leaves its first hole by day 3
     ],
 )
 def test_golden_outputs_catch_a_rule_change(monkeypatch, name, value, case, tick):
@@ -199,6 +203,13 @@ def test_older_golden_outputs_catch_a_masked_rule_change(monkeypatch, name, valu
     assert outputs[tick] != golden
 
 
+# The stage score of version 7 and no hole rule: version 7's extent.
+INSIDE_OUT_NEUTRAL = {
+    "EXTENT_RING": 0,
+    "EXTENT_FRONT": 1,
+    "EXTENT_JITTER": 1,
+    "EXTENT_HOLES": False,
+}
 # The extent and genesis at the values that switch them off: version 6's city.
 EXTENT_NEUTRAL = {"EXTENT_START": 6, "GENESIS_RADIUS": R.START_RADIUS, "PLAZA_MARKETS": False}
 # The growth weights and landmark clearance at the values that switch them off (sim/rules.py):
@@ -249,6 +260,15 @@ def test_neutral_extent_reproduces_version_6(monkeypatch):
     for name, value in EXTENT_NEUTRAL.items():
         monkeypatch.setattr(R, name, value)
     assert {case: run(case, fields)[0] for case in v6} == v6
+
+
+def test_neutral_inside_out_reproduces_version_7(monkeypatch):
+    """Version 8 only changes the stage order (holes first, ring by ring): with version 7's score
+    and no hole rule, every golden case gives version 7's recorded outputs, digest for digest."""
+    v7, fields = older(7)
+    for name, value in INSIDE_OUT_NEUTRAL.items():
+        monkeypatch.setattr(R, name, value)
+    assert {case: run(case, fields)[0] for case in v7} == v7
 
 
 def write(force=False):

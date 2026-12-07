@@ -1,4 +1,5 @@
-"""The city extent: land opens in stages of blocks from the centre (ADR-0021, SIM_VERSION 7)."""
+"""The city extent: land opens in stages of blocks from the centre (ADR-0021, SIM_VERSION 7), from
+the inside out (SIM_VERSION 8)."""
 
 import json
 
@@ -17,7 +18,7 @@ from sim.state import (
     validate,
     xy,
 )
-from sim.step import next_extent, step, tick_rng
+from sim.step import is_hole, next_extent, step, tick_rng
 
 START = [b for b in range(N_BLOCKS) if block_ring(b) < R.EXTENT_START]
 SEEDS = range(1, 25)
@@ -71,6 +72,7 @@ def test_closed_land_never_builds(seed):
             assert not any(t["b"] == tick and t["k"] in BUILT for i, t in enumerate(tiles)
                            if BLOCKS[i] in new), tick  # fmt: skip
         assert not any(t["k"] in BUILT and extent[BLOCKS[i]] < 0 for i, t in enumerate(tiles))
+        assert not [b for b in range(N_BLOCKS) if is_hole(extent, b)], tick  # inside out (v8)
         if tick % R.TICKS_PER_DAY == 0:
             assert not validate(state), validate(state)[:3]
         before = extent
@@ -144,6 +146,61 @@ def test_a_ragged_frontier_opens_whole():
         extent[b] = -1
     grown = next_extent({**city, "extent": extent}, city["tiles"], tick)
     assert min(grown) == 0 and grown[: R.EXTENT_RAGGED - 1] == [tick] * (R.EXTENT_RAGGED - 1)
+
+
+def ring_of(r):
+    """An extent with every block under ring r open and the rest closed."""
+    return [0 if block_ring(b) < r else -1 for b in range(N_BLOCKS)]
+
+
+def test_a_stage_opens_holes_first_and_leaves_none(monkeypatch):
+    """A closed block with 3 open neighbours opens in the next stage before any other frontier
+    block: here one its score alone leaves closed (found with the hole rule off). No stage leaves
+    a hole."""
+    city, tick = new_city(7), R.EXTENT_STALL_TICKS
+
+    def stage(hole):  # rings 0 to 3 open, and the two ring-4 blocks either side of `hole`
+        extent = ring_of(4)
+        for n in block_neighbours(hole):
+            if block_ring(n) == 4:
+                extent[n] = 0
+        state = {**city, "extent": extent}
+        return extent, next_extent(state, with_built(state, 0)[0], tick)
+
+    rim = [b for b in range(N_BLOCKS) if block_ring(b) == 4]
+    candidates = [b for b in rim if is_hole(stage(b)[0], b)]
+    with monkeypatch.context() as m:
+        m.setattr(R, "EXTENT_HOLES", False)
+        left = [b for b in candidates if stage(b)[1][b] < 0]
+    assert left, "every candidate opens on its score alone: the case tests nothing"
+    for hole in left:
+        _, grown = stage(hole)
+        assert grown[hole] == tick, hole
+        assert not [b for b in range(N_BLOCKS) if is_hole(grown, b)]
+
+
+def test_a_stage_takes_inner_rings_first():
+    """Frontage and jitter only order a ring: no frontier block left closed is in a lower ring than
+    a block the stage opened."""
+    city, tick = new_city(11), R.EXTENT_STALL_TICKS
+    extent = ring_of(2)
+    for b in range(N_BLOCKS):  # a ragged frontier: two rings open on one side only
+        if block_ring(b) in (2, 3) and b % 12 < 6:
+            extent[b] = 0
+    for b in range(N_BLOCKS):
+        if is_hole(extent, b):
+            extent[b] = 0
+    frontier = [
+        b
+        for b in range(N_BLOCKS)
+        if extent[b] < 0 and any(extent[n] >= 0 for n in block_neighbours(b))
+    ]
+    tiles, _ = with_built({**city, "extent": extent}, 0)
+    grown = next_extent({**city, "extent": extent}, tiles, tick)
+    room = block_room(tiles)
+    new = [b for b in frontier if grown[b] == tick and room[b]]
+    left = [b for b in frontier if grown[b] < 0]
+    assert new and left and max(map(block_ring, new)) <= min(map(block_ring, left))
 
 
 def test_terrain_blocks_open_only_when_they_touch_open_land():

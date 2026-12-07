@@ -87,10 +87,13 @@ def band(tiles, lo, hi):
 def test_the_centre_leads_while_the_city_grows(seed):
     """The centre stays the tallest part as the city grows: the median floors of houses in bands
     0-7 exceed those of bands 16-23 at days 3, 7 and 14, through the edge's lagging ceiling and the
-    catch-up rebuilds."""
+    catch-up rebuilds. At day 3 the edge may still be closed (the extent fills from the inside
+    out, version 8): then the centre leads the middle, bands 8-15, instead."""
     state = new_city(seed)
     for _ in range(14 * R.TICKS_PER_DAY):
         state, _ = step(state, [], tick_rng(state))
         if state["tick"] in (3 * R.TICKS_PER_DAY, 7 * R.TICKS_PER_DAY, 14 * R.TICKS_PER_DAY):
             inner, outer = band(state["tiles"], 0, 7), band(state["tiles"], 16, 23)
+            if state["tick"] == 3 * R.TICKS_PER_DAY and not outer:  # the edge still closed (v8)
+                outer = band(state["tiles"], 8, 15)
             assert inner and outer and median(inner) > median(outer), (seed, state["tick"])
