@@ -265,13 +265,24 @@ export function rainAmount(snap) {
 }
 
 // Rain streaks in a box that follows the camera's focus point.
-// Rain: streaks round the camera (centre: its position, followed each frame), falling at a real drop's speed,
-// thinner with distance from it.
+// Rain: streaks round the camera (centre: its position, followed each frame), thinner with distance from it,
+// stylised for a city seen from tens to hundreds of metres away: faster and longer than real drops (8 m/s reads as
+// floating at this scale). The volume reaches from the ground to 40 m above the camera (60 m to `box` high), so it
+// fills the view from street level and from high up alike.
 // Every parameter here. count: streaks at amount 1 (scaled by the snapshot's rain, rainAmount); speed m/s; streak:
-// its length in m (about a frame's travel, so it reads as a drop, not a rod); slant: sideways drift per metre
-// fallen; spread: radial falloff (1 even, higher thins the edges); still: the share of count kept under
+// its length in m; slant: sideways drift per metre fallen; box: [width, height] m; spread: radial falloff (1 even,
+// higher thins the edges); opacity: [base, per unit of rain]; still: the share of count kept under
 // prefers-reduced-motion (stage.js still), where the frame loop does not run and the rain holds still.
-export const RAIN = { count: 1700, speed: 8, streak: 0.6, slant: 0.1, box: [500, 260], spread: 1.4, opacity: [0.08, 0.14], still: 0.25 };
+export const RAIN = { count: 4000, speed: 30, streak: 1.5, slant: 0.1, box: [500, 600], spread: 1.4, opacity: [0.1, 0.18], still: 0.25 };
+// ?rainspeed=, ?raincount= and ?rainstreak= override the defaults, within these bounds (for tuning by eye).
+const TUNE = { rainspeed: ['speed', 5, 80], raincount: ['count', 500, 8000], rainstreak: ['streak', 0.3, 4] };
+export function rainTuning(params) {
+  for (const [key, [field, lo, hi]] of Object.entries(TUNE)) {
+    const v = Number(params.get(key));
+    if (params.has(key) && Number.isFinite(v)) RAIN[field] = Math.min(hi, Math.max(lo, v));
+  }
+  return RAIN;
+}
 export function rain(amount, centre, onFrame, still = false) {
   const keep = still ? RAIN.still : 1, count = Math.round(RAIN.count * amount * keep), [w, h] = RAIN.box, rand = rng(5);
   const pos = new Float32Array(count * 6);
@@ -284,17 +295,20 @@ export function rain(amount, centre, onFrame, still = false) {
   const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
     color: palette.glassHighlight, transparent: true, opacity: RAIN.opacity[0] + RAIN.opacity[1] * amount, depthWrite: false }));
   lines.frustumCulled = false;
+  // Its top 40 m above the eye, at least 60 m and at most `box` high from the ground up: drops above it wrap down
+  // into it, so at street level they crowd round the eye and from high up they fill the air below it.
+  const span = () => Math.min(h, Math.max(60, centre.y + 40));
+  const follow = () => lines.position.set(centre.x, Math.max(0, centre.y + 40 - h), centre.z);
   onFrame((dt) => {
-    const fall = RAIN.speed * dt;
+    const fall = RAIN.speed * dt, top = span();
     for (let i = 0; i < count; i++) {
-      let y = pos[i * 6 + 1] - fall;
-      if (y < 0) y += h;
+      const y = (((pos[i * 6 + 1] - fall) % top) + top) % top;
       pos[i * 6 + 1] = y;
       pos[i * 6 + 4] = y - RAIN.streak;
     }
     geo.attributes.position.needsUpdate = true;
-    lines.position.set(centre.x, 0, centre.z);
+    follow();
   });
-  lines.position.set(centre.x, 0, centre.z);
+  follow();
   return lines;
 }

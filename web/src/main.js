@@ -13,7 +13,7 @@ import { buildCity, cityLayout } from './city.js';
 import { REACH, buildDesert, farSprawl } from './desert.js';
 import { steam, traffic, trains } from './life.js';
 import { people } from './people.js';
-import { airships, cloudDeck, districtGlows, horizon, moon, rain, rainAmount, stars } from './atmosphere.js';
+import { airships, cloudDeck, districtGlows, horizon, moon, rain, rainAmount, rainTuning, stars } from './atmosphere.js';
 
 document.body.style.background = css(palette.nightZenith); // dark while the city builds
 // Snapshot schemas this renderer draws (ADR-0003). 5 only adds the simulation version "sim" (ADR-0013),
@@ -66,7 +66,8 @@ scene.add(people({ snap, layout, warp, benches, lamps, food, hq, standing, visit
 if (rail) scene.add(trains(kit, rail, onFrame));
 scene.add(stars(sky), ...moon(sky), ...horizon(sky, onFrame), ...cloudDeck(REACH * 6, onFrame), ...airships(kit, half, onFrame),
   ...districtGlows(snap, layout, camera, onFrame));
-// ?rain=0..1 previews weather the snapshot does not have.
+// ?rain=0..1 previews weather the snapshot does not have; ?rainspeed=, ?raincount=, ?rainstreak= tune it (atmosphere.js RAIN).
+rainTuning(params);
 const wet = params.has('rain') ? Number(params.get('rain')) : rainAmount(snap);
 if (wet) scene.add(rain(wet, camera.position, onFrame, stage.still)); // round the camera, where rain is seen
 console.info(`weather: ${wet ? `rain ${wet.toFixed(2)}` : 'dry'}`);
