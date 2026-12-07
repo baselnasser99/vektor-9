@@ -10,23 +10,33 @@ import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { css, palette, ui } from './palette.js';
 import { MOON, glslColor, skyDome, skyGlsl } from './atmosphere.js';
 
-// The look, in one place: exposure, key (moon), fill (sky) and bounce (city glow) light, bloom [strength, radius,
-// threshold], and the haze's thinning with height (density at `aloft` times the street's, from `low` to `high` metres)
-// and `mid`, how much it softens mid-distance contrast on top of the squared falloff.
-export const LOOK = { exposure: 1.35, key: 1.7, fill: 1.3, bounce: 1.5, bloom: [0.5, 0.45, 0.82] };
+// The look, in one place: exposure, key (moon), fill (sky) and bounce (city glow) light, the reflections' strength
+// (env), bloom [strength, radius, threshold], and the haze's thinning with height (density at `aloft` times the
+// street's, from `low` to `high` metres) and `mid`, how much it softens mid-distance contrast on top of the squared
+// falloff. The lights are low so towers read as dark silhouettes against the lit haze; windows, signs and neon are
+// emissive and keep their brightness.
+export const LOOK = { exposure: 1.35, key: 0.75, fill: 0.45, bounce: 0.5, env: 0.3, bloom: [0.75, 0.55, 0.75] };
 const HAZE = { aloft: 0.3, low: 25, high: 220, mid: 0.3 };
 // Ground mist: extra haze per metre of sight line at street level, halving every `half` metres of height. It is
 // summed along the line from the eye to each point, so it has no edge where a building rises out of it (the flat
-// mist layers it replaces left a hard line across every tower they cut).
-const MIST = { street: 0.005, half: 25 };
-const MIST_RGB = glslColor(palette.mistTeal); // cold, so near streets stay blue while the distance goes red
+// mist layers it replaces left a hard line across every tower they cut). Squared like the haze (`near`, the linear
+// part), so near walls stay dark and the mist builds with distance. Over the open city it is the city's light:
+// hazeGlow times `glow` (above 1, so it blooms), brightest low down and fading upward to dark with the mist itself;
+// away from it (from `inside` metres within the open city's box, its corners rounded by `round` of its half width,
+// to `outside` metres beyond it) it is near-black hazeDark, so the desert only darkens. The red is corrected for AgX
+// as the windows' are (facade.js fDeep), or it turns salmon.
+const MIST = { street: 0.004, near: 0.15, half: 20, glow: 1.3, inside: 40, outside: 50, round: 0.5 };
+const GLOW_RGB = (() => {
+  const { r, g, b } = new THREE.Color(palette.hazeGlow).multiplyScalar(MIST.glow);
+  return `vec3(${r.toFixed(4)}, ${(g - 0.13 * r).toFixed(4)}, ${(b - 0.07 * r).toFixed(4)})`;
+})();
 
-// The sky (atmosphere.js skyGlsl), shared by the dome and the fog. Crimson sunset: dark red haze across the city
-// turning to burnt-orange smog at the horizon, a scarlet glow over most of it, dark crimson low sky and a
-// blood-dark zenith; light pollution from the city warms the lowest sky.
-const SKY = skyGlsl([[0, palette.crimsonLow], [0.1, palette.crimsonDeep], [0.24, palette.duskViolet], [0.5, palette.bloodZenith]],
-  { haze: palette.nightFog, smog: palette.burntSmog, crimson: palette.scarletGlow, glow: [palette.pollution, 0.22],
-    far: [palette.farHaze, 900, 2600] });
+// The sky (atmosphere.js skyGlsl), shared by the dome and the fog. Red night: a saturated red glow at the horizon
+// behind the skyline, red low sky, deep red, a black zenith; looking down the haze is near black, so only the lit
+// mist (MIST) is red over the city; light pollution from the city warms the lowest sky.
+const SKY = skyGlsl([[0, palette.skyRed], [0.1, palette.skyDeep], [0.35, palette.skyZenith]],
+  { haze: palette.hazeDark, smog: palette.skyHorizon, crimson: palette.skyHorizon, glow: [palette.pollution, 0.22],
+    far: [palette.hazeFar, 900, 2600] });
 
 // Haze in every material's fog: thickest among the streets and thinning with height, so distant streets fade into
 // the night while tall landmarks stay crisp. vFogDir is the fragment's offset from the eye in world space, from the
@@ -41,8 +51,19 @@ THREE.ShaderChunk.fog_vertex = `#ifdef USE_FOG
   vFogDepth = - mvPosition.z;
   vFogDir = transpose(mat3(viewMatrix)) * mvPosition.xyz;
 #endif`;
-THREE.ShaderChunk.fog_pars_fragment = THREE.ShaderChunk.fog_pars_fragment
-  .replace('varying float vFogDepth;', `varying float vFogDepth;\n  varying vec3 vFogDir;\n  ${SKY}`);
+// city: the open city's box [centre x, centre z, half width x, half width z] in metres, for the mist's glow; without
+// one (the sample page) the mist glows everywhere. Set before anything is drawn (the chunk is compiled on first use).
+const FOG_PARS = THREE.ShaderChunk.fog_pars_fragment;
+function hazeChunk(city) {
+  const round = city && Math.min(city[2], city[3]) * MIST.round, v = (x, z) => `vec2(${x.toFixed(1)}, ${z.toFixed(1)})`;
+  const glow = city ? `float cityGlow(vec2 p) {
+    vec2 q = abs(p - ${v(city[0], city[1])}) - ${v(city[2] - round, city[3] - round)};
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - ${round.toFixed(1)};
+    return 1.0 - smoothstep(${(-MIST.inside).toFixed(1)}, ${MIST.outside.toFixed(1)}, d);
+  }` : 'float cityGlow(vec2 p) { return 1.0; }';
+  THREE.ShaderChunk.fog_pars_fragment = FOG_PARS.replace('varying float vFogDepth;', `varying float vFogDepth;\n  varying vec3 vFogDir;\n  ${SKY}\n  ${glow}`);
+}
+hazeChunk(null);
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   float vFogHeight = vFogDir.y + cameraPosition.y;
   #ifdef FOG_EXP2
@@ -57,18 +78,26 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
     float mistAvg = abs(mistRise) < 0.5 ? mistHere : mistH * (exp(-max(cameraPosition.y, 0.0) / mistH) - mistHere) / mistRise;
     // Squared, so the foreground stays sharp and the far city fades out; the small linear part softens the middle.
     float fogFactor = 1.0 - exp(- fogThin * vFogDepth * (fogThin * vFogDepth + ${HAZE.mid.toFixed(2)}));
-    float mistFactor = 1.0 - exp(- ${MIST.street.toFixed(4)} * mistAvg * vFogDepth);
+    float mist = ${MIST.street.toFixed(4)} * mistAvg * vFogDepth, mistFactor = 1.0 - exp(-mist * (mist + ${MIST.near.toFixed(2)}));
+    // The glow where the mist is: at the sight line's low end looking down (the point itself), halfway along it
+    // looking level.
+    vec3 fogPoint = cameraPosition + vFogDir;
+    vec2 glowAt = mix(fogPoint.xz, cameraPosition.xz, 0.5 * exp(-abs(mistRise) / mistH));
+    vec3 mistRGB = mix(${glslColor(palette.hazeDark)}, ${GLOW_RGB}, cityGlow(glowAt));
   #else
     float fogFactor = smoothstep(fogNear, fogFar, vFogDepth), mistFactor = 0.0;
+    vec3 mistRGB = vec3(0.0);
   #endif
   #ifdef FOG_KEEP // far impostors keep a trace of themselves, so they read as silhouettes through the haze
     fogFactor *= 1.0 - FOG_KEEP;
   #endif
-  gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, vec3(${MIST_RGB}), mistFactor), hazeAt(normalize(vFogDir), vFogDepth), fogFactor);
+  gl_FragColor.rgb = mix(mix(gl_FragColor.rgb, mistRGB, mistFactor), hazeAt(normalize(vFogDir), vFogDepth), fogFactor);
 #endif`;
 
-// span: half-width in metres of the area that needs shadows and fits in the view.
-export function createStage({ span, fog, camera: [cx, cy, cz], target: [tx, ty, tz] }) {
+// span: half-width in metres of the area that needs shadows and fits in the view; city: the open city's box for the
+// haze's glow (hazeChunk).
+export function createStage({ span, fog, camera: [cx, cy, cz], target: [tx, ty, tz], city = null }) {
+  hazeChunk(city);
   const far = span * 12, renderer = createRenderer(), scene = nightScene(span, fog, far);
   const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, far);
   camera.position.set(cx, cy, cz);
@@ -118,7 +147,7 @@ export function createStage({ span, fog, camera: [cx, cy, cz], target: [tx, ty, 
     captureReflections(at) {
       const pmrem = new THREE.PMREMGenerator(renderer);
       scene.environment = pmrem.fromScene(scene, 0.02, 0.5, far, { position: new THREE.Vector3(...at) }).texture;
-      scene.environmentIntensity = 0.6;
+      scene.environmentIntensity = LOOK.env;
     },
     bench: () => bench(renderer, scene, render, updates, resize),
   };
@@ -212,15 +241,14 @@ function createRenderer() {
   return renderer;
 }
 
-// Night: deep blue zenith, blue haze lit from below by the city. A cool moon is the key light, strong enough to
-// model every building's form and cast its shadows; the sky fill (cool above, a mauve bounce from the lit streets
-// below) is kept low so lit and unlit sides separate. A soft mauve glow from the lit haze, low and opposite the moon
-// with no shadows, keeps walls turned away from the moon from going black (only the shadow side gets it).
-// Warm windows, lamps and neon do the rest.
+// Night: a red sky over a city lit by its own haze. A cool moon is the key light, casting the shadows; it, the sky
+// fill (cool above, a mauve bounce from the lit streets below) and a soft glow opposite the moon (no shadows) are
+// all low (LOOK), so towers stay dark silhouettes with lit and unlit sides still apart. Windows, lamps, neon and
+// the lit mist do the rest.
 function nightScene(span, fog, far) {
   const scene = new THREE.Scene();
   scene.add(skyDome(SKY, far * 0.8));
-  scene.fog = new THREE.FogExp2(palette.nightFog, fog);
+  scene.fog = new THREE.FogExp2(palette.hazeDark, fog);
   scene.add(new THREE.HemisphereLight(palette.nightHorizon, palette.nightSand, LOOK.fill));
   const moon = new THREE.DirectionalLight(palette.moon, LOOK.key);
   moon.position.copy(MOON).multiplyScalar(span * 2.5);
@@ -284,12 +312,15 @@ function createComposer(renderer, scene, camera) {
 
 // The grade, on the final image: darks and mid-tones lose a little saturation (so concrete, steel and glass read as
 // themselves) while bright light keeps its colour (signs, neon, windows); shadows lean cool and highlights warm;
-// a soft vignette.
+// a soft vignette; and the blacks lift to the haze's near-black (hazeDark, on screen), so the darkest towers read as
+// very dark rather than flat black.
+const FLOOR = [16, 8, 0].map((s) => ((palette.hazeDark >> s) & 255) / 255);
 const GRADE = `vec3 grade(vec3 c, vec2 uv) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   vec3 g = mix(vec3(l), c, mix(0.8, 1.05, smoothstep(0.3, 0.75, l)));
   g *= mix(vec3(0.97, 0.99, 1.04), vec3(1.03, 1.0, 0.97), smoothstep(0.15, 0.7, l));
-  return g * (1.0 - 0.2 * pow(length(uv - 0.5) * 1.25, 2.0));
+  vec3 floor0 = vec3(${FLOOR.map((x) => x.toFixed(4)).join(', ')});
+  return floor0 + (1.0 - floor0) * g * (1.0 - 0.2 * pow(length(uv - 0.5) * 1.25, 2.0));
 }`;
 
 // ?bench in the URL: draw calls and triangles for the startup frame (which also draws the shadows, once) and for a

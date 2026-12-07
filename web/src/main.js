@@ -13,7 +13,7 @@ import { buildCity, cityLayout } from './city.js';
 import { REACH, buildDesert, farSprawl } from './desert.js';
 import { steam, traffic, trains } from './life.js';
 import { people } from './people.js';
-import { airships, cloudDeck, districtGlows, horizon, moon, rain, rainAmount, rainTuning, stars } from './atmosphere.js';
+import { airships, cloudDeck, horizon, moon, rain, rainAmount, rainTuning, stars } from './atmosphere.js';
 
 document.body.style.background = css(palette.nightZenith); // dark while the city builds
 // Snapshot schemas this renderer draws (ADR-0003). 5 only adds the simulation version "sim" (ADR-0013),
@@ -28,8 +28,13 @@ const snap = await (await fetch(snapUrl)).json();
 if (!SCHEMAS.includes(snap.schema)) throw new Error(`snapshot schema ${snap.schema}, renderer knows ${SCHEMAS.join(', ')}`);
 
 const layout = cityLayout(snap), half = layout.span / 2;
+// The open city's box (its open tiles' centres, a tile's pitch out), where the haze glows red (stage.js).
+const open = [...Array(layout.n ** 2).keys()].filter((i) => layout.openTile(i % layout.n, Math.floor(i / layout.n)));
+const [xs, zs] = [open.map((i) => layout.pos(i % layout.n)), open.map((i) => layout.pos(Math.floor(i / layout.n)))];
+const box = (v) => [(Math.min(...v) + Math.max(...v)) / 2, (Math.max(...v) - Math.min(...v)) / 2 + layout.span / layout.n];
+const glow = open.length ? [box(xs)[0], box(zs)[0], box(xs)[1], box(zs)[1]] : null;
 // Start low over the southeast corner so streets, shopfronts and signs show; orbit out for the overview.
-const stage = createStage({ span: half * 1.1, fog: 0.0007, camera: [half * 0.55, half * 0.25, half * 0.8], target: [0, 25, half * 0.15] });
+const stage = createStage({ span: half * 1.1, fog: 0.0007, camera: [half * 0.55, half * 0.25, half * 0.8], target: [0, 25, half * 0.15], city: glow });
 const { renderer, scene, camera, controls, onFrame } = stage;
 const sky = stage.far * 0.7; // inside the sky dome (stage.js puts it at 0.8 of the far plane)
 // ?view=x,y,z,tx,ty,tz sets the camera position and target (metres), for sharing or checking a view.
@@ -64,8 +69,7 @@ scene.add(steam(food, warp, onFrame));
 if (hq) scene.add(hqEye(hq, camera, onFrame), hqFleet(kit, hq, onFrame, stage.still)); // IKARO's eye and hovercars
 scene.add(people({ snap, layout, warp, benches, lamps, food, hq, standing, visitors, clock: cars.userData.clock, camera, controls, onFrame, still: stage.still }));
 if (rail) scene.add(trains(kit, rail, onFrame));
-scene.add(stars(sky), ...moon(sky), ...horizon(sky, onFrame), ...cloudDeck(REACH * 6, onFrame), ...airships(kit, half, onFrame),
-  ...districtGlows(snap, layout, camera, onFrame));
+scene.add(stars(sky), ...moon(sky), ...horizon(sky, onFrame), ...cloudDeck(REACH * 6, onFrame), ...airships(kit, half, onFrame));
 // ?rain=0..1 previews weather the snapshot does not have; ?rainspeed=, ?raincount=, ?rainstreak= tune it (atmosphere.js RAIN).
 rainTuning(params);
 const wet = params.has('rain') ? Number(params.get('rain')) : rainAmount(snap);
