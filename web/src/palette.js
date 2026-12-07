@@ -31,7 +31,7 @@ export const palette = {
   nightZenith: 0x0c1330,
   nightSky: 0x1b2a57,
   nightHorizon: 0x3d528f,
-  nightFog: 0x1c2633, // cold blue haze between the towers; also the far skylines' silhouettes against the glow
+  nightFog: 0x1c2633, // the far skylines' silhouettes against the glow (the haze between the towers until 2026-12-07; now redHaze)
   moon: 0x9fb4ff,
   cloudGlow: 0x4a7680, // teal fill on the shadow side, cold against the red sky
   // Crimson sunset (atmosphere.js): blood-red smog on the horizon with a scarlet glow over most of it, crimson to
@@ -53,7 +53,9 @@ export const palette = {
   farHaze: 0x3a1c2c, // red-violet haze that far-off things fade into
   pollution: 0x6e2626, // light pollution in the low sky
   sprawl: 0x161a24, // far sprawl towers, dark against the haze
-  mistTeal: 0x26404a, // street-level mist: cold near the ground, so the red stays in the distance
+  mistTeal: 0x26404a, // teal planting (trees in the parks and medians); the street mist's colour until 2026-12-07
+  redHaze: 0x2c0e12, // the haze between the towers (2026-12-07; was nightFog's cold blue): dense red smog
+  redMist: 0x461618, // street-level mist, rising between the towers (2026-12-07; was mistTeal)
   glowRust: 0x7a3a2a,
   glowAmber: 0x7a5a30,
   glowOffWhite: 0x8c9096,

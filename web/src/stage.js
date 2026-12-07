@@ -13,19 +13,19 @@ import { MOON, glslColor, skyDome, skyGlsl } from './atmosphere.js';
 // The look, in one place: exposure, key (moon), fill (sky) and bounce (city glow) light, bloom [strength, radius,
 // threshold], and the haze's thinning with height (density at `aloft` times the street's, from `low` to `high` metres)
 // and `mid`, how much it softens mid-distance contrast on top of the squared falloff.
-export const LOOK = { exposure: 1.35, key: 1.7, fill: 1.3, bounce: 1.5, bloom: [0.5, 0.45, 0.82] };
+export const LOOK = { exposure: 1.35, key: 1.7, fill: 1.3, bounce: 1.5, bloom: [0.62, 0.6, 0.8] }; // bloom: a wider, softer glow round bright lights
 const HAZE = { aloft: 0.3, low: 25, high: 220, mid: 0.3 };
 // Ground mist: extra haze per metre of sight line at street level, halving every `half` metres of height. It is
 // summed along the line from the eye to each point, so it has no edge where a building rises out of it (the flat
 // mist layers it replaces left a hard line across every tower they cut).
-const MIST = { street: 0.005, half: 25 };
-const MIST_RGB = glslColor(palette.mistTeal); // cold, so near streets stay blue while the distance goes red
+const MIST = { street: 0.0065, half: 35 };
+const MIST_RGB = glslColor(palette.redMist); // red smog filling the streets and the gaps between towers (2026-12-07)
 
 // The sky (atmosphere.js skyGlsl), shared by the dome and the fog. Crimson sunset: dark red haze across the city
 // turning to burnt-orange smog at the horizon, a scarlet glow over most of it, dark crimson low sky and a
 // blood-dark zenith; light pollution from the city warms the lowest sky.
 const SKY = skyGlsl([[0, palette.crimsonLow], [0.1, palette.crimsonDeep], [0.24, palette.duskViolet], [0.5, palette.bloodZenith]],
-  { haze: palette.nightFog, smog: palette.burntSmog, crimson: palette.scarletGlow, glow: [palette.pollution, 0.22],
+  { haze: palette.redHaze, smog: palette.burntSmog, crimson: palette.scarletGlow, glow: [palette.pollution, 0.22],
     far: [palette.farHaze, 900, 2600] });
 
 // Haze in every material's fog: thickest among the streets and thinning with height, so distant streets fade into
@@ -220,7 +220,7 @@ function createRenderer() {
 function nightScene(span, fog, far) {
   const scene = new THREE.Scene();
   scene.add(skyDome(SKY, far * 0.8));
-  scene.fog = new THREE.FogExp2(palette.nightFog, fog);
+  scene.fog = new THREE.FogExp2(palette.redHaze, fog);
   scene.add(new THREE.HemisphereLight(palette.nightHorizon, palette.nightSand, LOOK.fill));
   const moon = new THREE.DirectionalLight(palette.moon, LOOK.key);
   moon.position.copy(MOON).multiplyScalar(span * 2.5);
@@ -283,12 +283,12 @@ function createComposer(renderer, scene, camera) {
 }
 
 // The grade, on the final image: darks and mid-tones lose a little saturation (so concrete, steel and glass read as
-// themselves) while bright light keeps its colour (signs, neon, windows); shadows lean cool and highlights warm;
+// themselves) while bright light keeps its colour (signs, neon, windows); shadows lean red into the haze and highlights warm;
 // a soft vignette.
 const GRADE = `vec3 grade(vec3 c, vec2 uv) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   vec3 g = mix(vec3(l), c, mix(0.8, 1.05, smoothstep(0.3, 0.75, l)));
-  g *= mix(vec3(0.97, 0.99, 1.04), vec3(1.03, 1.0, 0.97), smoothstep(0.15, 0.7, l));
+  g *= mix(vec3(1.03, 0.97, 0.97), vec3(1.03, 1.0, 0.97), smoothstep(0.15, 0.7, l)); // darks lean red into the haze
   return g * (1.0 - 0.2 * pow(length(uv - 0.5) * 1.25, 2.0));
 }`;
 
