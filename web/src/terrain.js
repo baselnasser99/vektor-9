@@ -65,8 +65,9 @@ export function railLine(centres) {
 // The viaduct along the rail line: a deck with two tracks and a lit edge, from a terminus station at the end
 // nearer the centre, out past the city edge over the desert (riding the dunes) until the haze swallows it. Piers
 // stand on rail tiles inside the city, everywhere outside it. centres: [x, z] of every rail tile; edge: the city's
-// outer edge. Returns the line for the trains (life.js trains).
-export function railway(kit, root, centres, edge) {
+// outer edge. open(x, z): whether the city has reached that point (ADR-0021): pieces over closed land are left out,
+// and the run out over the desert unless the rail tile at that end is open. Returns the line for the trains (life.js trains).
+export function railway(kit, root, centres, edge, open = () => true) {
   const line = railLine(centres);
   if (!line) return null;
   const { mx, mz, angle, ux, uz } = line, ground = duneHeight(edge);
@@ -84,8 +85,10 @@ export function railway(kit, root, centres, edge) {
   const deck = kit.concrete(palette.gunmetal), steel = kit.steel(palette.slate, 0.4), led = kit.glow(palette.sodium, 1);
   const onRail = (x, z) => centres.some(([cx, cz]) => Math.abs(x - cx) < TILE / 2 - 1 && Math.abs(z - cz) < TILE / 2 - 1);
   const span = 12, [t0, t1] = [Math.min(end, out), Math.max(end, out)];
+  const last = centres[along.indexOf(dir > 0 ? hi : lo)], beyond = open(...last); // the rail tile at the city edge
   for (let t = t0; t < t1; t += span) {
     const [x, y, z] = at(t + span / 2), rise = at(t + span)[1] - at(t)[1], inside = Math.max(Math.abs(x), Math.abs(z)) < edge;
+    if (inside ? !open(x, z) : !beyond) continue;
     const piece = new THREE.Group();
     part(piece, box(span + 0.05, 1.2, 9, 0), deck, 0, 0, 0);
     for (const off of [-2.6, -1.1, 1.1, 2.6]) part(piece, box(span + 0.05, 0.18, 0.12, 0), steel, 0, 0.69, off);
@@ -102,6 +105,7 @@ export function railway(kit, root, centres, edge) {
       part(root, box(1.6, h, 5, 1), deck, x, y - 0.6 - h / 2, z).rotation.y = -angle;
     }
   }
+  if (!open(...at(end).filter((_, k) => k !== 1))) return { at, angle, side: [-uz, ux], end, out, stop: STATION.STOP };
   const hall = station(kit);
   hall.position.set(...at(end));
   hall.rotation.y = -angle + (dir > 0 ? Math.PI : 0); // its street face at the terminus, the shed out along the line

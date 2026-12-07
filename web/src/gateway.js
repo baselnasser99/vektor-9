@@ -131,11 +131,11 @@ function reflectors(g, m) {
 
 // Every at-grade arrival's checkpoint and paint into root; ramps[id] is the ramp mesh of arrival id ('z+', 'x-', ...,
 // desert.js), painted in its own frame. Returns the frames, each with its group (for the tests).
-export function gateways(kit, root, edge, ramp, deck, expressway, ramps = {}) {
+export function gateways(kit, root, edge, ramp, deck, expressway, ramps = {}, open = () => true) {
   const m = { steel: kit.steel(palette.charcoal, 0.6), slate: kit.concrete(palette.slate), deck: kit.concrete(palette.gunmetal),
     light: kit.glow(palette.sodium, 8), white: kit.steel(palette.armorWhite, 0.6), red: kit.steel(palette.deepRed, 0.7),
     paint: kit.glow(palette.cream, 0.35), pool: lampPool() };
-  return arrivals(edge, ramp, deck, expressway).map((A) => {
+  return arrivals(edge, ramp, deck, expressway).filter((A) => open(A.axis, A.sign)).map((A) => {
     const g = new THREE.Group(), [x, z] = A.axis === 'z' ? [0, A.sign * A.start] : [A.sign * A.start, 0];
     g.position.set(x, A.y, z);
     g.rotation.y = A.turn;

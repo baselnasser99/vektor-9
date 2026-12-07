@@ -101,7 +101,30 @@ export function cityLayout(snap) {
     if (l.kind[axis] !== 'local' || s === 0 || s === sectors - 1 || chance(l.j, axisKey, s, 0) > 0.3) return false;
     return Math.floor(t / HALF) % 2 === (chance(l.j, axisKey, s, 1) < 0.5 ? 0 : 1);
   };
-  layout.kindAt = (l, axis, v) => {
+  // The city extent (schema 7, ADR-0021): which blocks of HALF x HALF tiles are open, block (a, b) lying between
+  // corridors a and a + 1 along x and b and b + 1 along z. With no extent (schemas 4 to 6) every block is open.
+  // reached(l, axis, u0, u1): whether corridor l along `axis` touches an open block between u0 and u1 along it (a
+  // block reaches over both corridors it lies between, so a point inside a crossing touches the blocks either side).
+  const nb = n / HALF, ext = snap.extent;
+  layout.extent = ext ?? null;
+  layout.openBlock = (a, b) => !ext || (a >= 0 && b >= 0 && a < nb && b < nb && ext[b * nb + a] >= 0);
+  layout.openTile = (col, row) => layout.openBlock(Math.floor(col / HALF), Math.floor(row / HALF));
+  layout.openAt = (x, z) => layout.openTile(tileAt(x), tileAt(z)); // a point (unwarped)
+  // The interchange is in the plan (planned) but drawn, with its expressway, ramps and lanes (expressway), only once
+  // every block holding its road tiles is open.
+  layout.planned = layout.expressway;
+  layout.expressway &&= snap.tiles.every((t, i) => t.k !== 'road' || layout.openTile(i % n, Math.floor(i / n)));
+  layout.reached = (l, axis, u0, u1 = u0) => {
+    if (!ext) return true;
+    for (let a = 0; a < nb; a++) {
+      if (!(cross[a + 1].c + cross[a + 1].w / 2 > u0 && cross[a].c - cross[a].w / 2 < u1)) continue;
+      for (const b of [l.j - 1, l.j]) if (axis === 'x' ? layout.openBlock(a, b) : layout.openBlock(b, a)) return true;
+    }
+    return false;
+  };
+  // kindOf: what corridor l is at v whether its land is open or not; kindAt: the same, null where it is closed.
+  layout.kindAt = (l, axis, v) => (layout.reached(l, axis, v) ? layout.kindOf(l, axis, v) : null);
+  layout.kindOf = (l, axis, v) => {
     if (v < lo || v > hi) return null;
     const k = l.kind[axis];
     // The boulevard narrows to an avenue in the second sector out from the centre each way (ADR-0010).
@@ -206,7 +229,9 @@ function settleProps(root, warp, food, benches) {
 // mid street it straddles stopping at the campus (layout.cut), so streets.js paves it over; and the masterplan
 // (masterplan.js, layout.plan), which the empty lots' dressing reads (tiles.js lotPlan).
 export function cityPlan(snap) {
-  const layout = cityLayout(snap), hq = snap.plan ? planSite(snap, layout) : hqSite(snap, layout, new Set(crossing(snap).corners));
+  const layout = cityLayout(snap), { n } = layout;
+  let hq = snap.plan ? planSite(snap, layout) : hqSite(snap, layout, new Set(crossing(snap).corners));
+  if (hq && ![...hq.tiles].every((i) => layout.openTile(i % n, Math.floor(i / n)))) hq = null; // not until the city reaches all of its site (ADR-0021)
   if (hq) layout.cut = hqCut(layout, hq);
   layout.plan = masterplan(snap, layout, hq);
   return { layout, hq };
@@ -238,6 +263,9 @@ export function buildCity(kit, snap) {
     const col = i % n, row = Math.floor(i / n);
     if (hqTiles.has(i)) return; // drawn as the headquarters, below
     if (t.k === 'park') return; // the tower's plaza, paved by streets.js; any other park is drawn whole below (parks.js)
+    // Closed land (ADR-0021) is the desert's (desert.js): nothing of the city stands on it. The court waits for its
+    // headquarters, the interchange's verge for the interchange.
+    if (!layout.openTile(col, row) || (t.k === 'site' && !hq) || (t.k === 'road' && !layout.expressway)) return;
     const rand = rng(t.s), fw = footprint(t, rand);
     const sector = Math.floor(row / BLOCK) * (n / BLOCK) + Math.floor(col / BLOCK);
     // Each sector leans glass or concrete; about one building in four goes the other way.
@@ -316,7 +344,7 @@ export function buildCity(kit, snap) {
       if (t.on) for (const x of [a + 6.5, b - 6.5]) warningLamp(kit, root, x, y - 1.7, cz - 1.85); // clearance lamps
     }
   });
-  const parkLand = parkPlan(snap, layout, hqTiles);
+  const parkLand = parkPlan(snap, layout, new Set([...hqTiles, ...snap.tiles.flatMap((t, i) => (layout.openTile(i % n, Math.floor(i / n)) ? [] : [i]))]));
   parks(kit, root, parkLand); // one per connected set of park tiles
   for (const a of parkLand.areas) for (const [x, z, count, y, tile] of a.visitors) { // on its squares and by its pond (people.js visitorPlan)
     const col = tile % n, row = Math.floor(tile / n);
@@ -329,7 +357,8 @@ export function buildCity(kit, snap) {
   const signs = corpSigns(kit, root, snap, towers, new Set([...signature, ...heavy, flag, ...hqTiles, ...crossing(snap).houses, ...bridges.flatMap((b) => [b.a, b.b]), ...askew]));
   const crowned = crowns(snap, layout, towers, new Set([...signature, ...heavy, flag, ...[...signs].filter(([, k]) => k === 'crown').map(([i]) => i)]));
   streetProps(kit, root, snap, layout, streets.lamps);
-  const rail = railway(kit, root, rails, streets.hi);
+  // The viaduct stands over open land only; trains run once all of it is there (ADR-0021).
+  const viaduct = railway(kit, root, rails, streets.hi, layout.openAt), rail = rails.every(([x, z]) => layout.openAt(x, z)) ? viaduct : null;
   if (hq) { // a lot of its own, settled like any other; its windows corporate blue (lighting identity 1)
     const lot = new THREE.Group(), ref = [...hq.tiles].find((i) => snap.tiles[i].k === 'house') ?? [...hq.tiles][0], tower = buildHQ(kit, hq, snap.tiles[ref].on !== false);
     lot.position.set(hq.x, 0, hq.z);
@@ -462,7 +491,7 @@ export function crossing({ size: n, tiles }) {
 const PROPS = { vending: 0.8, sign: 0.3, cabinet: 0.5, camera: 0.3, locker: 0.7, utility: 0.6 }; // depth (m)
 const CORNERS = [[['a', 3.8, 'sign'], ['a', 9, 'vending'], ['b', 10, 'cabinet']], [['b', 3.8, 'camera'], ['a', 10, 'locker'], ['b', 16, 'utility']],
   [['a', 3.8, 'sign'], ['b', 9, 'vending'], ['a', 15, 'cabinet']], [['b', 3.8, 'camera'], ['b', 10, 'locker'], ['a', 9, 'utility']]];
-function streetProps(kit, root, snap, { pos, n, lines }, lamps) {
+function streetProps(kit, root, snap, { pos, n, lines, openTile }, lamps) {
   // The boulevard's sidewalk (along z, so its kerb is out along x) and the cross street's (a main street).
   const { tiles } = snap, kx = TILE / 2 + lines[lines.length >> 1].side, kz = TILE / 2 + STREETS.street.side, rand = rng(snap.seed * 43 + 1);
   crossing(snap).corners.forEach((i, k) => {
@@ -478,6 +507,7 @@ function streetProps(kit, root, snap, { pos, n, lines }, lamps) {
       const face = kind === 'sign' ? (side === 'a' ? [0, -dz] : [-dx, 0]) // the traffic coming in
         : kind === 'camera' ? [dx, dz] : [-out[0], -out[1]]; // across the crossing; else the walkway
       const message = pick(rand, MESSAGES); // every prop draws one, so the signs' messages stay put
+      if (!openTile(col, row)) continue; // no sidewalk there yet (ADR-0021)
       const g = kit.foldDetail(kit.model(`prop_${kind}`, { ...base, panel: lit ? kit.message(message) : base.dark }), [base.dark]);
       g.rotation.y = Math.atan2(face[0], face[1]); // its front (+z) toward face
       g.position.set(x, 0.18, z); // on the raised sidewalk
@@ -605,7 +635,7 @@ function corpSigns(kit, root, { size: n, tiles }, towers, skip) {
 // from the first. Each is { a, b, axis, y, u0, u1, across }: tile a on the low side, b across the street, the
 // bridge running along axis at floor height y from a's wall at u0 to b's at u1, centred on `across`.
 function bridgePairs({ size: n, tiles }, { inMarket, pos }, signature, towers) {
-  const ok = (i) => tiles[i].k === 'house' && tiles[i].f >= 16 && !signature.has(i) && !inMarket(i % n, Math.floor(i / n));
+  const ok = (i) => tiles[i].k === 'house' && towers.has(i) && tiles[i].f >= 16 && !signature.has(i) && !inMarket(i % n, Math.floor(i / n)); // towers: built (not on closed land)
   const pairs = [];
   for (let k = 1; k < n / BLOCK; k++) {
     for (let r = 0; r < n; r++) {

@@ -15,6 +15,7 @@ import { glslColor } from './atmosphere.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HIGH, interchangeLanes } from './interchange.js';
 import { gateways } from './gateway.js';
+import { openGround } from './streets.js';
 
 export const REACH = 1900; // metres from the centre to the end of the dunes; fog hides everything past ~1.5 km
 const SPRAWL = 420; // depth of the flat ring of packed dirt around the city, before the dunes rise
@@ -24,14 +25,20 @@ const ROAD = 40; // half-width of the flat corridor kept around each highway
 
 // edge: distance from the centre to the outer side of the city's ring road. lines: street centre lines. layout:
 // the city's (city.js cityLayout); with an expressway, the +x highway runs out level with it.
-export function buildDesert(kit, edge, lines, onFrame, layout) {
+export function buildDesert(kit, edge, lines, onFrame, layout, warp = (x, z, out) => ((out[0] = out[1] = 0), out)) {
   const root = new THREE.Group(), rand = rng(9001);
   const height = duneHeight(edge);
-  ground(kit, root, edge, height);
-  sandDrifts(root, edge, rand);
-  dirtTracks(kit, root, edge, lines);
-  highways(kit, root, edge, layout?.expressway);
+  // With an extent (ADR-0021), the desert runs on over the city's closed land (ground, patch), and nothing of a street goes on out of town
+  // until the city reaches the ring road there. reaches(c, axis, sign): the main street at c along axis, at that end.
+  const extent = !!layout?.extent, line = (c) => layout.lines.find((l) => Math.abs(l.c - c) < 1);
+  const reaches = (c, axis, sign) => !extent || !!(line(c) && layout.reached(line(c), axis, sign * (edge - 1)));
+  ground(kit, root, edge, height, extent && { layout, warp });
+  sandDrifts(root, edge, rand, extent ? (x, z) => layout.openAt(Math.max(-edge + 1, Math.min(edge - 1, x)), Math.max(-edge + 1, Math.min(edge - 1, z))) : () => true);
+  dirtTracks(kit, root, edge, lines, reaches);
+  // The +x arrival off a planned interchange comes with the interchange (city.js layout.expressway).
+  highways(kit, root, edge, layout?.planned ?? layout?.expressway, (ax, sign) => (layout?.planned && ax === 'x' && sign > 0 ? layout.expressway : reaches(0, ax, sign)));
   wastes(kit, root, edge, lines, height, rand);
+  if (extent) closedScrub(kit, root, layout);
   pylons(kit, root, edge, height);
   return mergeByMaterial(root);
 }
@@ -66,16 +73,21 @@ export function duneHeight(edge) {
 
 // Ground colored per vertex: packed dark dirt by the city, fading over a ragged line into moonlit sand, with warm
 // city light spilling onto it. Distances are square (like the city), so the glow hugs the edge evenly.
-function ground(kit, root, edge, height) {
+// city: { layout, warp } on a snapshot with an extent (ADR-0021): over the city's square the plane gives way to a
+// patch of the same ground (patch), so the desert runs on across the city's closed land at its own height.
+function ground(kit, root, edge, height, city = null) {
   const geo = new THREE.PlaneGeometry(REACH * 2, REACH * 2, 240, 240).rotateX(-Math.PI / 2);
   const p = geo.attributes.position, uv = geo.attributes.uv, colors = [];
   const [dirt, sand, c] = [new THREE.Color(palette.gunmetal).lerp(new THREE.Color(palette.nightSand), 0.35), new THREE.Color(palette.nightSand), new THREE.Color()];
   const glow = new THREE.Color(palette.sodium);
-  for (let i = 0; i < p.count; i++) {
-    const [x, z] = [p.getX(i), p.getZ(i)], r = Math.max(Math.abs(x), Math.abs(z));
-    const ragged = 60 * Math.sin(x * 0.011) * Math.cos(z * 0.013) + 30 * Math.sin((x + z) * 0.031);
+  const colour = (x, z) => {
+    const r = Math.max(Math.abs(x), Math.abs(z)), ragged = 60 * Math.sin(x * 0.011) * Math.cos(z * 0.013) + 30 * Math.sin((x + z) * 0.031);
     const t = Math.min(1, Math.max(0, (r - edge - 120 + ragged) / 260));
-    c.copy(dirt).lerp(sand, t).lerp(glow, 0.35 * Math.max(0, 1 - (r - edge) / 500) ** 2);
+    return c.copy(dirt).lerp(sand, t).lerp(glow, 0.35 * Math.max(0, 1 - (r - edge) / 500) ** 2);
+  };
+  for (let i = 0; i < p.count; i++) {
+    const [x, z] = [p.getX(i), p.getZ(i)];
+    colour(x, z);
     colors.push(c.r, c.g, c.b);
     p.setY(i, height(x, z) - 0.12);
     uv.setXY(i, x / 20, z / 20);
@@ -84,19 +96,69 @@ function ground(kit, root, edge, height) {
   geo.computeVertexNormals();
   const mat = kit.concrete(palette.glare).clone();
   mat.vertexColors = true;
+  if (city) { // the plane's cells over the city's square (out to its next grid line) give way to the patch
+    const step = (2 * REACH) / 240, H = -REACH + Math.ceil((edge + REACH) / step) * step, idx = geo.index.array, keep = [];
+    for (let t = 0; t < idx.length; t += 3) {
+      const [x, z] = [0, 2].map((k) => (p.array[idx[t] * 3 + k] + p.array[idx[t + 1] * 3 + k] + p.array[idx[t + 2] * 3 + k]) / 3);
+      if (Math.abs(x) > H || Math.abs(z) > H) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+    }
+    geo.setIndex(keep);
+    part(root, patch(city, H, height, colour), mat);
+  }
   part(root, geo, mat);
   // Flat sand on out past the horizon, just under the dunes: from high up the eye sees beyond the dunes' edge, and
   // without it the sky dome's underside showed through as a dark patch. Fully fogged out there, so no seam.
   part(root, new THREE.PlaneGeometry(12000, 12000).rotateX(-Math.PI / 2), kit.concrete(palette.nightSand), 0, -3, 0);
 }
 
+// The desert over the city's square (-H to H each way), on a grid through every edge of the open city's ground
+// (streets.js openGround) and every 8 m between: at the desert's own height (0.12 m under the asphalt's top) over
+// closed land, and sunk to SUNK wherever all four cells round a point are under the open city's asphalt, so the two
+// never meet and never fight for depth; the kerbs at the open edge stand in it. Its points ride the city's warp (the
+// market quarter), as the asphalt does. Colour, texture and normals as the plane's round it.
+const SUNK = -0.5;
+function patch({ layout, warp }, H, height, colour) {
+  const { cells, kerbs } = openGround(layout);
+  const lines = (k) => {
+    const v = [-H, H, ...[...cells, ...kerbs].flatMap((r) => [r[k], r[k + 1]])];
+    for (let u = -H; u < H; u += 8) v.push(u);
+    return [...new Set(v.filter((u) => u >= -H && u <= H).map((u) => Math.round(u * 1000) / 1000))].sort((a, b) => a - b);
+  };
+  const xs = lines(0), zs = lines(2), nx = xs.length, nz = zs.length;
+  const under = (x, z) => cells.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
+  const open = [];
+  for (let j = 0; j + 1 < nz; j++) for (let i = 0; i + 1 < nx; i++) open.push(under((xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2));
+  const quad = (i, j) => i >= 0 && j >= 0 && i < nx - 1 && j < nz - 1 && open[j * (nx - 1) + i];
+  const pos = [], col = [], uvs = [], index = [], shift = [0, 0];
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const [x, z] = [xs[i], zs[j]], sunk = quad(i - 1, j - 1) && quad(i, j - 1) && quad(i - 1, j) && quad(i, j);
+    warp(x, z, shift);
+    pos.push(x + shift[0], sunk ? SUNK : height(x, z) - 0.12, z + shift[1]);
+    const c = colour(x, z);
+    col.push(c.r, c.g, c.b);
+    uvs.push(x / 20, z / 20);
+  }
+  for (let j = 0; j + 1 < nz; j++) for (let i = 0; i + 1 < nx; i++) {
+    const a = j * nx + i, b = a + 1, d = a + nx, e = d + 1;
+    index.push(a, d, b, b, d, e);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
 // Sand blown onto the outer edge of the asphalt, so the city's road surface has no clean border.
-function sandDrifts(root, edge, rand) {
+function sandDrifts(root, edge, rand, open) {
   const drift = new THREE.MeshStandardMaterial({ map: radialTexture(128), color: palette.nightSand, transparent: true, opacity: 0.55,
     roughness: 1, depthWrite: false });
   for (let k = 0; k < 160; k++) {
     const side = Math.floor(rand() * 4), along = (rand() - 0.5) * 2 * edge, out = edge + 20 - rand() * 50, r = 8 + rand() * 22;
     const [x, z] = [[out, along], [-out, along], [along, out], [along, -out]][side];
+    if (!open(x, z)) continue; // no asphalt there to blow onto (all its draws made, so the others stay put)
     const m = part(root, new THREE.CircleGeometry(r, 16), drift, x, 0.03 + k * 0.0005, z);
     m.rotation.x = -Math.PI / 2;
     m.scale.set(1, 0.5 + rand(), 1);
@@ -106,7 +168,7 @@ function sandDrifts(root, edge, rand) {
 
 // Every city street carries on out of town as a dirt track (the centre ones become highways instead), narrowing
 // and breaking up as it goes, so it wears out into the sand rather than stopping at a line.
-function dirtTracks(kit, root, edge, lines) {
+function dirtTracks(kit, root, edge, lines, reaches = () => true) {
   const track = kit.concrete(palette.gunmetal), len = SPRAWL + 80, PIECE = 20, rand = rng(4242);
   for (const c of lines) {
     if (Math.abs(c) < 1) continue;
@@ -115,9 +177,34 @@ function dirtTracks(kit, root, edge, lines) {
         const t = v / len;
         if (rand() < t * t) continue; // gaps, more of them further out
         const w = 10 - 6 * t + (rand() - 0.5) * 1.5, mid = s * (edge + v + PIECE / 2), wobble = (rand() - 0.5) * 2 * t;
-        part(root, box(w, 0.04, PIECE + 0.5, 0), track, c + wobble, -0.08, mid);
-        part(root, box(PIECE + 0.5, 0.04, w, 0), track, mid, -0.08, c + wobble);
+        if (reaches(c, 'z', s)) part(root, box(w, 0.04, PIECE + 0.5, 0), track, c + wobble, -0.08, mid);
+        if (reaches(c, 'x', s)) part(root, box(PIECE + 0.5, 0.04, w, 0), track, mid, -0.08, c + wobble);
       }
+    }
+  }
+}
+
+// Rocks and scrub on the city's closed blocks (ADR-0021), as on the desert beyond its edge (wastes), each block's
+// from its own generator, so a block's stones stay put until it opens and take nothing from the others'.
+function closedScrub(kit, root, { cross, openBlock }) {
+  const rock = kit.concrete(palette.charcoal), dust = kit.concrete(palette.nightSand), stone = mergeVertices(new THREE.DodecahedronGeometry(1, 0), 1e-6);
+  const nb = cross.length - 1, y = -0.12; // the desert's ground (ground)
+  for (let a = 0; a < nb; a++) for (let b = 0; b < nb; b++) {
+    if (openBlock(a, b)) continue;
+    const rand = rng(9100 + a * 97 + b * 13), [x0, x1, z0, z1] = [cross[a].c, cross[a + 1].c, cross[b].c, cross[b + 1].c];
+    const at = () => [x0 + 4 + rand() * (x1 - x0 - 8), z0 + 4 + rand() * (z1 - z0 - 8)];
+    for (let k = 0; k < 3; k++) { // boulders, in twos and threes
+      const [x, z] = at();
+      for (let j = 0; j < 1 + Math.floor(rand() * 3); j++) {
+        const r = 0.5 + rand() ** 3 * 2.5, m = part(root, stone, rand() < 0.6 ? rock : dust, x + j * r * 1.4, y + r * 0.25, z + (rand() - 0.5) * r * 2);
+        m.scale.set(r, r * (0.45 + rand() * 0.4), r * (0.7 + rand() * 0.6));
+        m.rotation.set(rand(), rand() * Math.PI, rand());
+      }
+    }
+    for (let k = 0; k < 10; k++) { // dry scrub, low and flat
+      const [x, z] = at(), m = part(root, stone, rock, x, y + 0.15, z);
+      m.scale.set(0.8 + rand(), 0.35, 0.8 + rand());
+      m.castShadow = false;
     }
   }
 }
@@ -126,9 +213,11 @@ function dirtTracks(kit, root, edge, lines) {
 // carry the boulevard's three lanes each way (outOfTown). Each at-grade one gets a checkpoint at its ramp's top and
 // lane paint (gateway.js), which takes the place of its first lamps.
 const WIDE = 30;
-export function highways(kit, root, edge, expressway) { // exported for the tests (gateways.test.mjs)
+// open(ax, sign): whether that one is there yet (ADR-0021; buildDesert).
+export function highways(kit, root, edge, expressway, open = () => true) { // exported for the tests (gateways.test.mjs)
   const concrete = kit.concrete(palette.gunmetal), slope = Math.atan2(DECK, RAMP), ramps = {};
   for (const [ax, sign] of [['z', 1], ['z', -1], ['x', 1], ['x', -1]]) {
+    if (!open(ax, sign)) continue;
     const level = expressway && ax === 'x' && sign > 0, high = level ? HIGH : DECK; // off the expressway: no climb
     const start = level ? edge : edge + RAMP, len = REACH - start, mid = sign * (start + len / 2);
     const along = (v) => (ax === 'z' ? [0, v] : [v, 0]);
@@ -154,7 +243,7 @@ export function highways(kit, root, edge, expressway) { // exported for the test
       }
     }
   }
-  return gateways(kit, root, edge, RAMP, DECK + 0.6, expressway, ramps);
+  return gateways(kit, root, edge, RAMP, DECK + 0.6, expressway, ramps, open);
 }
 
 // The wasteland, densest by the city and thinning outward: boulders and dry scrub everywhere, abandoned cars and

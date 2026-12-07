@@ -191,12 +191,13 @@ export function horizon(radius, onFrame) {
 // over industry, cold off-white and amber over commerce. Additive and dim, so it brightens the smog without beams
 // or bloom; one sprite each. Positions ignore the district warp, which moves blocks far less than a glow's size.
 // A glow fades out as the camera comes within a few hundred metres, since from inside it would only wash the view.
-export function districtGlows(snap, { n, pos }, camera, onFrame) {
+export function districtGlows(snap, { n, pos, openTile }, camera, onFrame) {
   const S = n / 8, sectors = [];
   for (let sy = 0; sy < S; sy++) for (let sx = 0; sx < S; sx++) {
     let industry = 0, commerce = 0;
     for (let y = sy * 8; y < sy * 8 + 8; y++) for (let x = sx * 8; x < sx * 8 + 8; x++) {
       const t = snap.tiles[y * n + x];
+      if (!openTile(x, y)) continue; // closed land (ADR-0021) is desert: no glow from it
       industry += t.k === 'plant' ? 4 : t.k === 'works' ? 1 : 0;
       commerce += t.k === 'market' ? 3 : t.f / 20;
     }
@@ -242,6 +243,7 @@ export function airships(kit, half, onFrame) {
     for (const side of [-1, 1]) part(g, box(28, 6, 0.3, 0), kit.poster(...brand, 512, 110), 0, 0, side * 10.4);
     part(g, new THREE.SphereGeometry(0.6, 8, 6), kit.warning(), -42, 0, 0);
     part(g, new THREE.SphereGeometry(0.6, 8, 6), kit.glow(palette.glare, 3), 42, 0, 0);
+    g.traverse((o) => (o.castShadow = false)); // the shadow map is drawn once: a moving ship's shadow would stay where it started
     ships.push({ g, r: half * (0.5 + rand() * 0.5), y: 240 + rand() * 80, a: rand() * Math.PI * 2, speed: 0.008 + rand() * 0.006 });
   }
   const place = (s) => {

@@ -119,6 +119,8 @@ export function network(layout) {
   // The four corners at the tower's plaza are inside the roundabout: gone, bridged by the plaza walk below.
   const removed = new Set();
   for (const X of [2 * h - 1, 2 * h]) for (const Z of [2 * h - 1, 2 * h]) removed.add(X + Z * G);
+  // Corner X + Z * G is a corner of block (X, Z): on closed land (ADR-0021) there is no sidewalk to stand on.
+  for (let id = 0; id < N; id++) if (!layout.openBlock(id % G, Math.floor(id / G))) removed.add(id);
   const adj = Array.from({ length: N }, () => []);
   const link = (a, b, kind, path) => {
     if (!removed.has(a) && !removed.has(b)) adj[a].push({ to: b, kind, path });
@@ -195,8 +197,25 @@ export function network(layout) {
       }
       return forward ? pts : pts.reverse();
     };
+    if (removed.has(a) || removed.has(b)) continue;
     adj[a].push({ to: b, kind: 'plaza', path: arc(true) });
     adj[b].push({ to: a, kind: 'plaza', path: arc(false) });
+  }
+  // On a partly open city, corners cut off from the largest connected set (no zebra to them, say) are left out too.
+  if (layout.extent) {
+    const seen = new Set(), sets = [];
+    for (let a = 0; a < N; a++) {
+      if (removed.has(a) || seen.has(a)) continue;
+      const set = [a];
+      seen.add(a);
+      for (let i = 0; i < set.length; i++) for (const e of adj[set[i]]) if (!seen.has(e.to)) seen.add(e.to), set.push(e.to);
+      sets.push(set);
+    }
+    const keep = new Set(sets.sort((p, q) => q.length - p.length)[0] ?? []);
+    for (let a = 0; a < N; a++) if (!keep.has(a)) {
+      removed.add(a);
+      adj[a] = [];
+    }
   }
   // Shortest routes (Floyd-Warshall over a few hundred nodes, once): next[a * N + b] is the first hop.
   const mid = { lane: 2.4, jit: 0, back: 0, speed: 1.3 }, dist = new Float32Array(N * N).fill(Infinity), next = new Int32Array(N * N).fill(-1);
@@ -549,7 +568,8 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   // A sector's people, in a fixed order: walkers and places interleaved so any prefix is a fair mix.
   const slotsOf = (s) => {
     if (s.slots) return s.slots;
-    const rand = rng(snap.seed * 7919 + s.k * 104729 + 17), spots = places(s.k, snap, layout, net, s, seats, food, lamps);
+    const open = ({ x, z }) => layout.openTile(layout.tileAt(x), layout.tileAt(z)); // no one stands on closed land (ADR-0021)
+    const rand = rng(snap.seed * 7919 + s.k * 104729 + 17), spots = places(s.k, snap, layout, net, s, seats, food, lamps).filter((sp) => sp.members.every(open));
     for (let i = spots.length - 1; i > 0; i--) { // shuffled, so a prefix is spread out
       const j = Math.floor(rand() * (i + 1));
       [spots[i], spots[j]] = [spots[j], spots[i]];
@@ -572,6 +592,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     const weights = only !== undefined ? s.weights.map((w, i) => (i === only ? 1 : 0)) : slot.spot?.corp ? s.weights.map((w, i) => (i === 1 ? w * 3 : w)) : s.weights;
     const made = (slot.spot ? slot.spot.members : [null]).map((m) => {
       if (!free.length || m?.seat?.taken) return null; // out of room, or a walker sat there first
+      if (!m && !homeCorners(s).length) return null; // a sector with no open sidewalk (ADR-0021)
       const look = dress(rand, weights);
       const p = { id: free.pop(), look, home: s, rand, ux: 0, uz: 0, y: 0.18, heading: 0, phase: rand() * 6.28, walk: 0, v: 0,
         dev: 0, talk: 0, sit: 0, yaw: 0, pitch: 0, fwd: 0, recline: 0, cross: 0, tap: 0, pose: [0, 0, 0, 0], eat: 0, work: 0, lean: (rand() - 0.5) * 0.04, lat: 0, latV: 0, dirx: 0, dirz: 1,
@@ -605,12 +626,13 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     if (p.seat?.taken === p) p.seat.taken = null;
   };
 
-  // A walker starts somewhere on its home sector's sidewalks, heading to a corner nearby.
+  // A walker starts somewhere on its home sector's sidewalks, heading to a corner nearby: from one of its corners
+  // with a sidewalk.
+  const homeCorners = ({ bx, by }) => [0, 1].flatMap((cx) => [0, 1].map((cz) => 2 * bx + cx + (2 * by + cz) * G)).filter((id) => adj[id].some((e) => e.kind !== 'cross'));
   function startWalk(p, fresh) {
-    const { bx, by } = p.home, rand = p.rand;
+    const rand = p.rand;
     if (fresh) {
-      const nodes = [0, 1].flatMap((cx) => [0, 1].map((cz) => 2 * bx + cx + (2 * by + cz) * G)).filter((id) => adj[id].length);
-      const a = pick(rand, nodes), e = pick(rand, adj[a].filter((x) => x.kind !== 'cross'));
+      const a = pick(rand, homeCorners(p.home)), e = pick(rand, adj[a].filter((x) => x.kind !== 'cross'));
       const [x0, z0] = net.node(a, p.lane), [x1, z1] = e.path(p)[0] ?? net.node(e.to, p.lane), f = rand();
       p.ux = x0 + (x1 - x0) * f;
       p.uz = z0 + (z1 - z0) * f;

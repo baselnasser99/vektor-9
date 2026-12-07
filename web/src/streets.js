@@ -13,11 +13,12 @@ import { radialTexture } from './textures.js';
 import { CAFES, CARS, FOOD, HUB, STREETS, TILE, WARM, WIDE, pick } from './world.js';
 import { blockCuts, groundHoles, landing, onRamp, plan, rampMarkings, underRamps } from './interchange.js';
 import { outOfTown } from './desert.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export function buildStreets(kit, layout, root) {
   const { lines, cross, lo, hi } = layout, rand = rng(31);
   const asphalt = kit.mat('aerial_asphalt_01', palette.gunmetal, 0.55); // wet, but not a mirror
-  ground(root, layout, asphalt);
+  ground(root, layout, asphalt, kit.concrete(palette.roseGrey));
   const hub = lines[lines.length >> 1];
   const ctx = { kit, root, layout, lines, cross, lo, hi, rand, hub: hub.c, paint: kit.glow(palette.cream, 0.35), lampsAt: [], benches: [], food: [], parked: [], slots: [] }; // road paint glows faintly
   blocks(ctx, hub);
@@ -64,8 +65,13 @@ const lift = ([x, z], y) => [x, y, z];
 // The city's ground: one asphalt slab out to the ring road's outer kerb line, 0.1 m thick, its top at road height,
 // in 8 m cells. Under a landed deck's first centimetres (interchange.js groundHoles) the slab's top is left out, the
 // cells round each hole filled again flat around it, so the deck's top is the only surface there.
-function ground(root, layout, asphalt) {
-  const { lo, hi } = layout, base = slab(hi - lo, 0.1, hi - lo, 8), holes = layout.expressway ? groundHoles(layout) : [];
+function ground(root, layout, asphalt, kerbMat) {
+  const { lo, hi } = layout, holes = layout.expressway ? groundHoles(layout) : [];
+  // With an extent, only its open cells, each a slab of its own (openGround), and the kerbs where streets meet closed land.
+  const open = layout.extent && openGround(layout);
+  const base = open ? mergeGeometries(open.cells.map(([x0, x1, z0, z1]) => slab(x1 - x0, 0.1, z1 - z0, 8).clone().translate((x0 + x1) / 2, 0, (z0 + z1) / 2)), false)
+    : slab(hi - lo, 0.1, hi - lo, 8);
+  if (open) for (const [x0, x1, z0, z1] of open.kerbs) part(root, slab(x1 - x0, 0.36, z1 - z0, 8), kerbMat, (x0 + x1) / 2, 0.04, (z0 + z1) / 2); // -0.14 to 0.22
   if (!holes.length) return part(root, base, asphalt, 0, -0.05, 0);
   const h = (hi - lo) / 2, cs = (hi - lo) / Math.ceil((hi - lo) / 8), snap = (v, f) => -h + f((v + h) / cs) * cs;
   let rects = holes.map((P) => ({ r: [snap(Math.min(...P.map((p) => p[0])), Math.floor), snap(Math.max(...P.map((p) => p[0])), Math.ceil), snap(Math.min(...P.map((p) => p[1])), Math.floor), snap(Math.max(...P.map((p) => p[1])), Math.ceil)], holes: [P] }));
@@ -97,6 +103,43 @@ function ground(root, layout, asphalt) {
   }
 }
 
+// The city's ground on a snapshot with an extent (ADR-0021): the open part of the city, cut along corridors and
+// blocks. Across the city either way, corridor j (band 2j) and block j (band 2j + 1); a cell (one band each way) is
+// open if a block it touches is. A stretch of corridor with a closed block on one side ends at that side's kerb line,
+// where a kerb stands, from below the desert ground (desert.js patch, 0.12 m under the asphalt's top) to 0.22 m:
+// the street finished, the desert beyond. The ring road's outer side is the perimeter's. Returns { cells, kerbs }: rectangles [x0, x1, z0, z1].
+export function openGround(layout) {
+  const { cross, openBlock } = layout, nb = cross.length - 1, cells = [], kerbs = [];
+  const bands = Array.from({ length: 2 * nb + 1 }, (_, i) => {
+    const l = cross[i >> 1], m = cross[(i >> 1) + 1];
+    return i % 2 ? { u0: l.c + l.w / 2, u1: m.c - m.w / 2, b: [i >> 1] } : { u0: l.c - l.w / 2, u1: l.c + l.w / 2, b: [(i >> 1) - 1, i >> 1], l };
+  });
+  const shut = (a, b) => a >= 0 && b >= 0 && a < nb && b < nb && !openBlock(a, b); // a closed block inside the city
+  for (const X of bands) for (const Z of bands) {
+    if (!X.b.some((a) => Z.b.some((b) => openBlock(a, b)))) continue;
+    const r = [X.u0, X.u1, Z.u0, Z.u1];
+    // Each side of a corridor band C: cut back to C's kerb line where the land past it is closed: beside a block band,
+    // that block; across a crossing, the stretch of the other street beyond it (both blocks beside that stretch).
+    // This cell's kerbs then run only along what is left of it (a crossing cut back on two sides: to the corner).
+    const first = kerbs.length;
+    for (const [C, S, axis] of [[X, Z, 'x'], [Z, X, 'z']]) {
+      if (!C.l) continue;
+      C.b.forEach((b, side) => {
+        if (!S.b.every((o) => (axis === 'x' ? shut(b, o) : shut(o, b)))) return;
+        const k = C.l.c + (side ? 1 : -1) * kerbOf(C.l), [p, q] = [Math.min(k, k + (side ? 0.35 : -0.35)), Math.max(k, k + (side ? 0.35 : -0.35))];
+        r[axis === 'x' ? (side ? 1 : 0) : side ? 3 : 2] = k;
+        kerbs.push(axis === 'x' ? [p, q, S.u0, S.u1] : [S.u0, S.u1, p, q]);
+      });
+    }
+    for (const kb of kerbs.slice(first)) {
+      if (kb[1] - kb[0] < 1) [kb[2], kb[3]] = [Math.max(kb[2], r[2]), Math.min(kb[3], r[3])];
+      else [kb[0], kb[1]] = [Math.max(kb[0], r[0]), Math.min(kb[1], r[1])];
+    }
+    cells.push(r);
+  }
+  return { cells, kerbs };
+}
+
 // Stretches of a boundary street between the main streets crossing it, as [from, to] along it (the perimeter).
 const stretches = ({ lines }, pad = () => 0) =>
   lines.slice(1).map((l, k) => [lines[k].c + lines[k].w / 2 + pad(lines[k]), l.c - l.w / 2 - pad(l)]);
@@ -122,7 +165,8 @@ function segments(ctx, s) {
   const xs = crossingsOf(ctx, s);
   return (s.segs = xs.slice(1).map((x, k) => {
     const a = xs[k].l.c, b = x.l.c;
-    return { a, b, l0: xs[k].l, l1: x.l, kind: ctx.layout.kindAt(s.line, s.axis, (a + b) / 2) };
+    const open = ctx.layout.reached(s.line, s.axis, a + xs[k].l.w / 2, b - x.l.w / 2); // it touches an open block (ADR-0021)
+    return { a, b, l0: xs[k].l, l1: x.l, kind: open ? ctx.layout.kindOf(s.line, s.axis, (a + b) / 2) : null };
   }).filter((g) => g.kind));
 }
 const carries = (kind) => CARS.has(kind);
@@ -262,7 +306,7 @@ export const lanesMay = (kind, k, n) => {
 };
 // Whether the highway out of town past this end of street s is reached by the expressway, not from the street
 // (interchange.js): the boulevard along x, heading +x.
-const viaExpressway = (layout, s, dir) => layout.expressway && WIDE.has(s.kind) && s.axis === 'x' && dir > 0;
+const viaExpressway = (layout, s, dir) => layout.planned && WIDE.has(s.kind) && s.axis === 'x' && dir > 0;
 
 // The moves each lane into a crossing really has, on the whole road graph (roadNet, carried out of town by desert.js
 // outOfTown): I.moves, [{ move, out }] per lane I. Cars drive these (life.js paths) and the arrows are painted from
@@ -276,6 +320,9 @@ const moveOf = (I, O) => {
   if (cross === 0) return ix === ox && iz === oz ? 'straight' : null; // never a u-turn
   return cross > 0 ? 'right' : 'left';
 };
+// A u-turn, only where lane I's street runs on into closed land (I.back, roadNet; ADR-0021): back along the same
+// corridor the other way, the edge of the open city's network.
+const turnsBack = (I, O) => I.back && O.axis === I.axis && Math.abs(O.c - I.c) < 1 && O.dir === -I.dir;
 // Straight on into the same lane; where a crossing has its own lane rules (I.may, interchange.js turnsAt) into the
 // lane in the same place across the road, as the number of lanes changes there.
 const fits = (I, O, m) => (m === 'straight' ? (I.may ? Math.abs(O.off - I.off) < 0.1 : O.k === I.k) : m === 'right' ? O.k === O.n - 1 : O.k === 0);
@@ -284,7 +331,7 @@ export function laneMoves(roads) {
   // A street that stops short (at a walk, or at the headquarters' campus) is a dead end: its lanes carry no
   // traffic either way, and neither do lanes that only lead into one.
   for (let dead = [null]; dead.length;) {
-    dead = links.filter((L) => L.end && !L.end.outs.some((O) => L.end.type === 'free' || moveOf(L, O)));
+    dead = links.filter((L) => L.end && !L.end.outs.some((O) => L.end.type === 'free' || moveOf(L, O) || turnsBack(L, O)));
     const gone = new Set(dead.flatMap((L) => [L, ...links.filter((O) => O.start === L.end && O.end === L.start && O.axis === L.axis)]));
     for (const L of gone) {
       links.splice(links.indexOf(L), 1);
@@ -302,6 +349,11 @@ export function laneMoves(roads) {
     if (!ok.length) ok = options.filter(({ O, m }) => m === 'straight' && O.k === Math.min(I.k, O.n - 1)); // where the boulevard narrows, its outer lane merges
     if (!ok.length) ok = options.filter(({ O, m }) => m !== 'straight' && fits(I, O, m)); // shortcut: any turn that fits, until a later traffic PR gives an explicit rule (ADR-0016 addendum)
     I.moves = ok.map(({ O, m }) => ({ move: m, out: O }));
+    // At the edge of the open city the inner lane, and any lane with nowhere else to go, turns back into the inner
+    // lane the other way: round the island at the roundabout (its lights' 'right'), elsewhere across the oncoming
+    // lanes like a left, under the same lights and giving way the same.
+    const back = N.outs.find((O) => turnsBack(I, O) && O.k === 0);
+    if (back && (I.k === 0 || !I.moves.length)) I.moves.push({ move: N.type === 'round' ? 'right' : 'left', out: back, back: true });
   }
   return roads;
 }
@@ -312,7 +364,7 @@ export function laneMoves(roads) {
 function paintArrow(ctx, roads, { s, l, v, o, dir }) {
   const key = s.axis === 'x' ? `${Math.round(l.c)}|${Math.round(s.c)}` : `${Math.round(s.c)}|${Math.round(l.c)}`;
   const I = roads.nodes.find((N) => N.key === key)?.ins.find((L) => L.axis === s.axis && L.dir === dir && Math.abs(L.at - (s.c + o)) < 0.05);
-  const moves = [...new Set((I?.moves ?? []).map((m) => m.move))];
+  const moves = [...new Set((I?.moves ?? []).filter((m) => !m.back).map((m) => m.move))]; // no arrow for a u-turn
   if (!moves.length) return [];
   arrow(ctx, s, v, o, dir, moves);
   return [{ key, axis: s.axis, dir, at: I.at, moves }];
@@ -679,6 +731,7 @@ function blocks(ctx, hub) {
   const reach = hub.w / 2 + HUB * TILE;
   const radius = (x, z) => Math.min(STREETS[x.kind.z].r, STREETS[z.kind.x].r); // x runs along z, z along x
   for (let j = 0; j + 1 < cross.length; j++) for (let k = 0; k + 1 < cross.length; k++) {
+    if (!ctx.layout.openBlock(j, k)) continue; // closed land: the desert's (openGround)
     const [X0, X1, Z0, Z1] = [cross[j], cross[j + 1], cross[k], cross[k + 1]];
     const [x0, x1, z0, z1] = [X0.c + kerbOf(X0), X1.c - kerbOf(X1), Z0.c + kerbOf(Z0), Z1.c - kerbOf(Z1)];
     // Corners counter-clockwise seen from above (x right, z down the page), each with its radius.
@@ -772,9 +825,10 @@ function alley(ctx, s) {
   const { kit, root, rand } = ctx, steel = kit.steel(palette.gunmetal, 0.8), planter = kit.concrete(palette.gunmetal), shrub = kit.concrete(palette.teal);
   const xs = crossingsOf(ctx, s);
   xs.slice(1).forEach((x, k) => {
-    const a = xs[k].l.c + xs[k].l.w / 2 + 3, b = x.l.c - x.l.w / 2 - 3;
+    const a = xs[k].l.c + xs[k].l.w / 2 + 3, b = x.l.c - x.l.w / 2 - 3, open = ctx.layout.reached(s.line, s.axis, a, b);
     for (let n = 0; n < 3 && b > a; n++) {
       const v = a + rand() * (b - a), side = rand() < 0.5 ? -1 : 1, bin = rand() < 0.7;
+      if (!open) continue; // drawn all the same, so open alleys keep their places
       const item = bin ? lay(ctx, s, 1.9, 1.3, 1.2, steel, v, side * 2.2, 0.65, 0) : lay(ctx, s, 1.4, 0.6, 1.4, planter, v, side * 2.2, 0.3, 1);
       if (!bin) part(root, box(1.1, 0.25, 1.1, 1), shrub, item.position.x, 0.72, item.position.z);
     }
@@ -791,9 +845,14 @@ function perimeter(ctx) {
     runs[last][1] = hi - W;
     const corner = axis === 'x' ? W : 0; // the x runs also pave the corner squares
     for (const [c, side] of [[lo, 1], [hi, -1]]) {
+      const ring = side > 0 ? 0 : ctx.cross.length - 2, mids = ctx.cross.filter((l) => l.mid); // the blocks along this side
       runs.forEach(([a, b], k) => {
-        lay(ctx, { axis, c }, b - a, 0.22, 0.35, curb, (a + b) / 2, side * (W - 0.175), 0.11);
-        const [a0, b0] = [k === 0 ? a - corner : a, k === last ? b + corner : b];
+        // Each sector's run is two blocks either side of its mid street; only the open ones get their sidewalk (ADR-0021).
+        const open = [2 * k, 2 * k + 1].map((m) => (axis === 'x' ? ctx.layout.openBlock(m, ring) : ctx.layout.openBlock(ring, m)));
+        if (!open[0] && !open[1]) return;
+        const [u, v] = [open[0] ? a : mids[k].c, open[1] ? b : mids[k].c];
+        lay(ctx, { axis, c }, v - u, 0.22, 0.35, curb, (u + v) / 2, side * (W - 0.175), 0.11);
+        const [a0, b0] = [k === 0 && open[0] ? u - corner : u, k === last && open[1] ? v + corner : v];
         lay(ctx, { axis, c }, b0 - a0, 0.18, W, paving, (a0 + b0) / 2, side * (W / 2), 0.09);
       });
     }
@@ -844,6 +903,11 @@ function roadNet(ctx, streets) {
     return nodes.get(key);
   };
   const reachOf = (s, l) => (round(ctx, s, l) ? RING_OUT + 0.55 : stopAt(l) + 0.05);
+  // Whether street s runs on past crossing l (heading dir) as a car street on closed land (ADR-0021): its lanes there turn back.
+  const closedOn = (s, l, dir) => {
+    const v = l.c + dir * (l.w / 2 + 1);
+    return !!ctx.layout.extent && carries(ctx.layout.kindOf(s.line, s.axis, v)) && !ctx.layout.reached(s.line, s.axis, v);
+  };
   for (const s of streets) {
     if (!carries(s.kind)) continue;
     const right = s.axis === 'x' ? 1 : -1, at = (v) => (s.axis === 'x' ? [v, s.c] : [s.c, v]);
@@ -864,12 +928,14 @@ function roadNet(ctx, streets) {
       for (let k = 0; k < STREETS[g.kind].lanes.length; k++) for (const dir of g.kind === 'oneway' ? [s.line.flow[s.axis]] : [1, -1]) {
         const [n0, n1, l0, l1, a, b] = dir > 0 ? [A, B, g.l0, g.l1, g.a, g.b] : [B, A, g.l1, g.l0, g.b, g.a];
         add(lane(k, dir, { from: a + dir * reachOf(s, l0), to: b - dir * reachOf(s, l1), start: n0, end: n1, reach: reachOf(s, l1),
-          zebra: round(ctx, s, l1) || !hasZebra(ctx.layout, s.axis, s.line, l1, -dir) ? null : zebraAt(l1) }, g.kind));
+          zebra: round(ctx, s, l1) || !hasZebra(ctx.layout, s.axis, s.line, l1, -dir) ? null : zebraAt(l1), ...(closedOn(s, l1, dir) && { back: true }) }, g.kind));
       }
     }
     // Main streets carry on out of town as tracks and highways: a lane out from the ring road's crossing and one in.
     if (!s.line.mid) for (const [ring, out] of [[ctx.cross[0], -1], [ctx.cross.at(-1), 1]]) {
       if (viaExpressway(ctx.layout, s, out)) continue; // interchange.js joins the expressway to it
+      // Until the city reaches the ring road there, its highway carries no cars (ADR-0021): none come in to closed land.
+      if (!segments(ctx, s).some((g) => carries(g.kind) && (g.a === ring.c || g.b === ring.c))) continue;
       const R = node(...at(ring.c)), reach = reachOf(s, ring);
       R.kinds[s.axis] = s.kind;
       for (let k = 0; k < STREETS[s.kind].lanes.length; k++) {

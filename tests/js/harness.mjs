@@ -87,11 +87,16 @@ export function localSeries(seed, ticks, every, dir = 'snapshots') {
   return snaps.every((s) => s.seed === seed) ? snaps : null;
 }
 
-// A fresh run of the sim for a seed: the snapshots of every `every`-th tick from 0 to `ticks`.
+// A fresh run of the sim for a seed: the snapshots of every `every`-th tick from 0 to `ticks`. The tests that use it
+// check the whole street plan, so the city extent (schema 7, ADR-0021) is dropped: every block open, as on a snapshot
+// without one. city_extent.test.mjs tests the extent itself.
 export function series(seed, ticks, every) {
   const out = mkdtempSync(join(tmpdir(), `v9-seed${seed}-`));
   execFileSync('uv', ['run', 'python', '-m', 'sim', '--ticks', String(ticks), '--seed', String(seed), '--out', out], { stdio: 'ignore' });
-  return readdirSync(out).sort().filter((_, k) => k % every === 0).map((f) => JSON.parse(readFileSync(join(out, f))));
+  return readdirSync(out).sort().filter((_, k) => k % every === 0).map((f) => {
+    const { extent, ...snap } = JSON.parse(readFileSync(join(out, f)));
+    return snap;
+  });
 }
 
 const still = (x, z, out) => {
