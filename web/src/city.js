@@ -15,6 +15,7 @@ import { parkPlan, parks } from './parks.js';
 import { blockCuts, buildInterchange, hasInterchange } from './interchange.js';
 import { warningLamp } from './parts.js';
 import { buildHQ, hqSite, planSite } from './headquarters.js';
+import { landmarkStage } from './stages.js';
 import { masterplan } from './masterplan.js';
 import { crowns } from './crowns.js';
 import { BLOCK, CARS, F, HALF, HUB, STREETS, TALL, TERRAIN, TILE, WARM, WORDS, BRANDS, CORPS, MESSAGES, pick } from './world.js';
@@ -213,7 +214,7 @@ export function cityPlan(snap) {
 }
 
 export function buildCity(kit, snap) {
-  const { layout, hq } = cityPlan(snap), { n, pos, inTown } = layout, root = new THREE.Group();
+  const { layout, hq } = cityPlan(snap), { n, pos, inTown } = layout, root = new THREE.Group(), stages = landmarkStage(snap);
   const rails = snap.tiles.flatMap((t, i) => (t.k === 'rail' ? [[pos(i % n), pos(Math.floor(i / n))]] : []));
   const hqTiles = hq?.tiles ?? new Set();
   // The city lies straight: the market quarter's streets once wound (a district warp). Every builder still takes a
@@ -337,7 +338,7 @@ export function buildCity(kit, snap) {
   // The viaduct stands over open land only; trains run once all of it is there (ADR-0021).
   const viaduct = railway(kit, root, rails, streets.hi, layout.openAt), rail = rails.every(([x, z]) => layout.openAt(x, z)) ? viaduct : null;
   if (hq) { // a lot of its own, settled like any other; its windows corporate blue (lighting identity 1)
-    const lot = new THREE.Group(), ref = [...hq.tiles].find((i) => snap.tiles[i].k === 'house') ?? [...hq.tiles][0], tower = buildHQ(kit, hq, snap.tiles[ref].on !== false);
+    const lot = new THREE.Group(), ref = [...hq.tiles].find((i) => snap.tiles[i].k === 'house') ?? [...hq.tiles][0], tower = buildHQ(kit, hq, snap.tiles[ref].on !== false, stages.hq);
     lot.position.set(hq.x, 0, hq.z);
     lot.userData.building = ref + 1 + LOOK_STEP;
     tower.position.y = 0.18;
@@ -362,7 +363,9 @@ export function buildCity(kit, snap) {
   }
   const details = city.userData.lods.map((g) => ({ group: g, at: detail.get(g.userData.lod) }));
   return { city, details, warp, rail, hub: streets.hub, roads: streets.roads, parked, lines: streets.lines, edge: streets.hi,
-    benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, crowns: crowned, hq: hq && { x: hq.x, z: hq.z, heading: hq.heading, sector: hq.sector, street: hq.street } };
+    benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, crowns: crowned, stages,
+    // hq: the headquarters in use, for its eye, hovercars and people (main.js); none while it is being built (ADR-0022).
+    hq: hq && stages.hq === 3 && { x: hq.x, z: hq.z, heading: hq.heading, sector: hq.sector, street: hq.street } };
 }
 
 // Where the headquarters' campus covers the mid street it straddles: that corridor, along the axis it runs, over

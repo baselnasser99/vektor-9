@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { palette } from './palette.js';
 import { box, cyl, outward, part, rng, signBoard } from './geometry.js';
-import { kitPart, streetLamp, tree } from './parts.js';
+import { kitPart, streetLamp, towerCrane, tree } from './parts.js';
 import { lampPool } from './streets.js';
 import { ENTRANCE, HQ, siteFrame } from './headquarters.js';
 import { ADS, BLOCK, CAR_COLORS, F, HALF, SHOPS, TILE, WARM, WORDS, pick } from './world.js';
@@ -663,13 +663,6 @@ export function construction(kit, floors, rand, lit, fw) {
     part(g, box(fw + 0.1, 0.12, fw + 0.1, 1), kit.glow(palette.sodium, 2), 0, 2.4, 0);
     for (const x of [-s * 0.8, s * 0.8]) part(g, box(0.8, 0.4, 0.4, 1), kit.glow(palette.glare, 3), x, H + 2.2, s);
   }
-  if (rand() < 0.35) {
-    const mast = H + 18, lattice = kit.mat('metal_grate_rusty', palette.sodium);
-    part(g, box(1.4, mast, 1.4, 1), lattice, c, mast / 2, c);
-    part(g, box(28, 1.2, 1.2, 1), lattice, c - 8, mast, c);
-    part(g, box(3, 2, 2, 1), kit.concrete(palette.slate), c + 7, mast - 0.4, c);
-    part(g, box(2, 2, 2, 1), kit.steel(palette.charcoal), c, mast - 2, c);
-    part(g, new THREE.SphereGeometry(0.3, 8, 6), kit.warning(), c - 22, mast + 0.8, c);
-  }
+  if (rand() < 0.35) towerCrane(kit, g, c, 0, c, H + 18);
   return g;
 }
