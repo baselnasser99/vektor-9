@@ -53,7 +53,8 @@ const kit = await loadKit(renderer, [...ROOFTECH, ...HQ_MODELS, 'telecom_tower',
   'prop_vending', 'prop_sign', 'prop_cabinet', 'prop_camera', 'prop_locker', 'prop_utility', 'ix_gantry', 'ix_wall', 'ix_depot', 'ix_stock', 'ix_monument',
   ...KIT_DETAIL]);
 facadeClock(((snap.tick * 5) / 60) % 24, onFrame); // ticks are 5 minutes; room lights follow the hour
-const { city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors } = buildCity(kit, snap);
+const { city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors, stages } = buildCity(kit, snap);
+console.info(`landmarks: tower stage ${stages.tower}, headquarters stage ${stages.hq} (3 complete, 0 not drawn; ADR-0022)`);
 // Small building parts (balconies, rooftop plant, pipes) only near the camera: one group per sector.
 const DETAIL = 400; // metres from a sector's centre
 scene.add(...details.map((d) => d.group));

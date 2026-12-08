@@ -22,6 +22,18 @@ export function kitPart(kit, parent, name, roles, x, y, z, turn = 0, sx = 1, sy 
 // A small steady crimson warning lamp (kit.warning), s metres across, on machinery, masts, frames and corners.
 export const warningLamp = (kit, parent, x, y, z, s = 0.6) => part(parent, box(s, s, s, 0), kit.warning(), x, y, z);
 
+// A tower crane on `parent` (building sites, tiles.js; landmarks under construction, headquarters.js): a lattice
+// mast `mast` high standing at (x, y, z), its jib reaching toward -x, the ballast and the cab at the top, a warning
+// lamp at the jib's tip. s scales everything but the mast's height (1 is a building site's crane).
+export function towerCrane(kit, parent, x, y, z, mast, s = 1) {
+  const lattice = kit.mat('metal_grate_rusty', palette.sodium);
+  part(parent, box(1.4 * s, mast, 1.4 * s, 1), lattice, x, y + mast / 2, z);
+  part(parent, box(28 * s, 1.2 * s, 1.2 * s, 1), lattice, x - 8 * s, y + mast, z);
+  part(parent, box(3 * s, 2 * s, 2 * s, 1), kit.concrete(palette.slate), x + 7 * s, y + mast - 0.4 * s, z);
+  part(parent, box(2 * s, 2 * s, 2 * s, 1), kit.steel(palette.charcoal), x, y + mast - 2 * s, z);
+  part(parent, new THREE.SphereGeometry(0.3 * s, 8, 6), kit.warning(), x - 22 * s, y + mast + 0.8 * s, z);
+}
+
 // Steel lattice girder along x: four chords, verticals and X bracing in each bay.
 // seg: box detail (see geometry.js box); the city passes 1.
 export function truss(kit, length, height, width, seg = 3) {
