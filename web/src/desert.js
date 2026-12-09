@@ -17,9 +17,9 @@ import { radialTexture } from './textures.js';
 import { glslColor } from './atmosphere.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HIGH, interchangeLanes } from './interchange.js';
-import { HALF, eastGate, gateMats, lanePaint, reflectors } from './gateway.js';
+import { ARM, BOOTHS, HALF, STOP, eastGate, gateMats, lanePaint, reflectors } from './gateway.js';
 import { parapetGeometry } from './parapets.js';
-import { MESAS, SEA, heightmap, heights } from './landform.js';
+import { MESAS, SEA, gate, heightmap, heights } from './landform.js';
 import { asphalt, openGround } from './streets.js';
 
 export const REACH = 1900; // metres from the centre to the end of the dunes; fog hides everything past ~1.5 km
@@ -70,7 +70,54 @@ export function outOfTown(roads, edge, layout) {
     if (link.out === 'source') link.from = -link.dir * REACH;
     link.lift = link.gate ? (along) => base + ramp.y(along) : () => base;
   }
-  return carried ? interchangeLanes(roads, layout, REACH) : roads; // the +x highway's lanes, off the expressway
+  return checkpointLanes(carried ? interchangeLanes(roads, layout, REACH) : roads, edge); // the +x highway's lanes, off the expressway; the East Gate's checkpoint
+}
+
+// The East Gate's checkpoint in the road graph (exchange item 022, step 2; gateway.js draws it), at every stage: the
+// lanes in off the bridge, whatever their number and line (the interchange's two, or the young link's), run at A into
+// the three booth lanes under the canopy (gateway.js BOOTHS), cars taking the shortest queue (life.js); each booth lane
+// ends at its booth's stop line, a 'booth' node where life.js holds each car for its check, its arm in front lifting
+// to let it go; past the canopy the booth lanes run into the lanes on to the city at B, a merge (each into its
+// nearest, life.js merging). The three booths take about 18 cars a minute; the bridge brings in 7 to 11 (every car
+// that leaves comes back in on it), so no queue grows back down the bridge (checkpoint.test.mjs). Outbound lanes
+// pass under it: arms up. At the deck's height. Returns roads.
+export function checkpointLanes(roads, edge) {
+  const G = gate(edge), y = HIGH + 0.6 + 0.65, { links, nodes } = roads;
+  const ins = links.filter((L) => L.out === 'source' && L.axis === 'x' && L.dir < 0 && L.to < G && L.from > G + 70);
+  if (!ins.length) return roads;
+  const node = (x, z, type = 'free') => {
+    const N = { key: `gate|${Math.round(x)}|${Math.round(z)}`, x, z, kinds: {}, walk: false, type, ins: [], outs: [] };
+    nodes.push(N);
+    return N;
+  };
+  const wire = (L) => {
+    links.push(L);
+    L.start?.outs.push(L);
+    L.end?.ins.push(L);
+    return L;
+  };
+  const lane = (off, from, to, start, end) => wire({ axis: 'x', c: 0, w: 2 * HALF, side: 0, kind: 'gate', off, at: -off, k: 0, n: 1, dir: -1, // kind: its own (no painted arrows, not a city lane)
+    mid: false, y, from, to, start, end, out: 'gate', reach: 0 });
+  const A = node(G + 60, -8), B = node(G - 10, -8), [stop, arm] = [G + STOP, G + ARM];
+  A.booths = true; // life.js: the shortest queue
+  const exits = BOOTHS.map((off) => {
+    const S = node(stop - 1, -off, 'booth');
+    S.booth = { arm, off, y: y - 0.65 }; // the arm's place along the deck, its lane's line, the deck's top
+    lane(off, A.x - 8, stop, A, S);
+    return lane(off, stop - 2, B.x + 8, S, B);
+  });
+  for (const I of ins) { // cut at A: the lane in up to it, the same lane on from B
+    wire({ ...I, from: B.x - 8, start: B, out: 'gate' });
+    if (I.end) I.end.ins.splice(I.end.ins.indexOf(I), 1);
+    Object.assign(I, { to: A.x + 8, end: A });
+    A.ins.push(I);
+  }
+  const outs = B.outs;
+  for (const X of exits) { // each booth lane runs into the nearest lane on (by its line across the deck)
+    const near = Math.min(...outs.map((O) => Math.abs(O.off - X.off)));
+    X.onto = outs.filter((O) => Math.abs(O.off - X.off) < near + 1);
+  }
+  return roads;
 }
 
 // The young link's ramp from the ground up to the bridge's deck (TOP), along +x: RAMP m long, ending at the map edge,
@@ -303,7 +350,7 @@ export function highways(kit, root, edge, height, ramp = null) { // exported for
   deck.rotation.y = Math.PI / 2;
   root.add(deck);
   const m = gateMats(kit);
-  lanePaint(deck, m.paint, 0, len, 0);
+  lanePaint(deck, m.paint, 0, len, 0, undefined, 0, [gate(edge) - start + 10, gate(edge) - start + 60]); // none across the checkpoint's booth lanes
   reflectors(deck, m, 25, len);
   for (let t = 25; t < len; t += 50) {
     const x = start + t, foot = Math.min(0, height(x, 0)), h = HIGH - foot;

@@ -7,8 +7,9 @@ import { city, fixture } from './harness.mjs';
 
 // Why a lane with moves has no arrow (streets.js block): one-lane streets are not painted; nor are the roundabout's
 // approaches, the interchange's split and merge points ('free' nodes), its ramps, lanes coming in from out of town (no
-// block behind them) or blocks of 16 m or less.
+// block behind them), the East Gate's booth lanes, or blocks of 16 m or less.
 const bare = (L) => {
+  if (L.kind === 'gate') return 'East Gate booth lane'; // desert.js checkpointLanes
   if (STREETS[L.kind].lanes.length === 1) return 'one lane';
   if (L.end.type === 'round') return 'roundabout';
   if (L.end.type === 'free') return 'interchange split or merge';
