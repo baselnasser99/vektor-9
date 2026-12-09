@@ -1,0 +1,12 @@
+{
+ "blender": "5.2.5 LTS",
+ "made_by": "tools/blender/telecom_tower.py, headless (stages 1 to 3)",
+ "sha256": {
+  "telecom_tower.bin": "b747ae0a53ad6729c7c5bc2150d9022439532884f8992ba4264e2dfda5f42ce3",
+  "telecom_tower.gltf": "9c5a8b2b0d994077597b1398ca3da92f9e61649d7988d6e321fc8e87cfeef4ea",
+  "telecom_tower_s1.bin": "214d81f2ec94c92166bc2a6c1fd5319792fd6ebe745010c89022f493c3e9df20",
+  "telecom_tower_s1.gltf": "dc876a1c8f8c1f5c984fe48cac1d14598ec16e82461e971910ea55ebfe3bc62d",
+  "telecom_tower_s2.bin": "f7a6645a339e97b7c5e6ee804f6df958f1e69c6baf29ff6c6bd743a23fd4b965",
+  "telecom_tower_s2.gltf": "fa9b46d6f59a3a72b2d1d5fd0a325b76832491ac63a8939d063474033b48645d"
+ }
+}

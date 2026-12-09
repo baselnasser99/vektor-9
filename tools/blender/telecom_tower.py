@@ -25,6 +25,16 @@ control level with slit glazing, one curved display, walkways. The base
 becomes a hub: a monumental portal, power yard with transformers, vent towers, garages, an annex
 on an enclosed cable bridge. Signage is invented text. build(1) makes a lighter variant (LOD1).
 
+Under construction (ADR-0022): build(stage=1) is the frame, the core, legs, web walls, the lower
+ties and the lift shafts cut off at the main mechanical level (STAGE_TOP), no plant, no lights,
+no podium; build(stage=2) the shell, everything up to the top of the observation crown's upper
+slab with half the observation glass, no control level, command armour, Reactor Crown or mast.
+Each exports as telecom_tower_s1 / _s2 next to the complete tower. Headless, from the repo root:
+    "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup
+        --python tools/blender/telecom_tower.py [-- 1 2 3]
+writes the stages asked for (all three by default) to web/assets/models/telecom_tower and prints
+each file's bytes and SHA-256 for that folder's manifest.json (tests/js/kit_manifest.test.mjs).
+
 Parts are built in three.js coordinates (y up) and turned to Blender's z up as they are added, so
 the glTF comes out in the renderer's frame. UVs are in metres / REPEAT (web/src/geometry.js).
 Objects are joined per material and named after a role ("concrete", "glass", ...); the renderer
@@ -41,7 +51,9 @@ import bpy
 from mathutils import Matrix
 
 # The shared kit (tools/blender/kit.py). exec() from Blender has no __file__, so REPO is set first.
-sys.path.insert(0, os.path.join(REPO, "tools", "blender"))  # noqa: F821
+if "REPO" not in globals():  # run headless with --python: the repo is two folders up
+    REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, "tools", "blender"))
 import kit  # noqa: E402
 
 importlib.reload(kit)  # Blender keeps modules between runs
@@ -101,6 +113,12 @@ LEG_ANGLES = [k * 2 * math.pi / 3 + math.pi / 2 for k in range(3)]
 ENTRANCE, SERVICE_SIDE, VENT_SIDE = math.radians(270), math.radians(30), math.radians(150)
 LIFTS = (math.radians(270), math.radians(150))  # glazed lift shafts on the core
 CONDUITS = math.radians(30)
+# Where stage 1's frame stops (the main mechanical level); stage 2's is crown_levels()[3].
+STAGE_TOP = {1: 134.0}
+STAGE_STEPS = {  # build steps per stage, by name (3: all)
+    1: ("core", "legs", "webs", "ties", "lifts"),
+    2: ("core", "legs", "webs", "ties", "lifts", "nodes", "transfer", "bands", "crown", "base"),
+}
 
 
 def core_r(y):
@@ -371,8 +389,7 @@ def build_nodes():
         12,
         center=(dome[0], dome[2]),
     )
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=16 if not kit.LOD else 8, v_segments=8, radius=1.4)
+    bm = kit.uvsphere(16 if not kit.LOD else 8, 8, 1.4)
     add(bm, "mech", Matrix.Translation((dome[0], dome[1] + 1.6, dome[2])), smooth_angle=80)
 
 
@@ -450,7 +467,11 @@ def build_crown():
         64,
     )
     m1 = m0 + MAIN
-    lathe("glass", [(CROWN_R[0] * CS, m0), (CROWN_R[1] * CS, m1)], 64)
+    if kit.CLIP is None:
+        lathe("glass", [(CROWN_R[0] * CS, m0), (CROWN_R[1] * CS, m1)], 64)
+    else:  # the shell: half the glass on, the half facing the entrance still open
+        r0, r1 = CROWN_R[0] * CS, CROWN_R[1] * CS
+        arc("glass", [(r0, m0), (r1, m1), (r1 - 0.06, m1), (r0 - 0.06, m0)], 0, math.pi, 32)
     for k in range(60):
         a = k * 2 * math.pi / 60
         foot, head = radial(a, CROWN_R[0] * CS + 0.05, m0), radial(a, CROWN_R[1] * CS + 0.05, m1)
@@ -890,11 +911,13 @@ def build_base():
         tube("steel", radial(a + 1.0, 12.75, g1 + 1.4), radial(a + 1.0, 12.75, 22.0), 0.15, seg=6)
 
 
-def build(lod=0):
+def build(lod=0, stage=3):
     """Build the tower (lod 0, scene "telecom_tower", with the studio) or its light variant
-    (lod 1, scene "telecom_tower_lod1", objects prefixed "lod1_")."""
+    (lod 1, scene "telecom_tower_lod1", objects prefixed "lod1_"); stage 1 or 2: the tower under
+    construction (scene "telecom_tower_s1" / "_s2", no studio)."""
     kit.LOD = lod
-    name = "telecom_tower_lod1" if lod else "telecom_tower"
+    kit.CLIP = {1: STAGE_TOP[1], 2: crown_levels()[3]}.get(stage)
+    name = "telecom_tower_lod1" if lod else "telecom_tower" + (f"_s{stage}" if stage < 3 else "")
     scene = bpy.data.scenes.get(name) or bpy.data.scenes.new(name)
     bpy.context.window.scene = scene
     clear(scene)
@@ -914,11 +937,12 @@ def build(lod=0):
         build_mast,
         build_base,
     ):
-        step()
+        if stage == 3 or step.__name__[6:] in STAGE_STEPS[stage]:
+            step()
     join(scene, name, "lod1_" if lod else "")
-    if not lod:
+    if not lod and stage == 3:
         studio(scene)
-    kit.LOD = 0
+    kit.LOD, kit.CLIP = 0, None
     return scene
 
 
@@ -995,14 +1019,49 @@ def night_review(seed=9):
     return scene
 
 
-def export(folder, lod=0, fmt="GLB"):
-    """telecom_tower.glb (or _lod1). fmt "GLTF_SEPARATE" writes .gltf + .bin, the form
+def export(folder, lod=0, fmt="GLB", stage=3):
+    """telecom_tower.glb (or _lod1, _s1, _s2). fmt "GLTF_SEPARATE" writes .gltf + .bin, the form
     web/src/materials.js loads (web/assets/models/telecom_tower)."""
-    return kit.export("telecom_tower_lod1" if lod else "telecom_tower", folder, fmt)
+    name = "telecom_tower_lod1" if lod else "telecom_tower" + (f"_s{stage}" if stage < 3 else "")
+    return kit.export(name, folder, fmt)
+
+
+def headless(stages):
+    """Build and export the stages asked for into the city's folder, on the pinned Blender only
+    (the folder's manifest.json names it), and print what each file costs."""
+    import hashlib
+    import json
+
+    city = os.path.join(REPO, "web", "assets", "models", "telecom_tower")
+    with open(os.path.join(city, "manifest.json"), encoding="utf-8") as f:
+        want = json.load(f)["blender"]
+    if bpy.app.version_string != want:
+        raise SystemExit(
+            f"telecom_tower: Blender {bpy.app.version_string}, manifest asks for {want}"
+        )
+    for stage in stages:
+        bpy.ops.wm.read_homefile(use_empty=True)  # alone, so no mesh name gets a ".001"
+        build(0, stage)
+        path = export(city, 0, "GLTF_SEPARATE", stage)
+        tris = sum(
+            len(p.vertices) - 2
+            for o in bpy.data.objects[os.path.basename(path)[:-5]].children_recursive
+            if o.type == "MESH"
+            for p in o.data.polygons
+        )
+        for p in (path, path[:-5] + ".bin"):
+            data = open(p, "rb").read()
+            digest = hashlib.sha256(data).hexdigest()
+            print(f"telecom_tower: {os.path.basename(p)} {len(data)} B sha256 {digest}")
+        print(f"telecom_tower stage {stage}: {tris} triangles")
 
 
 # exec() from Blender has no __file__, so set REPO (repo root) first. CITY = True writes the
 # city's copy (web/assets/models/telecom_tower); EXPORT = r"<folder>" writes GLBs there.
+if bpy.app.background and "__file__" in globals():  # run with --python, not exec()
+    args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    headless([int(a) for a in args] or [1, 2, 3])
+    raise SystemExit(0)
 build()
 if globals().get("CITY"):
     city = os.path.join(REPO, "web", "assets", "models", "telecom_tower")  # noqa: F821
