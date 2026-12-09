@@ -24,9 +24,15 @@ const BEFORE = {
 // longest 141.2, throughput 136.7 }, seed 3 { long 16, leftLong 8, longest 124.7, throughput 137.2 }; over150 0,
 // stuck none and overlaps 0 on both. One road in, before the denser cars: seed 7 { 4, 4, 0, 106.9, 73.9 }, seed 3
 // { 7, 7, 0, 144.1, 65.1 }.
+// Re-pinned with exchange item 022 (interchange ramps): the cars for the loops keep to the middle lane past the
+// expressway's notches; the crossing where the median ramps meet the boulevard gives the boulevard a 30 s green and
+// no left arrow, and a left turn there gives way; a permitted left also sees the cars still coming through a merge
+// into a short oncoming lane (life.js feeding: the known overlap at (293, -80) is gone). Before (021, 15fa818):
+// seed 7 { long 9, leftLong 9, over150 3, longest 188.5, throughput 81.4 }, seed 3 { long 20, leftLong 20, over150 0,
+// longest 135.7, throughput 80.4 }; stuck none and overlaps 0 on both.
 const ORIGIN = {
-  'sim-v3-seed7-t288.json.gz': { long: 9, leftLong: 9, over150: 3, longest: 188.5, stuck: [], throughput: 81.4, overlaps: 0 },
-  'sim-v3-seed3-t288.json.gz': { long: 20, leftLong: 20, over150: 0, longest: 135.7, stuck: [], throughput: 80.4, overlaps: 0 },
+  'sim-v3-seed7-t288.json.gz': { long: 12, leftLong: 7, over150: 1, longest: 222.2, stuck: [], throughput: 87.7, overlaps: 0 },
+  'sim-v3-seed3-t288.json.gz': { long: 28, leftLong: 12, over150: 1, longest: 174.6, stuck: [], throughput: 75.8, overlaps: 0 },
 };
 
 for (const [name, base] of Object.entries(BEFORE)) {

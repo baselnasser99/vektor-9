@@ -28,7 +28,7 @@ for (const name of ['sim-v3-seed7-t288.json.gz', 'sim-v3-seed3-t288.json.gz']) {
       if (!own.length) wrong.push(`deck ${P.decks.indexOf(D.deck)}: no edge line`);
     }
     for (const q of lines.flat()) {
-      if (q[0] > P.x0 && q[0] < P.edge && Math.abs(q[2] - P.z0) < WIDE / 2) wrong.push(`line on the expressway at ${q.map((v) => v.toFixed(1))}`);
+      if (q[0] > P.x0 && q[0] < P.edge && Math.abs(q[2] - P.z0) < (q[0] > P.notch.a && q[0] < P.notch.b ? P.notch.half : WIDE / 2)) wrong.push(`line on the expressway at ${q.map((v) => v.toFixed(1))}`);
       if (!drawn.some((D) => { const [d, y] = near(D, q); return d < 4 && Math.abs(y - q[1]) < 0.08; })) wrong.push(`line off every deck at ${q.map((v) => v.toFixed(1))}`);
     }
     for (const s of P.slips) {

@@ -22,7 +22,7 @@ import { palette } from '../../web/src/palette.js';
 import { city, fixture } from './harness.mjs';
 
 const LIST = join('tests', 'fixtures', 'ramp-crossings-allowlist.json');
-const ALLOWED = { 'sim-v3-seed7-t288.json.gz': 40, 'sim-v3-seed3-t288.json.gz': 10 }; // the allowlist's length per fixture
+const ALLOWED = { 'sim-v3-seed7-t288.json.gz': 42, 'sim-v3-seed3-t288.json.gz': 10 }; // the allowlist's length per fixture
 const OPEN = { // deck end -> [x, y, z] of its end, as drawn (decksDrawn)
   'sim-v3-seed7-t288.json.gz': {
     'slip of ramp 1 low': [243.64, 1.02, -75.71], 'slip of ramp 2 low': [259.6, 0.68, 77.69], // the median ramps, loops and sweeps land (ramp_landings.test.mjs)

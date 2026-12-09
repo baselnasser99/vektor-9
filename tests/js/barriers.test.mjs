@@ -92,12 +92,16 @@ for (const name of ['sim-v3-seed7-t288.json.gz', 'sim-v3-seed3-t288.json.gz']) {
       const [d, y] = near(r.pts, p);
       return d < 0.06 && Math.abs(y - p[1]) < 0.3; // on the edge (a run keeps a point every 3 m), its foot in the deck (35 cm deep)
     });
-    const onExpressway = ([x, , z]) => x > P.x0 && x < P.edge && Math.abs(z - P.z0) < WIDE / 2 + 0.01;
+    // The expressway, cut back to NOTCH either side over the sweeps' drop (plan notch); a deck's edge along a notch's
+    // edge has the expressway's parapet.
+    const { a: nA, b: nB, half: N } = P.notch, inNotch = (x) => x > nA && x < nB;
+    const onExpressway = ([x, , z]) => x > P.x0 && x < P.edge && Math.abs(z - P.z0) < (inNotch(x) ? N + 0.15 : WIDE / 2 + 0.01);
     const atStreet = ([x, y, z]) => y < 1.5 && layout.cross.some((l) => Math.abs(x - l.c) < l.w / 2 + 0.05 || Math.abs(z - l.c) < l.w / 2 + 0.05);
     const onOther = (p, self) => drawn.some((D) => D !== self && onDeckOf(D, p, 0.1));
     const opening = (p) => caps.some((c) => flat(c, p) < 1); // an opening's end is found to the metre where a deck below or above drops out of reach
     const edges = [
-      ...[-1, 1].map((s) => ({ name: `expressway side ${s}`, pts: dense([[P.x0, TOP, P.z0 + s * WIDE / 2], [P.edge, TOP, P.z0 + s * WIDE / 2]], 0.5), join: (p) => onOther(p) || p[0] > P.edge - 0.01 })),
+      ...[-1, 1].map((s) => ({ name: `expressway side ${s}`, pts: dense([[P.x0, -WIDE / 2], [nA, -WIDE / 2], [nA, -N], [nB, -N], [nB, -WIDE / 2], [P.edge, -WIDE / 2]].map(([x, z]) => [x, TOP, P.z0 - s * z]), 0.5),
+        join: (p) => onOther(p) || p[0] > P.edge - 0.01 })),
       { name: 'expressway inner end', pts: dense([[P.x0, TOP, P.z0 - WIDE / 2], [P.x0, TOP, P.z0 + WIDE / 2]], 0.5), join: (p) => onOther(p) },
       ...drawn.flatMap((D, k) => [-1, 1].map((side) => ({
         name: `deck ${k} side ${side}`,

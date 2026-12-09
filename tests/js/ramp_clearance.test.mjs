@@ -2,11 +2,9 @@
 // their own points, life.js), sampled every metre, stays out of every other deck's slab, inside its footprint and
 // between its underside and its top. The expressway's slab is 1.2 m deep, every other deck's 0.6 m (interchange.js).
 // On the frozen v3 fixtures.
-// Known defect, recorded as todo: the two sweep ramps start down while still under the expressway, so their cars pass
-// through its slab near the expressway's edge. Holding a sweep at deck level until its lane is clear of the slab
-// leaves 62.5 m to the street end for a 7.75 m drop, where 14 % with its vertical curves needs about 69 m: no landing
-// fixes it without moving where the sweep leaves the expressway (ADR-0011, amendment of 2026-11-20). Every other
-// deck is checked for real.
+// The two sweep ramps start down while still inside the expressway's footprint (too short a run to the street to hold
+// them level till clear: ADR-0011, amendment of 2026-11-20); since exchange item 022 the expressway is cut back to
+// its inner two lanes over that stretch (interchange.js plan notch), so their cars pass through no slab either.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decksDrawn, HIGH, plan } from '../../web/src/interchange.js';
@@ -24,7 +22,6 @@ const topOf = ({ pts, half }, p) => {
   return null;
 };
 
-const SWEEP_TODO = 'sweep ramps clip the expressway slab: too short to clear it and land within 14.3 %; needs the sweep moved (ADR-0011 amendment of 2026-11-20)';
 // Every sample inside another deck's slab, each with the deck its lane runs on.
 function clipping(name) {
   const { layout, roads } = city(fixture(name)), P = plan(layout), drawn = decksDrawn(layout);
@@ -36,7 +33,7 @@ function clipping(name) {
       for (let k = 0; k < n; k++) {
         const p = a.map((v, j) => v + ((b[j] - v) * k) / n);
         const slabs = [];
-        if (p[0] > P.x0 && p[0] < P.edge && Math.abs(p[2] - P.z0) < WIDE / 2) slabs.push(['expressway', TOP - 1.2, TOP]);
+        if (p[0] > P.x0 && p[0] < P.edge && Math.abs(p[2] - P.z0) < (p[0] > P.notch.a && p[0] < P.notch.b ? P.notch.half : WIDE / 2)) slabs.push(['expressway', TOP - 1.2, TOP]); // cut back over the notches (plan notch)
         for (const D of drawn) {
           if (D.deck === own) continue;
           const y = topOf(D, p);
@@ -55,7 +52,7 @@ for (const name of ['sim-v3-seed7-t288.json.gz', 'sim-v3-seed3-t288.json.gz']) {
     const { P, inside } = clipping(name);
     assert.deepEqual(inside.filter((c) => !isSweep(P, c.own)).map((c) => c.at), []);
   });
-  test(`${name}: no car on a sweep ramp passes through another deck's slab`, { todo: SWEEP_TODO }, () => {
+  test(`${name}: no car on a sweep ramp passes through another deck's slab`, () => {
     const { P, inside } = clipping(name);
     assert.deepEqual(inside.filter((c) => isSweep(P, c.own)).map((c) => c.at), []);
   });

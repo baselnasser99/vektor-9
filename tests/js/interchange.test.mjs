@@ -238,23 +238,24 @@ describe('merge scenarios (seed 7, every merge)', () => {
   // was back in a lane in when the two minutes ended.
   test('downstream blockage on frozen seed 7 (version 2)', blockage(() => fixture('sim-v2-seed7-t288.json.gz')));
 
-  // Regression (simulation version 2, seeds 7 and 3): where two lanes in widen into three out (ix|477|10), every lane
-  // in may take any lane out, so ways to different lanes out cross or split apart. Two cars arriving together on
-  // every pair of ways: one goes first, no overlap, both get through.
+  // Regression (simulation version 2, seeds 7 and 3): where lanes in fan out into three out (ix|477|10: since exchange
+  // item 022 three in, the middle lane past the notch too), every lane in may take any lane out, so ways to different
+  // lanes out cross or split apart. Two cars arriving together on every pair of ways from every pair of lanes in: one
+  // goes first, no overlap, both get through.
   for (const name of ['sim-v2-seed7-t288.json.gz', 'sim-v2-seed3-t288.json.gz']) {
     test(`widening merge, every pair of ways, frozen ${name}`, () => {
-      const { C, list } = merges(fixture(name)), wide = list.filter((N) => N.outs.length > N.ins.length);
-      assert.ok(wide.length > 0, 'no merge widens into more lanes');
-      for (const N of wide) for (const A of N.outs) for (const B of N.outs) {
+      const { C, list } = merges(fixture(name)), wide = list.filter((N) => N.ins.length > 1 && N.outs.length > 2 && N.outs.length >= N.ins.length);
+      assert.ok(wide.length > 0, 'no merge fans out into three lanes');
+      for (const N of wide) for (const [I, J] of N.ins.flatMap((I, i) => N.ins.slice(i + 1).map((J) => [I, J]))) for (const A of N.outs) for (const B of N.outs) {
         empty(N);
-        const [I, J] = N.ins, pair = [put(I, A, Math.max(1, lineOf(I) - 12), 8), put(J, B, Math.max(1, lineOf(J) - 12), 8)];
+        const pair = [put(I, A, Math.max(1, lineOf(I) - 12), 8), put(J, B, Math.max(1, lineOf(J) - 12), 8)];
         const through = new Set();
         let worst = 0;
         C.run(30, () => {
           worst = Math.max(worst, overlapsAt(N));
           for (const x of pair) if (N.box.has(x)) through.add(x);
         });
-        const ways = `${N.key} in0 to out${N.outs.indexOf(A)}, in1 to out${N.outs.indexOf(B)}`;
+        const ways = `${N.key} in${N.ins.indexOf(I)} to out${N.outs.indexOf(A)}, in${N.ins.indexOf(J)} to out${N.outs.indexOf(B)}`;
         assert.equal(worst, 0, `${ways}: two cars overlapped`);
         assert.equal(through.size, 2, `${ways}: a car never got through`);
       }

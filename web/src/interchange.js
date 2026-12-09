@@ -25,6 +25,7 @@ const INNER = STREETS.boulevard.lanes[0]; // its inner lane, on west down the me
 const KERB = STREETS.street.lanes.at(-1); // the main street's outer lane
 const NEAR = STREETS.local.lanes[0]; // a cross street's lane (two-way or one-way alike), from its centre line
 const SLIP_DROP = 0.045; // m a slip's top lies under its ramp's where they overlap (over 3 cm: no seam; under 5 cm: its cars still sit on the ramp)
+const NOTCH = STREETS.boulevard.lanes[1] + 1.625 + 0.15; // the expressway's half-width over each sweep's drop: its inner two lanes and 15 cm (plan notch)
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 // A landed ramp's height d m up from its landing point (the median ramps): a sag curve SAG m long from
 // level into a straight GRADE, then a crest curve CREST m long into the deck's level, TOP. Below FILL it is drawn as
@@ -121,7 +122,16 @@ export function plan(layout) {
     const pts = s.up ? [...s.pts].reverse() : s.pts;
     s.beside = pts.slice(1, s.apart).reduce((m, p, j) => m + flat(p, pts[j]), 0);
   }
-  return (layout.ramps = { xs, z0, x0, xa, west, mid, edge: layout.hi, ramps, median, slips, decks: [...ramps, ...median, ...slips] });
+  // The notch (exchange item 022): each sweep leaves the expressway in its outer lane and drops at once, inside the
+  // expressway's footprint for its first 30 m (too short a run to the street to hold it level till clear: ADR-0011,
+  // 2026-11-20). Over that stretch the expressway is cut back to its inner two lanes either side (NOTCH), from half
+  // a metre short of the sweeps' top (b; top: the top itself) to just west of where the sweeps and their slips have
+  // left its edge for good (a); the outer lane there is the sweep's own deck, and the cars for the loops keep to the
+  // middle lane past it (interchangeLanes). b lies inside the sweep's first piece, so the notch's end opens across it.
+  const sweeps = [ramps[0], ramps[3]], inside = (d, h) => d.pts.filter(([, , z]) => Math.abs(z - z0) - h < WIDE / 2 + 0.3).map(([x]) => x);
+  const notch = { a: Math.floor(Math.min(...sweeps.flatMap((d) => inside(d, 4)), ...slips.filter((q) => sweeps.includes(q.ramp)).flatMap((q) => inside(q, q.half))) - 0.5),
+    b: xs + KERB + SWEEP - 0.5, top: xs + KERB + SWEEP, half: NOTCH };
+  return (layout.ramps = { xs, z0, x0, xa, west, mid, edge: layout.hi, notch, ramps, median, slips, decks: [...ramps, ...median, ...slips] });
 }
 
 // A loop's or slip road's low end landed on its block (ADR-0011, amendment of 2026-11-19): level with the road from
@@ -486,7 +496,10 @@ export function buildInterchange(kit, root, layout, snap) {
   // The deck: built like every other deck (ribbon), so its asphalt lies and catches the light as theirs does where
   // they meet (as a box its top read as a different surface beside the ramps); its inner end closed by a thin slab
   // (the outer end runs on into the highway out of town, desert.js).
-  part(root, ribbon([[x0, TOP, z0], [edge, TOP, z0]], () => 0, () => WIDE / 2, -1.2, 1.2), surface);
+  // Over the notches (plan) its inner two lanes either side only, their ends closed by thin slabs (one mesh with it).
+  const { notch } = plan(layout), N = notch.half;
+  part(root, mergeGeometries([...[[x0, notch.a, WIDE / 2], [notch.a, notch.b, N], [notch.b, edge, WIDE / 2]].map(([a, b, h]) => ribbon([[a, TOP, z0], [b, TOP, z0]], () => 0, () => h, -1.2, 1.2)),
+    ...[-1, 1].flatMap((s) => [[notch.a, -0.025], [notch.b, 0.025]].map(([x, o]) => box(0.05, 1.19, WIDE / 2 - N, 0).clone().translate(x + o, HIGH - 0.005, z0 + (s * (WIDE / 2 + N)) / 2)))]), surface);
   part(root, box(0.05, 1.19, WIDE, 0), surface, x0 + 0.025, HIGH - 0.005, z0);
   // The barrier down the middle, end to end; the parapets along every deck edge are drawn below (barriers).
   part(root, box(len, 0.9, 0.7, 0), pier, mid, TOP + 0.45, z0);
@@ -496,10 +509,14 @@ export function buildInterchange(kit, root, layout, snap) {
   // hatching over the last stretch, between solid lines.
   const GORE = 40, [d0, d1] = lanes.slice(1).map((l, k) => (l + lanes[k]) / 2), w = d1 - d0;
   for (const s of [-1, 1]) {
-    part(root, box(len, 0.02, 0.15, 0), strip, mid, TOP + 0.01, z0 + s * (LANE + 1.5));
+    for (const [a, b] of [[x0, notch.a], [notch.b, edge]]) part(root, box(b - a, 0.02, 0.15, 0), strip, (a + b) / 2, TOP + 0.01, z0 + s * (LANE + 1.5)); // the edge line, off the notches
     for (const d of [d0, d1]) {
-      // Dashes 6 m every 18 m, in step with the bridge's beyond the edge (gateway.js lanePaint: DASH, PERIOD).
-      for (let x = edge - 18 * Math.floor((edge - x0 - GORE) / 18); x < edge - 6; x += 18) part(root, box(6, 0.02, 0.15, 0), strip, x + 3, TOP + 0.01, z0 + s * d);
+      // Dashes 6 m every 18 m, in step with the bridge's beyond the edge (gateway.js lanePaint: DASH, PERIOD); the
+      // outer lane's none over the notches, where the parapet stands.
+      for (let x = edge - 18 * Math.floor((edge - x0 - GORE) / 18); x < edge - 6; x += 18) {
+        if (d === d1 && x + 6 > notch.a - 1 && x < notch.b + 1) continue;
+        part(root, box(6, 0.02, 0.15, 0), strip, x + 3, TOP + 0.01, z0 + s * d);
+      }
       part(root, box(GORE, 0.02, 0.15, 0), strip, x0 + GORE / 2, TOP + 0.01, z0 + s * d);
     }
     for (let x = x0 + 2 + w / 2; x < x0 + GORE - w / 2; x += 4) {
@@ -618,10 +635,11 @@ export function buildInterchange(kit, root, layout, snap) {
   yard(kit, root, layout);
 }
 
-// Whether p [x, y, z] is on the expressway's deck, in plan.
+// Whether p [x, y, z] is on the expressway's deck, in plan (not over its notches: plan).
+const inNotch = ({ notch: { a, b } }, x) => x > a && x < b;
 const onExpressway = (layout, [x, , z]) => {
-  const { x0, z0, edge } = plan(layout);
-  return x > x0 && x < edge && Math.abs(z - z0) < WIDE / 2;
+  const P = plan(layout), d = Math.abs(z - P.z0);
+  return x > P.x0 && x < P.edge && d < WIDE / 2 && !(inNotch(P, x) && d > P.notch.half);
 };
 // Whether p [x, y, z] is within a street's corridor, out to reach(l) from its centre line (its kerb, or its
 // sidewalk's back edge).
@@ -642,6 +660,12 @@ export function decksDrawn(layout) {
     const pts = keep.map((i) => (d.land === undefined && inStreet(layout, d.pts[i], (l) => l.w / 2) ? [d.pts[i][0], Math.max(d.pts[i][1], 0.26), d.pts[i][2]] : d.pts[i]));
     const w0 = d.landing?.closed ? d.land : 0; // a sweep widens from its landing point, clear of the kerb lane (sweepProfile)
     const halves = keep.map((i) => Math.min(d.half ?? 4, 1.8 + 2.2 * Math.min(1, Math.max(0, low(i) - w0) / 25)));
+    // Over a notch (plan) it is drawn narrower where it would reach in over the notch's edge, so it never lies inside
+    // the expressway's slab: near a sweep's top, one lane wide with half a metre either side of its cars.
+    pts.forEach((p, j) => {
+      const nz = Math.abs(normal(pts, j)[1]), room = (Math.abs(p[2] - P.z0) - NOTCH) / (nz || 1);
+      if (p[0] >= P.notch.a && p[0] <= P.notch.top + 0.01 && room > 0) halves[j] = Math.min(halves[j], room);
+    });
     return { deck: d, pts, half: (i) => halves[i] };
   }));
 }
@@ -802,20 +826,28 @@ const mitre = (m, n) => {
 export function barriers(layout) {
   const P = plan(layout);
   if (P.barriers) return P.barriers;
-  const { x0, z0, edge } = P, H = WIDE / 2, shapes = outlines(layout);
-  const box = [[x0, TOP, z0 - H], [edge, TOP, z0 - H], [edge, TOP, z0 + H], [x0, TOP, z0 + H]];
+  const { x0, z0, edge, notch: { a: nA, b: nB, half: N } } = P, H = WIDE / 2, shapes = outlines(layout);
+  // The expressway's outline: its south side west to east, in at each notch (plan), then its north side back.
+  const south = [[x0, -H], [nA, -H], [nA, -N], [nB, -N], [nB, -H], [edge, -H]], at = ([x, z]) => [x, TOP, z0 + z];
+  const box = [...south, ...south.map(([x, z]) => [x, -z]).reverse()].map(at);
   const bounds = (S) => { // an outline's sides and ends, as segments
     const ring = S ? [...S.L, ...[...S.R].reverse(), S.L[0]] : [...box, box[0]];
     return ring.slice(1).map((p, i) => [ring[i], p]);
+  };
+  const outer = (s) => { // each straight piece of one side (s 1: south, -1: north), with the way inward onto the deck
+    const pts = south.map(([x, z]) => [x, s * z]);
+    return pts.slice(1).map((b, i) => {
+      const a = pts[i], ref = a[0] === b[0] ? [a[0] === nA ? -1 : 1, 0] : [0, s];
+      return { line: [at(a), at(b)], ref: () => ref, self: null };
+    });
   };
   const walls = new Map([[null, bounds(null)], ...shapes.map((S) => [S, bounds(S)])]);
   const sides = layout.cross.flatMap((l) => [-1, 1].flatMap((s) => [['x', l.c + (s * l.w) / 2], ['z', l.c + (s * l.w) / 2]]));
   const open = (self, q) => (self ? openingAt(layout, self.D.deck, q) !== null : shapes.some((S) => Math.abs((heightOn(S, q) ?? Infinity) - TOP) < 1.2));
   // Every edge: its line, the way inward at each of its points, and whose edge it is (null: the expressway's).
   const edges = [
-    { line: [box[0], box[1]], ref: () => [0, 1], self: null },
-    { line: [box[3], box[2]], ref: () => [0, -1], self: null },
-    { line: [box[0], box[3]], ref: () => [1, 0], self: null },
+    ...outer(1), ...outer(-1),
+    { line: [at([x0, -H]), at([x0, H])], ref: () => [1, 0], self: null },
     ...shapes.flatMap((S) => ['L', 'R'].map((k) => ({ line: S[k], ref: (i) => [S.D.pts[i][0] - S[k][i][0], S.D.pts[i][2] - S[k][i][2]], self: S }))),
   ];
   const runs = [];
@@ -922,7 +954,8 @@ export function barriers(layout) {
 // unlanded ramp's low end at a street at its level), 'deck' (another deck within 1.2 m of its height: a fork, a join),
 // or null where it carries a parapet.
 export function openingAt(layout, d, q) {
-  if (onExpressway(layout, q)) return 'expressway';
+  const P = plan(layout);
+  if (onExpressway(layout, q) || (inNotch(P, q[0]) && Math.abs(q[2] - P.z0) < P.notch.half + 0.15)) return 'expressway'; // along a notch's edge: the expressway's parapet
   if (d.land === undefined && q[1] < 1.5 && inStreet(layout, q, (l) => l.w / 2)) return 'street';
   return outlines(layout).some((S) => S.D.deck !== d && Math.abs((heightOn(S, q) ?? Infinity) - q[1]) < 1.2) ? 'deck' : null;
 }
@@ -1088,7 +1121,7 @@ function centre(pts) {
 // on without stopping, waiting only for room ahead; at a merge they take turns, a ramp or slip waiting for a gap
 // (life.js merging). Each ramp also gives way to walkers where its low end crosses a sidewalk (walks).
 export function interchangeLanes(roads, layout, reach, dry = false) { // dry: only whether it would carry cars
-  const { links, nodes } = roads, { xs, z0, xa, edge, ramps, median, slips, west, mid } = plan(layout), lanes = STREETS.boulevard.lanes;
+  const { links, nodes } = roads, { xs, z0, xa, edge, notch, ramps, median, slips, west, mid } = plan(layout), lanes = STREETS.boulevard.lanes;
   const node = (x, z) => {
     const N = { key: `ix|${Math.round(x)}|${Math.round(z)}`, x, z, kinds: {}, walk: false, type: 'free', ins: [], outs: [] };
     nodes.push(N);
@@ -1127,14 +1160,19 @@ export function interchangeLanes(roads, layout, reach, dry = false) { // dry: on
   if (!W || !M || !like(-1) || !like(1) || [[-1, rIn.to[1]], [1, rLoopIn.to[1]], [1, rLoopOut.from[1]], [-1, rOut.from[1]]].some(([d, v]) => !street(d, v + z0))
     || slips.some((p) => !slipLane(p))) return dry ? false : roads;
   if (dry) return true;
-  // Inbound: three lanes from the haze to the edge, into one; a split for the right turn; the loop at its end.
-  const inEdge = node(edge + 40, z0 - LANE), split = node(rIn.from[1], z0 - LANE), end = node(rLoopIn.from[1], z0 - LANE);
+  // Inbound: the outer lane from the haze to the edge; there (inEdge) half its cars keep to it, the right turn's exit
+  // lane, to its top (split), and half, for the loop, move over to the middle lane past the notch (plan) and back
+  // into the outer lane after it (back), on to the loop at its end.
+  const inEdge = node(edge + 40, z0 - LANE), split = node(rIn.from[1], z0 - LANE), back = node(notch.a - 12, z0 - LANE), end = node(rLoopIn.from[1], z0 - LANE);
   lane(outer, -1, reach, edge + 60, { out: 'source', end: inEdge }); // one lane in for the ramps: what they can take
-  lane(outer, -1, edge + 20, split.x + 1, { start: inEdge, end: split });
-  lane(outer, -1, split.x - 1, end.x + 1, { start: split, end });
-  // Outbound: from the loop, past the right turn's join, to the edge, fanning out to three lanes into the haze.
-  const begin = node(rLoopOut.to[1], z0 + LANE), join = node(rOut.to[1], z0 + LANE), outEdge = node(edge + 40, z0 + LANE);
-  lane(outer, 1, begin.x + 1, join.x - 1, { start: begin, end: join });
+  lane(outer, -1, edge + 20, split.x + 1, { start: inEdge, end: split, share: 3 });
+  lane(1, -1, edge + 20, back.x + 12, { start: inEdge, end: back, share: 3 });
+  lane(outer, -1, back.x - 12, end.x + 1, { start: back, end });
+  // Outbound: from the loop in the outer lane, over to the middle lane before the notch (back) and on in it to the
+  // edge; the right turn comes up to the outer lane at its top (join), and both fan out to three lanes into the haze.
+  const begin = node(rLoopOut.to[1], z0 + LANE), up2 = node(notch.a - 12, z0 + LANE), join = node(rOut.to[1], z0 + LANE), outEdge = node(edge + 40, z0 + LANE);
+  lane(outer, 1, begin.x + 1, up2.x - 12, { start: begin, end: up2 });
+  lane(1, 1, up2.x + 12, edge + 20, { start: up2, end: outEdge });
   lane(outer, 1, join.x + 1, edge + 20, { start: join, end: outEdge });
   for (let k = 0; k < lanes.length; k++) lane(k, 1, edge + 60, reach, { out: 'sink', start: outEdge });
   // The inner lanes and the median ramps, to and from the boulevard at `west`.
@@ -1146,6 +1184,12 @@ export function interchangeLanes(roads, layout, reach, dry = false) { // dry: on
     pts: median[1].pts.map(([x, y, z]) => [x, y + 0.65, z]) });
   lane(0, 1, xa + 1, edge + 20, { start: up, end: outEdge });
   for (const L of W.ins) L.may = turnsAt(layout, L.axis, L.c, west.c, L.dir, L.k, L.kind) ?? lanesMay(L.kind, L.k, L.n);
+  // Its lights (life.js control, exchange item 022): the inbound median ramp comes down to them in one lane carrying
+  // half the highway's traffic in, straight on and left. With the usual split (15 s, then a 7 s left arrow) a car
+  // waiting there for the arrow held every car behind it through the whole green, and the queue stood back up the
+  // ramp's whole length. So the boulevard gets twice the usual green and no arrow: its lefts go in that green, giving
+  // way (each pulls to its wait point in the crossing, so the lane behind it goes on). The street across keeps the usual.
+  W.split = { x: [30, 0] };
   // Under the median ramps: no lights (the decks are too low for signal arms), the avenue has priority.
   M.type = 'priority';
   for (const L of M.ins) L.may = turnsAt(layout, L.axis, L.c, L.axis === 'x' ? mid.c : z0, L.dir, L.k, L.kind) ?? lanesMay(L.kind, L.k, L.n);
