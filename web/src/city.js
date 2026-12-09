@@ -219,6 +219,7 @@ export function buildCity(kit, snap) {
   const hqTiles = hq?.tiles ?? new Set();
   // The city lies straight: the market quarter's streets once wound (a district warp). Every builder still takes a
   // warp, (x, z, out) -> [dx, dz], now none.
+  layout.towerStage = stages.tower; // the plaza's tower (streets.js), built in stages (ADR-0022)
   const warp = (x, z, out) => ((out[0] = out[1] = 0), out), streets = buildStreets(kit, layout, root);
   if (layout.expressway) buildInterchange(kit, root, layout, snap); // the highway in on a viaduct, its ramps on the road land
   const signature = signatureTowers(snap), heavy = heavyTowers(snap, layout, signature), shops = storefrontTiles(snap), towers = new Map(), near = surroundings(snap, layout), detail = new Map(); // sector -> centre

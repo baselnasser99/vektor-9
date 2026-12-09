@@ -37,7 +37,7 @@ test('the floor height is the one the landmark floors were converted with', () =
 });
 
 test("TOWER_FLOORS is the telecom tower's top, where streets.js stands it", () => {
-  const base = Number(read('web/src/streets.js').match(/telecomTower\(kit, root, c, ([\d.]+), c\)/)[1]);
+  const base = Number(read('web/src/streets.js').match(/telecomTower\(kit, root, c, ([\d.]+), c[,)]/)[1]);
   assert.equal(Math.round((base + top('telecom_tower')) / F), rule('TOWER_FLOORS'));
 });
 

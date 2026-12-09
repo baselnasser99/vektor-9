@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { palette } from './palette.js';
 import { box, cyl, part } from './geometry.js';
-import { pipe } from './parts.js';
+import { pipe, towerCrane } from './parts.js';
 import { F } from './world.js';
 import { glslColor } from './atmosphere.js';
 import { facadeMaterial, facadeTime } from './facade.js';
@@ -18,7 +18,9 @@ import { REACTOR_PULSE } from './materials.js';
 // at its foot a hub with a portal, garages, a power yard and vent towers. Each mesh is named by its material role and
 // gets a palette material here; its "detail" node (rails, slats, small fittings) is drawn only near the camera
 // (userData.lod 'tower', city.js). Warm light first; cyan on one conduit and the info panels; steady red lamps.
-export function telecomTower(kit, root, x, y, z) {
+// stage (stages.js, ADR-0022): 1 the frame, 2 the shell, each its own model from the same script; until complete it
+// stands unlit, without its reactor glow, with the works (towerWorks) round it.
+export function telecomTower(kit, root, x, y, z, stage = 3) {
   // Its concrete catches a cold ice-blue rim where it turns away from the eye, so the landmark's silhouette reads
   // cool against the red sky; done in the shader, no light or geometry.
   const concrete = kit.concrete(palette.weatheredConcrete).clone();
@@ -55,12 +57,74 @@ export function telecomTower(kit, root, x, y, z) {
     // The floating halo round the crown, the horn fins' edges and the bands on the shaft: steady neon orange.
     rim: kit.glow(palette.neonOrange, 1.6),
   };
-  const g = kit.model('telecom_tower', roles);
+  if (stage < 3) { // not in use yet: no light in it, plain smoked glass
+    const dark = kit.steel(palette.charcoal, 0.6);
+    for (const role of ['interior', 'amber', 'white', 'cyan', 'ad', 'rim']) roles[role] = dark;
+    roles.glass = kit.glass(palette.smokedGlass);
+  }
+  const g = kit.model(towerModel(stage), roles);
   g.getObjectByName('detail').userData.lod = 'tower';
-  g.add(reactorGlow());
+  g.add(stage < 3 ? towerWorks(kit, stage) : reactorGlow());
   g.userData.rigid = true; // placed whole at the hub, where the warp is zero anyway: skip it for every vertex
   g.position.set(x, y, z);
   root.add(g);
+}
+
+// The model each stage loads (main.js loads only the one the snapshot's stage needs): the frame and the shell sit
+// beside the complete tower in its folder (tools/blender/telecom_tower.py, web/assets/models/telecom_tower).
+export const towerModel = (stage) => (stage < 3 ? `telecom_tower/telecom_tower_s${stage}` : 'telecom_tower');
+
+// The works round the tower being built, in its frame (code-built stand-ins for the Blender works kit, in a building
+// site's materials as tiles.js construction and the HQ's works): top[stage], the working level (stage 1: the frame
+// stops at the main mechanical level, 134 m; stage 2: the crown's upper slab, 210.7 m, where the control level and
+// the Reactor Crown are still to come); cage[stage], the scaffold round it [radius, foot, top, ledgers' spacing];
+// crane[stage], [where its mast stands (radius, angle in degrees), mast foot, mast height, scale, its turn]: stage 1's
+// stands on the island beside the tower and rises above the frame, its jib reaching in over the core; stage 2's on
+// the slab's centre, where the reactor will be; podium, stage 1's bare slab [radius, height] in place of the hub,
+// and the hoarding round the island [radius, height, panels].
+const TOWER_WORKS = Object.freeze({
+  top: [0, 134, 210.7], cage: [null, [13.5, 127, 136, 2], [17.4, 210.7, 216.7, 2]],
+  crane: [null, [23, 200, 0, 152, 1.5, -200], [0, 0, 210.7, 22, 1.4, 35]], podium: [21, 1.2], hoarding: [25, 2.4, 24],
+});
+
+// Stage 1: a bare podium slab, a hoarding round the island with a sodium band and two stacked site cabins inside it,
+// a climbing formwork cage with a work deck round the frame's top, a crane beside the tower. Stage 2: a scaffold ring
+// round the crown's slab, a crane on it. Steady work lights (glare) round the working level; the crane's red lamp.
+function towerWorks(kit, stage) {
+  const g = new THREE.Group(), scaffold = kit.steel(palette.sodium, 0.6), deck = kit.steel(palette.charcoal), work = kit.glow(palette.glare, 3);
+  const [r, foot, top, ledger] = TOWER_WORKS.cage[stage], n = Math.round((2 * Math.PI * r) / 3); // standards about 3 m apart
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * 2 * Math.PI, side = 2 * r * Math.sin(Math.PI / n), [cx, cz] = [r * Math.cos(a), r * Math.sin(a)];
+    part(g, box(0.3, top - foot, 0.3, 1), scaffold, cx, (foot + top) / 2, cz);
+    const [mx, mz] = [r * Math.cos(a + Math.PI / n), r * Math.sin(a + Math.PI / n)];
+    for (let y = foot + ledger; y <= top + 0.01; y += ledger) part(g, box(side + 0.3, 0.25, 0.25, 1), scaffold, mx, y, mz).rotation.y = -(a + Math.PI / n) + Math.PI / 2;
+    if (k % 4 === 0) part(g, box(0.8, 0.4, 0.4, 1), work, cx, top + 0.4, cz); // steady work lights along the top
+  }
+  const ring = new THREE.RingGeometry(r - 2.5, r + 0.6, 48);
+  ring.rotateX(-Math.PI / 2);
+  part(g, ring, deck, 0, foot + 0.05, 0); // the work deck round the working level
+  const [cr, ca, cy, mast, scale, turn] = TOWER_WORKS.crane[stage], crane = new THREE.Group();
+  crane.position.set(cr * Math.cos(THREE.MathUtils.degToRad(ca)), cy, cr * Math.sin(THREE.MathUtils.degToRad(ca)));
+  crane.rotation.y = THREE.MathUtils.degToRad(turn);
+  crane.name = 'crane';
+  towerCrane(kit, crane, 0, 0, 0, mast, scale);
+  g.add(crane);
+  if (stage === 1) {
+    const [pr, ph] = TOWER_WORKS.podium, [hr, hh, panels] = TOWER_WORKS.hoarding, wall = kit.steel(palette.charcoal), band = kit.glow(palette.sodium, 2);
+    part(g, cyl(pr, pr, ph, 48), kit.concrete(palette.gunmetal), 0, ph / 2, 0);
+    for (let k = 0; k < panels; k++) {
+      const a = ((k + 0.5) / panels) * 2 * Math.PI, w = 2 * hr * Math.sin(Math.PI / panels) + 0.1;
+      part(g, box(w, hh, 0.3, 1), wall, hr * Math.cos(a), hh / 2, hr * Math.sin(a)).rotation.y = -a + Math.PI / 2;
+      part(g, box(w + 0.1, 0.12, 0.4, 1), band, hr * Math.cos(a), hh, hr * Math.sin(a)).rotation.y = -a + Math.PI / 2;
+    }
+    const cabin = kit.steel(palette.gunmetal, 0.7), window = kit.glow(palette.warmWindow, 1);
+    for (const a of [0.35, -0.35].map((d) => d + Math.PI / 2)) for (const k of [0, 1]) {
+      const [x, z] = [(hr - 2.6) * Math.cos(a), (hr - 2.6) * Math.sin(a)];
+      part(g, box(7, 2.6, 2.5, 1), cabin, x, 1.3 + k * 2.7, z).rotation.y = -a + Math.PI / 2;
+      part(g, box(4, 0.8, 0.1, 0), window, x - 1.3 * Math.cos(a), 1.6 + k * 2.7, z - 1.3 * Math.sin(a)).rotation.y = -a + Math.PI / 2;
+    }
+  }
+  return g;
 }
 
 // The reactor's glow column: light rising out of the crater (tools/blender/telecom_tower.py build_reactor, its pool

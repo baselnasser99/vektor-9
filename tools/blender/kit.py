@@ -16,6 +16,7 @@ from mathutils import Matrix, Vector
 REPEAT = 4.0
 SMALL = 1.2  # LOD 1 drops parts smaller than this (m)
 LOD = 0  # 1: lighter variant (no detail group, halved segments, no small parts)
+CLIP = None  # a height (m, three.js y): parts are cut there (a model under construction, clip())
 
 # Preview materials (Blender only; the renderer replaces each by its name): (hex, metallic,
 # roughness, emission hex, emission strength, alpha, weathering: "streak" or "rust" or None).
@@ -191,6 +192,9 @@ def add(bm, role, matrix=None, detail=False, smooth_angle=None, project=True):
         if detail or size < SMALL:
             bm.free()
             return None
+    if CLIP is not None and not clip(bm, matrix or Matrix()):
+        bm.free()
+        return None
     uv = bm.loops.layers.uv.verify()
     if project:  # projectUV in geometry.js: along each face's main normal axis, in local metres
         for f in bm.faces:
@@ -217,6 +221,30 @@ def add(bm, role, matrix=None, detail=False, smooth_angle=None, project=True):
     bpy.context.scene.collection.objects.link(obj)
     parts.setdefault((role, detail), []).append(obj)
     return obj
+
+
+def clip(bm, matrix):
+    """Cut a part (local coordinates, placed by matrix) at the height CLIP, for a model under
+    construction: False if it lies wholly above; otherwise everything above is removed and the cut
+    closed with a flat cap facing up. Projected UVs come after, so the caps get them too."""
+    lo, hi = (f(((matrix @ v.co).y for v in bm.verts), default=0) for f in (min, max))
+    if lo >= CLIP - 1e-3:  # resting on the cut: not built yet
+        return False
+    if hi <= CLIP + 1e-3:
+        return True
+    inv = matrix.inverted()
+    up = (matrix.to_3x3().transposed() @ Vector((0, 1, 0))).normalized()  # world +y in local axes
+    cut = bmesh.ops.bisect_plane(
+        bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5,
+        plane_co=inv @ Vector((0, CLIP, 0)), plane_no=up, clear_outer=True,
+    )  # fmt: skip
+    edges = [e for e in cut["geom_cut"] if isinstance(e, bmesh.types.BMEdge) and e.is_boundary]
+    caps = bmesh.ops.holes_fill(bm, edges=edges, sides=0)["faces"]
+    for f in caps:
+        f.normal_update()
+        if f.normal.dot(up) < 0:
+            f.normal_flip()
+    return bool(bm.faces)
 
 
 def at(m, x, y, z):
@@ -376,10 +404,28 @@ def screen(role, w, h, m, detail=False):
     return add(bm, role, m, detail, project=False)
 
 
-def lamp(p, r=0.4):
+def uvsphere(u, v, r):
+    """bmesh.ops.create_uvsphere with its faces in a fixed order: the op gives the same vertices
+    every run but its faces in a different order, so exports were not repeatable (ADR-0020)."""
+    src = bmesh.new()
+    bmesh.ops.create_uvsphere(src, u_segments=u, v_segments=v, radius=r)
+    src.verts.index_update()
+    faces = []
+    for f in src.faces:
+        ids = [x.index for x in f.verts]
+        k = ids.index(min(ids))
+        faces.append(ids[k:] + ids[:k])  # same winding, lowest vertex first
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=8, v_segments=6, radius=r)
-    return add(bm, "red", Matrix.Translation(p), smooth_angle=80)
+    verts = [bm.verts.new(x.co) for x in src.verts]
+    for ids in sorted(faces):
+        bm.faces.new([verts[i] for i in ids])
+    src.free()
+    bm.normal_update()  # add() projects UVs along each face's normal
+    return bm
+
+
+def lamp(p, r=0.4):
+    return add(uvsphere(8, 6, r), "red", Matrix.Translation(p), smooth_angle=80)
 
 
 def rail(role, pts, h=1.1):

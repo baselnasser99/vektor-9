@@ -7,6 +7,8 @@ import { facadeClock } from './facade.js';
 import { ROOFTECH } from './rooftech.js';
 import { KIT_DETAIL } from './parts.js';
 import { HQ_MODELS } from './headquarters.js';
+import { towerModel } from './landmarks.js';
+import { landmarkStage } from './stages.js';
 import { hqEye } from './eye.js';
 import { hqFleet } from './aircars.js';
 import { buildCity, cityLayout } from './city.js';
@@ -45,7 +47,8 @@ if (view?.length === 6 && view.every(Number.isFinite)) {
   controls.update();
 }
 
-const kit = await loadKit(renderer, [...ROOFTECH, ...HQ_MODELS, 'telecom_tower', 'train_station', 'storefront', 'storefront_l',
+// Only the tower model the snapshot's stage draws (ADR-0022): the frame, the shell or the complete tower.
+const kit = await loadKit(renderer, [...ROOFTECH, ...HQ_MODELS, towerModel(landmarkStage(snap).tower), 'train_station', 'storefront', 'storefront_l',
   'shop_stalls', 'shop_counter', 'shop_frame', 'shop_arcade',
   'skybridge_bay', 'skybridge_window', 'skybridge_end', 'billboard_tower', 'billboard_wide', 'billboard_blade',
   'corp_pylon', 'corp_band', 'corp_crown', 'holo_roof', 'holo_wall', 'flagship_extension', 'flagship_lift', 'flagship_lift_top',

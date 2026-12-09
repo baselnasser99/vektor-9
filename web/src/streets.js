@@ -689,7 +689,7 @@ function stall(kit, g, kind, color, r, m) {
 // are paved squares outside the ring road, kerbed along it, with trees. The tower and its hub stand on the island.
 const ISLAND = 26;
 const RING_OUT = ISLAND + 1.2 + STREETS.boulevard.lanes.at(-1) + 2.1; // the ring road's outer kerb
-function plaza({ kit, root, paint }, hub) {
+function plaza({ kit, root, paint, layout }, hub) {
   const { c, w } = hub, lanes = STREETS.boulevard.lanes, R = RING_OUT, near = kerbOf(hub), far = w / 2 + HUB * TILE;
   for (let k = 1; k < lanes.length; k++) { // dashed rings between the circling lanes
     const r = ISLAND + 1.2 + (lanes[k - 1] + lanes[k]) / 2;
@@ -718,7 +718,7 @@ function plaza({ kit, root, paint }, hub) {
     }
     for (const [x, z] of [[far - 6, far - 6], [far - 6, far - 16], [far - 16, far - 6]]) tree(kit, root, c + sx * x, c + sz * z, 7);
   }
-  telecomTower(kit, root, c, 0.4, c);
+  telecomTower(kit, root, c, 0.4, c, layout.towerStage); // its stage (city.js; none: complete)
 }
 
 // Blocks: between every two corridors each way, a raised slab of paving out to the kerbs (the sidewalks are its
