@@ -89,13 +89,15 @@ for (const [tick, snap] of ROADS) {
   layout.gateRoad = built.gateRoad; // as main.js hands it over
   const desert = buildDesert(kit, built.edge, built.lines, () => {}, layout), out = built.roads.links.filter((L) => L.out);
   desert.updateMatrixWorld(true); // the bay stands at sea level (its own transform), for the rays below
-  const gate = out.filter((L) => L.gate), carried = out.some((L) => !L.gate); // the interchange carries cars
+  // The young link's lanes at the open city (on from the East Gate's checkpoint, and out to the haze), and whether
+  // the interchange carries cars (its lanes come in from the haze). The checkpoint's own lanes: out 'gate'.
+  const gate = out.filter((L) => L.gate && L.out !== 'source'), carried = out.some((L) => L.out === 'source' && !L.gate);
   const ramp = built.gateRoad && linkRamp(built.edge, built.gateRoad.from);
 
   test(`tick ${tick}: one road in, the bridge (${carried ? 'into the interchange' : 'down to the young link'}), and nothing else leaves town`, () => {
     assert.ok(out.length > 0, 'some lanes out of town: never a city without a road in');
     assert.equal(built.expressway, carried, 'the interchange drawn exactly when it carries cars');
-    for (const L of out) assert.ok(L.axis === 'x' && Math.abs(L.c) < 1 && (L.out === 'sink' ? L.to : L.from) === REACH, `lane out ${L.axis} ${L.c} ${L.out}`);
+    for (const L of out) assert.ok(L.axis === 'x' && Math.abs(L.c) < 1 && (L.out === 'gate' || (L.out === 'sink' ? L.to : L.from) === REACH), `lane out ${L.axis} ${L.c} ${L.out}`);
     for (const L of out.filter((L) => L.out === 'source')) assert.ok(L.dir < 0, "cars come in only from the bridge's far end");
     assert.equal(gate.length, carried ? 0 : 4, 'the young link: two lanes each way, until the interchange carries cars');
     assert.equal(built.gateRoad === undefined, carried, 'gateRoad only with the young link');
@@ -128,7 +130,11 @@ for (const [tick, snap] of ROADS) {
 
   test(`tick ${tick}: every road out of town connected at both ends in the lane graph`, () => {
     for (const L of out) {
-      const town = L.out === 'sink' ? L.start : L.end; // its end in town; the far end is the horizon (REACH)
+      if (L.out === 'gate') { // the checkpoint's: joined at both ends
+        assert.ok(L.start && L.end, `checkpoint lane at ${L.at}: joined at both ends`);
+        continue;
+      }
+      const town = L.out === 'sink' ? L.start : L.end; // its end in town (or the checkpoint's split); the far end is the horizon (REACH)
       assert.ok(town, `lane out (k ${L.k}, ${L.out}) joined in town`);
       if (L.out === 'source') assert.ok(L.moves?.length > 0, `lane in (k ${L.k}) leads on`);
       else assert.ok(built.roads.links.some((I) => (I.moves ?? []).some((mv) => mv.out === L)), `lane out (k ${L.k}) reached`);
@@ -153,7 +159,7 @@ for (const [tick, snap] of ROADS) {
     assert.ok(R.ins.some((L) => city(L) && L.dir > 0) && R.outs.some((L) => city(L) && L.dir < 0), "the boulevard's lanes on, at the node");
     assert.ok([...R.ins, ...R.outs].some((L) => L.axis === 'z'), 'a street across it');
     const into = (L, move) => roads.links.some((I) => I.end === R && (I.moves ?? []).some((mv) => mv.out === L && (!move || mv.move === move)));
-    for (const L of gate.filter((L) => L.out === 'source')) assert.ok(L.moves?.length > 0, `link lane in (k ${L.k}) has moves`);
+    for (const L of gate.filter((L) => L.out === 'gate')) assert.ok(L.moves?.length > 0, `link lane in (k ${L.k}) has moves`);
     for (const L of gate.filter((L) => L.out === 'sink')) assert.ok(into(L), `link lane out (k ${L.k}) reached`);
     assert.ok(gate.some((L) => L.out === 'sink' && into(L, 'straight')), 'the boulevard straight on into the link');
     // The open city's asphalt reaches the link's start, across the boulevard's whole carriageway.

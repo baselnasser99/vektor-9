@@ -1,5 +1,6 @@
 // The checkpoint on the city's one road in, on +x: the East Gate on the bridge where the plateau ends, at every stage
-// (landform.js gate; eastGate: gantry, canopy, three booths). Lane paint and reflectors along the bridge and the young
+// (landform.js gate; eastGate: gantry, canopy, four booths, inbound booth islands; cars stop at the inbound booths
+// for their check: desert.js checkpointLanes, life.js, which draws the arms that lift for them). Lane paint and reflectors along the bridge and the young
 // link (desert.js): lanePaint, reflectors.
 // Decoration only (ADR-0002): cars pass at speed (nothing here is in the road graph; its behaviour is item 022),
 // every part stands clear of the lanes, and nothing is random, so every load and seed builds the same.
@@ -24,6 +25,11 @@ const DIVIDERS = lanes.slice(1).map((l, k) => (l + lanes[k]) / 2); // 5.0 and 8.
 export const MESSAGES = { in: ['VEKTOR-9', 'CITY LIMIT'], out: ['OUTLANDS', 'NO SERVICES'] };
 export const CANOPY = { z0: 18, z1: 30, under: 5.8 }; // over the booths, on columns in the median and on the shoulders
 export const GANTRY = 40, BOOTH = 24, BARRIER = 28, LAMPS = [12, 36];
+// The inbound booth lanes under the canopy (exchange item 022, step 2), across the deck from its centre line (local
+// +x, the inbound side): three, the deck's inbound lanes' count, each 3.25 m, on two booth islands (ISLANDS, 1.05 m
+// wide) and the median, clear of the canopy's columns, each with its booth on its left, the driver's side. A car stops with its nose on its booth's
+// stop line (STOP, along local z), an arm 2 m on (ARM, life.js lifts it); the road graph: desert.js checkpointLanes.
+export const BOOTHS = [3.55, 7.9, 12.25], ISLANDS = [5.725, 10.075], ISLAND = [12, 34, 1.05], STOP = 22.5, ARM = 20.5;
 
 // The East Gate's frame: on +x at the gate (landform.js), y the road's top there, turned so local +z runs outward.
 export const gateFrame = (edge, y) => ({ id: 'x+', axis: 'x', sign: 1, start: gate(edge), y, turn: Math.PI / 2 });
@@ -31,20 +37,23 @@ export const gateFrame = (edge, y) => ({ id: 'x+', axis: 'x', sign: 1, start: ga
 // Lane paint along local z from a to b in frame g (y: the surface's top) for n lanes each way (the boulevard's, from
 // the median out): edge lines, the median's two lines and dashed dividers, DASH m every GAP + DASH m, as a highway's
 // (fewer, longer dashes than the streets' so they read as lines far off), at fixed places along the road: phase,
-// where z = 0 lies along it (so pieces laid one after another carry one rhythm). In the paint out of town (gateMats).
+// where z = 0 lies along it (so pieces laid one after another carry one rhythm). quiet: [z0, z1], where the inbound
+// side's dividers are left out (the checkpoint's booth lanes run there). In the paint out of town (gateMats).
 export const DASH = 6, PERIOD = 18;
-export function lanePaint(g, paint, a, b, y, n = lanes.length, phase = 0) {
+export function lanePaint(g, paint, a, b, y, n = lanes.length, phase = 0, quiet = null) {
   const len = b - a, mid = (a + b) / 2;
   for (const s of [-1, 1]) {
     for (const x of [lanes[n - 1] + LANE, INNER]) part(g, slab(0.15, 0.02, len), paint, s * x, y + 0.01, mid);
     for (const x of DIVIDERS.slice(0, n - 1)) for (let k = Math.floor((a + phase) / PERIOD); k * PERIOD - phase < b; k++) {
       const z0 = Math.max(a, k * PERIOD - phase), z1 = Math.min(b, k * PERIOD - phase + DASH);
+      if (s > 0 && quiet && z1 > quiet[0] && z0 < quiet[1]) continue;
       if (z1 - z0 > 0.2) part(g, box(0.15, 0.02, Math.round((z1 - z0) * 100) / 100, 0), paint, s * x, y + 0.01, (z0 + z1) / 2);
     }
   }
 }
 
-// The checkpoint in frame g (see above). m: the materials.
+// The checkpoint in frame g (see above). m: the materials. Inbound, the booth lanes on their islands; the arms there
+// and their lamps move, so life.js draws them (checkpoints). Outbound, a shoulder booth and raised arms.
 function checkpoint(kit, g, m) {
   // Gantry over the carriageway, the interchange's Blender gantry squeezed onto the deck (legs at +-14.5 m): the
   // inbound face (+z, its `panel` over the inbound lanes) welcomes, the outbound one warns.
@@ -71,22 +80,26 @@ function checkpoint(kit, g, m) {
   for (let z = z0 + 2; z <= z1 - 2; z += 2) part(canopy, box(2 * HALF - 2, 0.04, 0.15, 0), m.light, 0, under - 0.02, z).castShadow = false;
   for (const x of [-6.6, 6.6]) part(canopy, new THREE.CircleGeometry(6, 20), m.pool, x, 0.04, (z0 + z1) / 2).rotation.x = -Math.PI / 2;
 
-  // Booths (the court's kiosk, ADR-0020), baked here rather than instanced: one in the median, one on each shoulder,
-  // their service slots facing the lanes. No sign, no door on the lane side, no boom (the barriers stand apart).
+  // Booths (the court's kiosk, ADR-0020), baked here rather than instanced: one in the median, one on each inbound
+  // booth island, one on the outbound shoulder, their service slots toward the lanes they serve. No sign, no door on
+  // the lane side, no boom (the arms stand apart). The islands: raised kerbs either side of the middle booth lane.
   const roles = { base: m.slate, frame: m.steel, panel: m.steel, glass: m.steel, canopy: m.slate, door_l: m.steel, door_r: m.steel,
     lit: m.light, lamp: m.light, boom: m.white, stripe: m.red, sign: m.steel };
-  for (const [x, turn] of [[0, Math.PI / 2], [HALF - 1.7, -Math.PI / 2], [-(HALF - 1.7), Math.PI / 2]]) {
+  const [i0, i1, iw] = ISLAND;
+  for (const x of ISLANDS) part(g, box(iw, 0.18, i1 - i0, 0), m.slate, x, 0.09, (i0 + i1) / 2).userData.gate = 'island';
+  for (const [x, turn] of [[0, Math.PI / 2], ...ISLANDS.map((x) => [x, Math.PI / 2]), [-(HALF - 1.7), Math.PI / 2]]) {
     const k = kit.model('kit-detail/kiosk', roles);
     for (const slot of ['sign', 'boom', 'stripe', 'door_l']) k.getObjectByName(slot)?.removeFromParent();
-    k.position.set(x, 0, BOOTH);
+    k.position.set(x, x > 0 ? 0.18 : 0, BOOTH); // on its island
+    if (x > 0) k.scale.z = (ISLAND[2] - 0.01) / 2.3; // narrowed to its island (the kiosk is 2.3 m deep): an attendant's booth
     k.rotation.y = turn;
     k.userData.gate = 'booth';
     g.add(k);
   }
 
-  // Raised barriers: a post and an arm standing straight up, white with red bands, at the shoulders and either side
-  // of the median.
-  for (const x of [-(HALF - 2.8), -1.1, 1.1, HALF - 2.8]) {
+  // Outbound, raised barriers: a post and an arm standing straight up, white with red bands, at the shoulder and by
+  // the median.
+  for (const x of [-(HALF - 2.8), -1.1]) {
     const b = new THREE.Group();
     b.position.set(x, 0, BARRIER);
     b.userData.gate = 'barrier';
@@ -95,12 +108,12 @@ function checkpoint(kit, g, m) {
     for (let k = 0; k < 4; k++) part(b, box(0.12, 0.8, 0.12, 0), k % 2 ? m.red : m.white, 0, 1.0 + 0.4 + k * 0.8, 0);
   }
 
-  // Bollards along the median and the shoulders' lane edges, clear of the booths, columns and barriers.
+  // Bollards along the median and the outbound shoulder's lane edge, clear of the booths, columns and barriers.
   const keep = (z) => Math.abs(z - BOOTH) > 2 && Math.abs(z - BARRIER) > 0.8 && Math.abs(z - (z0 + 1)) > 0.8 && Math.abs(z - (z1 - 1)) > 0.8;
   const post = cyl(0.12, 0.12, 0.9, 8), band = cyl(0.13, 0.13, 0.12, 8);
   for (let z = 12; z <= 36; z += 2) {
     if (!keep(z)) continue;
-    for (const x of [0, -(EDGE + 0.5), EDGE + 0.5]) {
+    for (const x of [0, -(EDGE + 0.5)]) {
       const b = new THREE.Group();
       b.position.set(x, 0, z);
       b.userData.gate = 'bollard';

@@ -15,6 +15,11 @@ const GAP = 25; // m: a ramp or slip waits while a moving car on the other lane 
 const PATIENCE = 4; // s a ramp or slip waits for that gap before it zips in
 const FRESH = 0.6; // s a walker's step on a crossing stays fresh for the cars giving way (as at zebras)
 const YIELD = 5; // s a car gives way to walkers at a ramp crossing before the next ones let it go
+const LIFT = 1.2; // s an arm at the East Gate's booths takes to lift or lower (no flashing: a steady sweep)
+const PICK = 40; // m short of the booth lanes where a car picks the one with the shortest queue
+// The East Gate's check (exchange item 022, step 2): 3 to 8 s, from the car's own number and how often it has been
+// checked, so the same car on the same visit always takes as long, and the booths never keep step.
+export const checkTime = (c) => 3 + 5 * fract(Math.sin(c.id * 12.9898 + (c.visits ?? 0) * 78.233) * 43758.5453);
 const fract = (v) => v - Math.floor(v);
 
 // One controller per lit crossing (streets.js roadNet nodes of type 'signal' and 'round'), shared by its cars,
@@ -258,9 +263,11 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     registry.set(N.key, N);
     N.box = new Set(); // cars on its connectors now
     N.holder = null; // at a crossing without lights: the one car allowed in
-    if (!['yield', 'free', 'priority'].includes(N.type)) control(N);
+    if (!['yield', 'free', 'priority', 'booth'].includes(N.type)) control(N);
+    if (N.type === 'booth') Object.assign(N, { arm: 0, lift: null }); // its arm down, no car let go
   }
   paths(roads, warp, hub);
+  const booths = nodes.filter((N) => N.type === 'booth'); // the East Gate's (desert.js checkpointLanes)
   rampWalks.clear();
   rampWaits.clear();
   for (const L of links) for (const w of L.walks ?? []) rampWalks.set(w.key, [...(rampWalks.get(w.key) ?? []), [L, w]]);
@@ -280,7 +287,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     const n = Math.floor(L.edge.len / (EVERY[L.kind] * (L.out ? 1.6 : TOWN)) + rand());
     for (let k = 0; k < n; k++) {
       const d = L.edge.len * (1 - (k + 0.5 + rand() * 0.3) / Math.max(n, 1)); // front first, spread back along it
-      const car = { edge: L.edge, link: L, d, v: 0, speed: 9 + rand() * 7, choice: choose(L), cleared: false, stopped: 0, placed: -1 };
+      const car = { id: cars.length, edge: L.edge, link: L, d, v: 0, speed: 9 + rand() * 7, choice: choose(L), cleared: false, stopped: 0, placed: -1 };
       L.edge.cars.push(car);
       cars.push(car);
     }
@@ -372,6 +379,13 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     const ahead = N.type === 'signal' ? [...N.box].filter((b) => b.choice.out === mv.out).length * (CAR + 2) : 0;
     if ((last && last.d < CAR + 4 + ahead) || (inBox && inBox.d < CAR + 3)) return false; // no room beyond: never block the crossing
     if (N.type === 'free') return N.ins.length < 2 || merging(c, L, mv.out, N); // a split goes on; a merge takes turns
+    if (N.type === 'booth') { // the East Gate: stopped on its line for its check (checkTime), then once its arm is up
+      if (dist > 0.6 || c.v > 0.3) return false;
+      c.checkFrom ??= t;
+      if (t - c.checkFrom < checkTime(c) || (N.lift && N.lift !== c)) return false;
+      N.lift = c;
+      return N.arm >= 1;
+    }
     if (mv.move !== 'straight' && t - (zebraUse.get(`${N.key}|${mv.out.axis}`) ?? -1e9) < 0.6) return false; // walkers on the zebra it turns across
     if (N.type === 'priority') { // under the median ramps: the avenue goes on; the side street waits for a gap in it
       if (WIDE.has(L.kind)) return true;
@@ -380,6 +394,9 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     }
     if (N.type === 'yield') {
       if (c.stopped < 0.8 || N.holder || N.box.size) return false; // stop, look, one at a time
+      // Of cars at their lines waiting for room in the same lane out, the one waiting longest goes first: else a lane
+      // that always loses the race for the room as it opens starves (81|-429 on the v3 seed 7 fixture: 6 min).
+      if (N.ins.some((O) => { const f = O === L ? null : O.edge.cars[0]; return f?.choice?.out === mv.out && f.stopped > c.stopped && O.edge.len - f.d - CAR / 2 - 0.3 - (O.hold ?? 0) < 1; })) return false;
       N.holder = c;
       return true;
     }
@@ -391,6 +408,9 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       for (const b of N.box) {
         if ((b.edge.from.axis !== L.axis && b.choice.move === 'left') || (b.edge.from.axis === L.axis && b.edge.from.dir === L.dir && b.d < (b.edge.clears?.get(mv.edge) ?? -1))) return false;
         if (N.lead && mv.move !== 'left' && b.edge.from.dir !== L.dir && b.choice.move === 'left' && !b.held) return false;
+        // Nor while an oncoming car in it turns into the same lane out (a left and the other way's right into one lane:
+        // 293|-80 on the v3 seed 7 fixture, its left committed in the amber).
+        if (b.edge.from.axis === L.axis && b.edge.from.dir !== L.dir && b.choice.out === mv.out) return false;
       }
       for (const I of N.ins) {
         const f = I.edge.cars[0];
@@ -445,6 +465,11 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   const tick = (dt) => {
     dt = Math.min(dt, 0.1); // a stalled tab must not jump cars through each other
     t += dt;
+    for (const N of booths) { // the arms: up while a car let go has not cleared it, else down
+      const c = N.lift, stub = N.outs[0].edge;
+      if (c && c.edge !== N.ins[0].edge && !N.box.has(c) && !(c.edge === stub && c.d < CAR / 2 + 0.5)) N.lift = null;
+      N.arm = Math.max(0, Math.min(1, N.arm + (N.lift ? 1 : -1) * (dt / LIFT)));
+    }
     for (const E of edges) {
       if (!E.cars.length) continue; // most connectors are empty most of the time
       E.cars.forEach((c, i) => {
@@ -457,7 +482,14 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
           const L = E.link;
           if (L?.end && !c.cleared) {
             const dist = E.len - c.d - CAR / 2 - 0.3 - (L.hold ?? 0); // to where its nose meets the stop line (at a merge, its wait)
-            if (dist < 4 && mayGo(c, L, dist, t)) c.cleared = true;
+            if (L.end.booths && !c.picked && E.len - c.d < PICK) { // the booth lane with the shortest queue
+              c.picked = true;
+              c.choice = L.moves.reduce((b, mv) => (mv.out.edge.cars.length + mv.edge.cars.length < b.out.edge.cars.length + b.edge.cars.length ? mv : b));
+            }
+            if (dist < 4 && mayGo(c, L, dist, t)) {
+              c.cleared = true;
+              if (L.end.type === 'booth') c.visits = (c.visits ?? 0) + 1;
+            }
             else room = Math.min(room, Math.max(0, dist));
           }
         }
@@ -497,7 +529,8 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       if (next.link) {
         c.link = next.link;
         c.choice = choose(next.link);
-        c.cleared = c.held = false;
+        c.cleared = c.held = c.picked = false;
+        c.checkFrom = undefined;
       } else next.node.box.add(c);
     }
     moved.length = 0;
@@ -507,8 +540,45 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   onFrame(tick);
   for (const mesh of meshes) mesh.frustumCulled = false; // cars move far from where the meshes were created
   const g = new THREE.Group();
-  g.add(...meshes, signals(kit, roads, warp, onFrame, () => t), parkedCars(kit, geo, parked));
+  g.add(...meshes, signals(kit, roads, warp, onFrame, () => t), parkedCars(kit, geo, parked), arms(kit, booths, onFrame));
   g.userData.clock = () => t; // the lights' time, for the pedestrian signals (walkLight)
+  return g;
+}
+
+// The East Gate's booth arms (exchange item 022, step 2; gateway.js draws the rest): for each booth lane a post on the
+// lane's left kerb (its island or the median) with an arm across the lane, white with red bands, that lifts while a
+// checked car goes (life.js tick: N.arm, 0 down to 1 up, a steady sweep of LIFT s) and lowers behind it, and a
+// steady lamp on the post, red while the arm is down and green while it is up: the arm's position says it as well as
+// the colour. Never flashing.
+function arms(kit, booths, onFrame) {
+  const g = new THREE.Group(), white = kit.steel(palette.armorWhite, 0.6), red = kit.steel(palette.deepRed, 0.7), post = kit.steel(palette.charcoal, 0.6);
+  const stop = kit.glow(palette.crimson, 6), go = kit.glow(palette.signalGreen, 3), LONG = 3.2;
+  const set = booths.map((N) => {
+    const { arm: x, off, y } = N.booth, z = -(off - 1.75), b = new THREE.Group();
+    b.userData.gate = 'arm';
+    g.add(b);
+    part(b, box(0.3, 1.1, 0.3, 0), post, x, y + 0.55, z);
+    const pivot = new THREE.Group();
+    pivot.position.set(x, y + 1.0, z);
+    b.add(pivot);
+    part(pivot, box(0.12, 0.12, LONG, 0), white, 0, 0, -LONG / 2 - 0.2); // across the lane, away from the kerb
+    for (const k of [0.25, 0.6]) part(pivot, box(0.13, 0.13, 0.4, 0), red, 0, 0, -0.2 - LONG * k);
+    const lamps = [stop, go].map((mat) => {
+      const l = part(b, box(0.2, 0.2, 0.2, 0), mat, x + 0.2, y + 1.25, z);
+      l.castShadow = false;
+      return l;
+    });
+    return { N, pivot, lamps };
+  });
+  const draw = () => {
+    for (const { N, pivot, lamps } of set) {
+      pivot.rotation.x = (N.arm * Math.PI) / 2;
+      lamps[0].visible = N.arm < 0.5;
+      lamps[1].visible = N.arm >= 0.5;
+    }
+  };
+  draw();
+  onFrame(draw);
   return g;
 }
 

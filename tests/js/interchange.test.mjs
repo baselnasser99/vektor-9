@@ -174,6 +174,13 @@ const quiet = (f) => {
   }
 };
 const lineOf = (I) => I.edge.len - CAR / 2 - 0.3 - (I.hold ?? 0); // where a car's centre stands at lane I's wait line
+// The lane out of merge N that most of its lanes in run into, and those lanes in (at the East Gate's merge each booth
+// lane runs only into its nearest lane on: desert.js checkpointLanes).
+const into = (O, I) => I.moves.some((m) => m.out === O);
+const busiest = (N) => {
+  const O = N.outs.reduce((b, o) => (N.ins.filter((I) => into(o, I)).length > N.ins.filter((I) => into(b, I)).length ? o : b));
+  return [O, N.ins.filter((I) => into(O, I))];
+};
 
 describe('merge scenarios (seed 7, every merge)', () => {
   const merges = (snap = snapshot(7)) => {
@@ -185,8 +192,8 @@ describe('merge scenarios (seed 7, every merge)', () => {
     const { C, list } = merges();
     const cars = list.map((N) => {
       empty(N);
-      const O = N.outs[0];
-      return [N, N.ins.map((I) => put(I, O, Math.max(1, lineOf(I) - 12), 8))];
+      const [O, ins] = busiest(N);
+      return [N, ins.map((I) => put(I, O, Math.max(1, lineOf(I) - 12), 8))];
     });
     let worst = 0;
     C.run(40, () => {
@@ -202,12 +209,13 @@ describe('merge scenarios (seed 7, every merge)', () => {
     // Merges that share no lane with another (one merge's lane out can be the next one's lane in), so emptying and
     // blocking one does not disturb another.
     const lanes = (N) => [...N.ins, ...N.outs];
-    const apart = list.filter((N) => !list.some((M) => M !== N && lanes(M).some((L) => lanes(N).includes(L))));
+    // Not the East Gate's split (N.booths): its cars take whichever booth lane has the shortest queue, so a blocked one is passed by.
+    const apart = list.filter((N) => !N.booths && !list.some((M) => M !== N && lanes(M).some((L) => lanes(N).includes(L))));
     assert.ok(apart.length >= 4, `only ${apart.length} merges stand apart`);
     const setup = apart.map((N) => {
       empty(N);
-      const O = N.outs[0], blocker = put(O, O.moves?.[0]?.out, CAR + 1, 0, 0); // parked just past the merge
-      const queued = N.ins.flatMap((I) => [0, 1, 2].map((k) => put(I, O, Math.max(1, lineOf(I) - 2 - k * (CAR + 2.5)), 0)));
+      const [O, ins] = busiest(N), blocker = put(O, O.moves?.[0]?.out, CAR + 1, 0, 0); // parked just past the merge
+      const queued = ins.flatMap((I) => [0, 1, 2].map((k) => put(I, O, Math.max(1, lineOf(I) - 2 - k * (CAR + 2.5)), 0)));
       return { N, O, blocker, queued };
     });
     let worst = 0, entered = 0;

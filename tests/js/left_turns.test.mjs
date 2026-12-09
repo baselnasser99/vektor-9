@@ -30,9 +30,17 @@ const BEFORE = {
 // into a short oncoming lane (life.js feeding: the known overlap at (293, -80) is gone). Before (021, 15fa818):
 // seed 7 { long 9, leftLong 9, over150 3, longest 188.5, throughput 81.4 }, seed 3 { long 20, leftLong 20, over150 0,
 // longest 135.7, throughput 80.4 }; stuck none and overlaps 0 on both.
+// Re-pinned with exchange item 022, step 2 (the East Gate's checkpoint): every car in off the bridge stops 3 to 8 s
+// at a booth, which changes when cars arrive in town; on seed 7 that tipped the one-way's T-junction onto the north
+// ring road (81|-429) into a lock-up, a left turner starved for 6 min while the ring's cars always took the room
+// first. At a crossing without lights the car waiting longest for room in the same lane out now goes first, and at
+// lights no car goes in while an oncoming one in the crossing turns into its lane out (293|-80: a left committed in
+// the amber and the other way's right, into one lane). Before (022 step 1, 8f344e6): seed 7 { long 12, leftLong 7,
+// over150 1, longest 222.2, throughput 87.7 }, seed 3 { long 28, leftLong 12, over150 1, longest 174.6, throughput
+// 75.8 }; overlaps 0 and stuck none on both. With the checkpoint alone, seed 7 locked up (6 stuck at 81|-429).
 const ORIGIN = {
-  'sim-v3-seed7-t288.json.gz': { long: 12, leftLong: 7, over150: 1, longest: 222.2, stuck: [], throughput: 87.7, overlaps: 0 },
-  'sim-v3-seed3-t288.json.gz': { long: 28, leftLong: 12, over150: 1, longest: 174.6, stuck: [], throughput: 75.8, overlaps: 0 },
+  'sim-v3-seed7-t288.json.gz': { long: 11, leftLong: 7, over150: 0, longest: 105.9, stuck: [], throughput: 88.0, overlaps: 0 },
+  'sim-v3-seed3-t288.json.gz': { long: 13, leftLong: 3, over150: 0, longest: 140.3, stuck: [], throughput: 79.5, overlaps: 0 },
 };
 
 for (const [name, base] of Object.entries(BEFORE)) {

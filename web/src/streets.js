@@ -356,8 +356,8 @@ export function laneMoves(roads) {
     }
   }
   for (const N of nodes) for (const I of N.ins) {
-    if (N.type === 'free') { // the interchange: on along the road or onto a ramp, no stopping
-      I.moves = N.outs.map((O) => ({ move: O.ramp ? 'right' : 'straight', out: O }));
+    if (N.type === 'free') { // the interchange: on along the road or onto a ramp, no stopping (onto: only those, desert.js checkpointLanes)
+      I.moves = N.outs.filter((O) => !I.onto || I.onto.includes(O)).map((O) => ({ move: O.ramp ? 'right' : 'straight', out: O }));
       continue;
     }
     const options = N.outs.map((O) => ({ O, m: moveOf(I, O) })).filter(({ m }) => m && !(N.type === 'round' && m === 'left') && (!I.may || I.may.includes(m)));
