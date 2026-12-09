@@ -8,7 +8,7 @@ import { market } from './market.js';
 import { building, familyOf, massingVariant } from './families.js';
 import { mergeByMaterial } from './merge.js';
 import { LOOK_STEP, VARIANT_STEP, facadeVariant, lightingIdentity } from './facade.js';
-import { buildStreets } from './streets.js';
+import { buildStreets, carriesInterchange } from './streets.js';
 import { exoframe, flagship, retrofit, roofworks } from './landmarks.js';
 import { railGround, railway, verge, works } from './terrain.js';
 import { parkPlan, parks } from './parks.js';
@@ -112,7 +112,7 @@ export function cityLayout(snap) {
   layout.openTile = (col, row) => layout.openBlock(Math.floor(col / HALF), Math.floor(row / HALF));
   layout.openAt = (x, z) => layout.openTile(tileAt(x), tileAt(z)); // a point (unwarped)
   // The interchange is in the plan (planned) but drawn, with its expressway, ramps and lanes (expressway), only once
-  // every block holding its road tiles is open.
+  // every block holding its road tiles is open, and (cityPlan) once it carries cars.
   layout.planned = layout.expressway;
   layout.expressway &&= snap.tiles.every((t, i) => t.k !== 'road' || layout.openTile(i % n, Math.floor(i / n)));
   layout.reached = (l, axis, u0, u1 = u0) => {
@@ -210,6 +210,8 @@ export function cityPlan(snap) {
   if (hq && ![...hq.tiles].every((i) => layout.openTile(i % n, Math.floor(i / n)))) hq = null; // not until the city reaches all of its site (ADR-0021)
   if (hq) layout.cut = hqCut(layout, hq);
   layout.plan = masterplan(snap, layout, hq);
+  // The interchange is drawn only once it carries cars (021, round 3): no ramp is drawn that leads nowhere.
+  if (layout.expressway && !carriesInterchange(layout)) layout.expressway = false;
   return { layout, hq };
 }
 
@@ -365,6 +367,8 @@ export function buildCity(kit, snap) {
   const details = city.userData.lods.map((g) => ({ group: g, at: detail.get(g.userData.lod) }));
   return { city, details, warp, rail, hub: streets.hub, roads: streets.roads, parked, lines: streets.lines, edge: streets.hi,
     benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, crowns: crowned, stages,
+    gateRoad: layout.gateRoad, // the young link, from the open city (streets.js roadNet), until the interchange carries cars
+    expressway: layout.expressway, // whether the interchange is drawn (cityPlan: only once it carries cars)
     // hq: the headquarters in use, for its eye, hovercars and people (main.js); none while it is being built (ADR-0022).
     hq: hq && stages.hq === 3 && { x: hq.x, z: hq.z, heading: hq.heading, sector: hq.sector, street: hq.street } };
 }

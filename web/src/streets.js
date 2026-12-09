@@ -11,19 +11,38 @@ import { telecomTower } from './landmarks.js';
 import { streetLamp, tree } from './parts.js';
 import { radialTexture } from './textures.js';
 import { CAFES, CARS, FOOD, HUB, STREETS, TILE, WARM, WIDE, pick } from './world.js';
-import { blockCuts, groundHoles, landing, onRamp, plan, rampMarkings, underRamps } from './interchange.js';
-import { outOfTown } from './desert.js';
+import { blockCuts, groundHoles, interchangeLanes, landing, onRamp, plan, rampMarkings, underRamps } from './interchange.js';
+import { LINK, REACH, outOfTown } from './desert.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// The roads' asphalt, every driving surface (the streets, the interchange's decks, the bridge and the young link): rough,
+// not a mirror, and no metal (its texture's roughness, 0.74 to 0.80, times ROUGH: 0.87 to 0.95); main.js gives it a
+// faint sheen in rain (wet).
+export const ROUGH = 1.18;
+export function asphalt(kit) {
+  const m = kit.mat('aerial_asphalt_01', palette.gunmetal, ROUGH);
+  m.metalness = 0;
+  return m;
+}
+export const wet = (kit, rain) => { asphalt(kit).roughness = ROUGH * (1 - 0.25 * rain); }; // rain 0..1: at 0.9, 0.67 to 0.73
+
+// Every corridor, once per axis: centre c, width w, sidewalk side, kind, the axis it runs along and its corridor.
+const corridors = (cross) => cross.flatMap((l) => ['x', 'z'].map((axis) => ({ c: l.c, w: l.w, side: l.side, kind: l.kind[axis], axis, line: l })));
+
+// Whether the planned interchange would carry cars (interchange.js interchangeLanes): once the city reaches every
+// street it joins. city.js cityPlan draws it only then, so every drawn road is in the road graph (021, round 3).
+export function carriesInterchange(layout) {
+  const { lines, cross, lo, hi } = layout, ctx = { layout, lines, cross, lo, hi, hub: lines[lines.length >> 1].c };
+  return interchangeLanes(roadNet(ctx, corridors(cross)), layout, REACH, true);
+}
 
 export function buildStreets(kit, layout, root) {
   const { lines, cross, lo, hi } = layout, rand = rng(31);
-  const asphalt = kit.mat('aerial_asphalt_01', palette.gunmetal, 0.55); // wet, but not a mirror
-  ground(root, layout, asphalt, kit.concrete(palette.roseGrey));
+  ground(root, layout, asphalt(kit), kit.concrete(palette.roseGrey));
   const hub = lines[lines.length >> 1];
   const ctx = { kit, root, layout, lines, cross, lo, hi, rand, hub: hub.c, paint: kit.glow(palette.cream, 0.35), lampsAt: [], benches: [], food: [], parked: [], slots: [] }; // road paint glows faintly
   blocks(ctx, hub);
-  // Every corridor, once per axis: centre c, width w, sidewalk side, kind, the axis it runs along and its corridor.
-  const streets = cross.flatMap((l) => ['x', 'z'].map((axis) => ({ c: l.c, w: l.w, side: l.side, kind: l.kind[axis], axis, line: l })));
+  const streets = corridors(cross);
   perimeter(ctx);
   for (const s of streets) {
     if (s.kind === 'alley') {
@@ -47,6 +66,7 @@ export function buildStreets(kit, layout, root) {
   for (const s of streets) if (s.kind === 'street' || s.kind === 'boulevard') kerbside(ctx, s); // after every lamp: shelters keep clear of them
   plaza(ctx, hub);
   const roads = laneMoves(outOfTown(roadNet(ctx, streets), hi, layout)); // the whole graph, with the interchange's lanes
+  if (layout.gateRoad) junction(ctx, layout.gateRoad);
   const arrows = ctx.slots.flatMap((A) => paintArrow(ctx, roads, A));
   return { roads, arrows, lines: lines.map((l) => l.c), lo, hi, lamps: ctx.lampsAt, benches: ctx.benches, food: ctx.food,
     parked: ctx.parked, // life.js parkedCars: [x, z, heading] in the ring road's bays
@@ -71,7 +91,7 @@ function ground(root, layout, asphalt, kerbMat) {
   const open = layout.extent && openGround(layout);
   const base = open ? mergeGeometries(open.cells.map(([x0, x1, z0, z1]) => slab(x1 - x0, 0.1, z1 - z0, 8).clone().translate((x0 + x1) / 2, 0, (z0 + z1) / 2)), false)
     : slab(hi - lo, 0.1, hi - lo, 8);
-  if (open) for (const [x0, x1, z0, z1] of open.kerbs) part(root, slab(x1 - x0, 0.36, z1 - z0, 8), kerbMat, (x0 + x1) / 2, 0.04, (z0 + z1) / 2); // -0.14 to 0.22
+  if (open) for (const r of open.kerbs) part(root, slab(r[1] - r[0], 0.36, r[3] - r[2], 8), kerbMat, (r[0] + r[1]) / 2, 0.04, (r[2] + r[3]) / 2).userData.kerb = r; // -0.14 to 0.22
   if (!holes.length) return part(root, base, asphalt, 0, -0.05, 0);
   const h = (hi - lo) / 2, cs = (hi - lo) / Math.ceil((hi - lo) / 8), snap = (v, f) => -h + f((v + h) / cs) * cs;
   let rects = holes.map((P) => ({ r: [snap(Math.min(...P.map((p) => p[0])), Math.floor), snap(Math.max(...P.map((p) => p[0])), Math.ceil), snap(Math.min(...P.map((p) => p[1])), Math.floor), snap(Math.max(...P.map((p) => p[1])), Math.ceil)], holes: [P] }));
@@ -304,10 +324,6 @@ export const lanesMay = (kind, k, n) => {
   if (WIDE.has(kind)) return k === 0 ? ['left'] : k === n - 1 ? ['straight', 'right'] : ['straight'];
   return k === 0 ? ['straight', 'left'] : ['straight', 'right'];
 };
-// Whether the highway out of town past this end of street s is reached by the expressway, not from the street
-// (interchange.js): the boulevard along x, heading +x.
-const viaExpressway = (layout, s, dir) => layout.planned && WIDE.has(s.kind) && s.axis === 'x' && dir > 0;
-
 // The moves each lane into a crossing really has, on the whole road graph (roadNet, carried out of town by desert.js
 // outOfTown): I.moves, [{ move, out }] per lane I. Cars drive these (life.js paths) and the arrows are painted from
 // them (paintArrow), so the two cannot disagree. Dead-end lanes are dropped first. A lane takes the moves its rules
@@ -862,6 +878,18 @@ function perimeter(ctx) {
 // Sodium lamps along each segment, arms over the street, with a soft pool of light under each: about every 40 m on
 // both kerbs of main streets and the boulevard, staggered from kerb to kerb on narrower ones.
 let lampPools = null; // one material for every lamp's pool (the HQ's court's too, tiles.js), so they all merge into one draw call
+// Where the young link meets the open city (roadNet openGate): the kerb across the boulevard's end at its last open
+// crossing taken away, so the asphalt runs straight on onto the link (desert.js youngLink), and a stop line across
+// the link's two lanes coming in, as on any arm of a crossing (crossings).
+function junction(ctx, { from, stop }) {
+  const s = { axis: 'x', c: ctx.hub }, { median } = STREETS.boulevard, edge = LINK - 1, inner = median / 2, half = STREETS.boulevard.w / 2;
+  for (const m of [...ctx.root.children]) {
+    const r = m.userData.kerb;
+    if (r && r[0] < from + 1 && r[1] > from - 1 && r[2] >= s.c - half - 0.01 && r[3] <= s.c + half + 0.01) m.removeFromParent();
+  }
+  lay(ctx, s, 0.45, 0.02, edge - inner - 0.3, ctx.paint, stop, -(inner + 0.15 + (edge - inner - 0.3) / 2), 0.01); // cars in drive -x, on -z
+}
+
 export const lampPool = () => (lampPools ??= new THREE.MeshBasicMaterial({ map: radialTexture(128), color: palette.sodium, transparent: true, opacity: 0.16,
   blending: THREE.AdditiveBlending, depthWrite: false }));
 function lamps(ctx, s, segs) {
@@ -897,6 +925,7 @@ function lamps(ctx, s, segs) {
 // mid, out ('sink' or 'source': leaves or enters town, desert.js outOfTown carries it to the edge of the world) }.
 function roadNet(ctx, streets) {
   const nodes = new Map(), links = [], hubC = ctx.hub;
+  let gate = null;
   const node = (x, z) => {
     const key = `${Math.round(x)}|${Math.round(z)}`;
     if (!nodes.has(key)) nodes.set(key, { key, x, z, kinds: {}, walk: false, ins: [], outs: [] });
@@ -931,17 +960,30 @@ function roadNet(ctx, streets) {
           zebra: round(ctx, s, l1) || !hasZebra(ctx.layout, s.axis, s.line, l1, -dir) ? null : zebraAt(l1), ...(closedOn(s, l1, dir) && { back: true }) }, g.kind));
       }
     }
-    // Main streets carry on out of town as tracks and highways: a lane out from the ring road's crossing and one in.
-    if (!s.line.mid) for (const [ring, out] of [[ctx.cross[0], -1], [ctx.cross.at(-1), 1]]) {
-      if (viaExpressway(ctx.layout, s, out)) continue; // interchange.js joins the expressway to it
-      // Until the city reaches the ring road there, its highway carries no cars (ADR-0021): none come in to closed land.
-      if (!segments(ctx, s).some((g) => carries(g.kind) && (g.a === ring.c || g.b === ring.c))) continue;
-      const R = node(...at(ring.c)), reach = reachOf(s, ring);
-      R.kinds[s.axis] = s.kind;
-      for (let k = 0; k < STREETS[s.kind].lanes.length; k++) {
-        add(lane(k, out, { from: ring.c + out * reach, to: ring.c + out * (reach + 1), start: R, end: null, out: 'sink' }));
-        add(lane(k, -out, { from: ring.c + out * (reach + 1), to: ring.c + out * reach, start: null, end: R, reach, zebra: null, out: 'source' }));
-      }
+    // The one road in (021, landform.js): no street leaves town but the boulevard on +x, where it leaves the open city.
+    // Once the interchange carries cars it is the way in (interchange.js interchangeLanes); until then the young link
+    // is: the bridge's two inner lanes each way, down its ramp and on at grade to the boulevard's last open crossing
+    // (gate links; desert.js youngLink draws it from layout.gateRoad, outOfTown gives them the ramp's heights).
+    // desert.js outOfTown opens it (openGate) when the interchange carries no cars, so the city always has a road in.
+    if (s.axis === 'x' && Math.abs(s.c - hubC) < 1) {
+      const last = segments(ctx, s).filter((g) => carries(g.kind) && g.b > hubC).reduce((a, g) => (!a || g.b > a.b ? g : a), null);
+      if (last) gate = () => {
+        const R = node(...at(last.b)), reach = reachOf(s, last.l1), tag = { gate: true, every: 2 }; // every: its ramp's curves, closely (life.js)
+        // from: where the open city's asphalt along the boulevard ends (openGround: the crossing street's far kerb line,
+        // or past a stretch of it open on one side), the edge without an extent; stop: the stop line.
+        let from = ctx.layout.extent ? last.b : ctx.hi;
+        if (ctx.layout.extent) for (const cells = openGround(ctx.layout).cells, wide = STREETS[last.kind].edge; ;) {
+          const next = cells.find(([x0, x1, z0, z1]) => x0 <= from + 0.01 && x1 > from + 0.01 && z0 <= s.c - wide && z1 >= s.c + wide);
+          if (!next) break;
+          from = next[1];
+        }
+        ctx.layout.gateRoad = { from, stop: last.b + stopAt(last.l1), kind: last.kind };
+        for (const L of R.ins) if (L.axis === 'x' && L.dir > 0 && Math.abs(L.c - s.c) < 1) delete L.back; // the street goes on now
+        for (let k = 0; k < 2; k++) { // the boulevard's inner two lanes each way, as on the bridge
+          add({ ...lane(k, 1, { ...tag, from: last.b + reach, to: last.b + reach + 1, start: R, end: null, out: 'sink' }, 'boulevard'), n: 2 });
+          add({ ...lane(k, -1, { ...tag, from: last.b + reach + 1, to: last.b + reach, start: null, end: R, reach, zebra: null, out: 'source' }, 'boulevard'), n: 2 });
+        }
+      };
     }
   }
   for (const s of streets) { // walks crossing a car street (pedestrian streets and market lanes): walkers get lights there
@@ -958,5 +1000,5 @@ function roadNet(ctx, streets) {
     const big = [N.kinds.x, N.kinds.z].some((k) => k === 'street' || WIDE.has(k));
     N.type = Math.abs(N.x - hubC) < 1 && Math.abs(N.z - hubC) < 1 ? 'round' : big || N.walk ? 'signal' : 'yield';
   }
-  return { nodes: [...nodes.values()], links };
+  return { nodes: [...nodes.values()], links, openGate: gate };
 }

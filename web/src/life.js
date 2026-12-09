@@ -116,7 +116,7 @@ function paths(roads, warp, hub) {
       L.edge = edge(L.pts.map(([x, y, z]) => pt(x, z, y)), { link: L });
       continue;
     }
-    const n = Math.max(1, Math.ceil(Math.abs(L.to - L.from) / 8)), pts = [];
+    const n = Math.max(1, Math.ceil(Math.abs(L.to - L.from) / (L.every ?? 8))), pts = []; // every: a lane over a ramp's curves (the young link's) samples them closer
     for (let k = 0; k <= n; k++) {
       const along = L.from + ((L.to - L.from) * k) / n;
       pts.push(pt(...lineOf(L, along), heightAt(L, along)));
@@ -270,11 +270,13 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     let r = rand() * total;
     return L.moves.find((mv, i) => (r -= w[i]) < 0) ?? L.moves[0];
   };
-  // Cars: about one every so many metres of lane, by street kind, thinner out of town.
-  const EVERY = { boulevard: 90, avenue: 100, street: 115, ring: 150, lane: 170, local: 170, oneway: 150 };
+  // Cars: about one every so many metres of lane, by street kind, thinner out of town. TOWN: in town, a little closer
+  // than that since 021 (one road in, so far fewer cars come in from outside): the most the crossings take with no
+  // left turn meeting the crossing street and long stops still at ADR-0016's bounds (left_turns.test.mjs).
+  const EVERY = { boulevard: 90, avenue: 100, street: 115, ring: 150, lane: 170, local: 170, oneway: 150 }, TOWN = 0.8;
   const cars = [];
   for (const L of links) {
-    const n = Math.floor(L.edge.len / (EVERY[L.kind] * (L.out ? 1.6 : 1)) + rand());
+    const n = Math.floor(L.edge.len / (EVERY[L.kind] * (L.out ? 1.6 : TOWN)) + rand());
     for (let k = 0; k < n; k++) {
       const d = L.edge.len * (1 - (k + 0.5 + rand() * 0.3) / Math.max(n, 1)); // front first, spread back along it
       const car = { edge: L.edge, link: L, d, v: 0, speed: 9 + rand() * 7, choice: choose(L), cleared: false, stopped: 0, placed: -1 };

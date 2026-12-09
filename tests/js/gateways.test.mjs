@@ -1,13 +1,15 @@
-// City gateways (gateway.js, built by desert.js highways) on the v4 seed 7 fixture: a checkpoint at each of the three
-// at-grade arrivals with all its parts, standing outside the city's edge on the causeway; no part inside any causeway
-// lane's envelope (its 3.25 m width, from the deck up to ENVELOPE) where a car can be; the lane paint lying on the deck
-// or the ramp's top; the same build twice.
+// The East Gate (gateway.js, built by desert.js highways) on the v4 seed 7 fixture, on the expressway's deck: one
+// checkpoint with all its parts, standing outside the city's edge on the deck; no part inside any of the expressway's
+// lanes' envelope (its 3.25 m width, from the deck up to ENVELOPE) where a car can be; the lane paint lying on the
+// deck from the city's edge to the horizon (021 round 2: it started at the gate, the stretch nearer the city was
+// bare); a parapet along both edges of the deck the whole way; the same build twice. (Before 021 there was one at each
+// of the three at-grade arrivals.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { highways, REACH } from '../../web/src/desert.js';
+import { duneHeight, highways, REACH } from '../../web/src/desert.js';
 import { HALF, LANE } from '../../web/src/gateway.js';
 import { city, fixture, kitModel } from './harness.mjs';
 
@@ -31,19 +33,19 @@ const snap = fixture('sim-v4-seed7-t4032.json.gz');
 const { layout, roads } = city(snap);
 const EDGE = layout.hi;
 const build = () => {
-  const root = new THREE.Group(), frames = highways(kit, root, EDGE, layout.expressway);
+  const root = new THREE.Group(), frames = [highways(kit, root, EDGE, duneHeight(EDGE))];
   root.updateMatrixWorld(true);
   return { root, frames };
 };
 const { root, frames } = build();
-const isPaint = (m) => /^glow:.*:0\.35$/.test(m.material.name);
+const isPaint = (m) => /^glow:.*:0\.35(:far)?$/.test(m.material.name); // the roads' paint out of town (gateway.js gateMats)
 const isPool = (m) => m.material.type === 'MeshBasicMaterial';
 // Across and along an arrival's axis: [lateral, outward distance from the centre].
 const frame = (A, v) => (A.axis === 'z' ? [v.x, A.sign * v.z] : [v.z, A.sign * v.x]);
 
-test('gateways: a full checkpoint at each of the three at-grade arrivals, outside the city', () => {
-  assert.ok(layout.expressway, 'v4 seed 7 has the expressway: three at-grade arrivals');
-  assert.deepEqual(frames.map((A) => A.id).sort(), ['x-', 'z+', 'z-']);
+test('gateways: the East Gate, a full checkpoint on the expressway outside the city', () => {
+  assert.ok(layout.expressway, 'v4 seed 7 has the expressway');
+  assert.deepEqual(frames.map((A) => A.id), ['x+']);
   for (const A of frames) {
     const count = {};
     A.group.traverse((o) => o.userData.gate && (count[o.userData.gate] = (count[o.userData.gate] ?? 0) + 1));
@@ -57,12 +59,12 @@ test('gateways: a full checkpoint at each of the three at-grade arrivals, outsid
   }
 });
 
-test('gateways: no part inside a causeway lane where a car drives', () => {
+test('gateways: no part inside an expressway lane where a car drives', () => {
   const lanes = roads.links.filter((L) => L.out && Math.abs(L.c) < 1);
   let checked = 0, nearest = Infinity, lowest = Infinity;
   for (const A of frames) {
     const mine = lanes.filter((L) => L.axis === A.axis && Math.sign(L.from + L.to) === A.sign);
-    assert.equal(mine.length, 6, `${A.id}: three lanes each way`);
+    assert.ok(mine.length >= 4, `${A.id}: the expressway's lanes (${mine.length})`);
     A.group.traverse((m) => {
       if (!m.isMesh || isPaint(m) || isPool(m)) return; // flat on the deck
       // Triangle by triangle: one Blender mesh holds parts far apart (the gantry's two legs).
@@ -90,29 +92,38 @@ test('gateways: no part inside a causeway lane where a car drives', () => {
   console.log(`gateways: nearest part beside a lane ${nearest.toFixed(2)} m, lowest part over one ${lowest.toFixed(2)} m above the deck`);
 });
 
-test('gateways: the lane paint lies on the deck and on the ramp top', () => {
-  let n = 0;
+test('gateways: the lane paint lies on the deck', () => {
+  let n = 0, first = Infinity, last = 0;
   root.traverse((m) => {
     if (!m.isMesh || !isPaint(m)) return;
     n++;
-    const ramp = m.parent.parent?.isMesh ? m.parent.parent : null;
-    const inv = ramp ? new THREE.Matrix4().copy(ramp.matrixWorld).invert() : null, v = new THREE.Vector3(), P = m.geometry.attributes.position;
+    const v = new THREE.Vector3(), P = m.geometry.attributes.position;
     for (let i = 0; i < P.count; i++) {
       v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld);
-      if (ramp) { // the ramp's frame: its top at y 0.6, 61 m long along z (z causeways) or x
-        v.applyMatrix4(inv);
-        assert.ok(v.y > 0.6 - 1e-6 && v.y < 0.64, `ramp paint ${v.y.toFixed(3)} m over the ramp's middle`);
-        assert.ok(Math.abs(v.x) <= 30.5 + 1e-6 && Math.abs(v.z) <= 30.5 + 1e-6, 'ramp paint on the ramp');
-        continue;
-      }
-      const A = frames.find((F) => (F.axis === 'z' ? Math.abs(v.x) <= HALF && F.sign * v.z > EDGE : Math.abs(v.z) <= HALF && F.sign * v.x > EDGE));
-      assert.ok(A, `deck paint at ${v.x.toFixed(1)}, ${v.z.toFixed(1)} on a causeway`);
+      const A = frames.find((F) => (F.axis === 'z' ? Math.abs(v.x) <= HALF && F.sign * v.z >= EDGE - 1e-6 : Math.abs(v.z) <= HALF && F.sign * v.x >= EDGE - 1e-6));
+      assert.ok(A, `deck paint at ${v.x.toFixed(1)}, ${v.z.toFixed(1)} on the deck`);
       const [, out] = frame(A, v);
       assert.ok(v.y > A.y - 1e-6 && v.y < A.y + 0.04, `deck paint ${(v.y - A.y).toFixed(3)} m over the deck`);
-      assert.ok(out >= A.start - 1e-6 && out <= REACH, `deck paint within the deck (${out.toFixed(1)})`);
+      assert.ok(out >= EDGE - 1e-6 && out <= REACH, `deck paint within the deck (${out.toFixed(1)})`);
+      [first, last] = [Math.min(first, out), Math.max(last, out)];
     }
   });
   assert.ok(n > 100, `${n} paint pieces`);
+  assert.ok(first < EDGE + 5 && last > REACH - 15, `paint from the city's edge to the deck's end (${first.toFixed(1)} to ${last.toFixed(1)})`);
+});
+
+test('gateways: a parapet along both edges of the deck, from the city to its end', () => {
+  const rails = [];
+  root.traverse((m) => m.isMesh && m.material.name.endsWith(':parapet') && rails.push(m));
+  assert.equal(rails.length, 1, 'one parapet mesh (both edges)');
+  const v = new THREE.Vector3(), P = rails[0].geometry.attributes.position, reach = { '1': [Infinity, 0], '-1': [Infinity, 0] };
+  for (let i = 0; i < P.count; i++) {
+    v.fromBufferAttribute(P, i).applyMatrix4(rails[0].matrixWorld);
+    const side = Math.sign(v.z);
+    assert.ok(Math.abs(v.z) > HALF - 0.6 && Math.abs(v.z) <= HALF + 0.02, `on the deck's edge (${v.z.toFixed(2)})`);
+    reach[side] = [Math.min(reach[side][0], v.x), Math.max(reach[side][1], v.x)];
+  }
+  for (const [side, [a, b]] of Object.entries(reach)) assert.ok(a <= EDGE + 0.01 && b >= REACH - 0.01, `side ${side}: ${a.toFixed(1)} to ${b.toFixed(1)}`);
 });
 
 test('gateways: the same build twice', () => {
