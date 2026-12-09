@@ -7,12 +7,13 @@ import { box, part, rng } from './geometry.js';
 import { KIT_DETAIL, streetLamp } from './parts.js';
 import { powerPlant } from './plant.js';
 import { midRise } from './showcase.js';
+import { asphalt } from './streets.js';
 
 const { renderer, scene, start, captureReflections, bench } = createStage({ span: 35, fog: 0.008, camera: [46, 34, 58], target: [0, 13, 0] });
 
 const kit = await loadKit(renderer, ['modular_airduct_circular_01', 'modular_fire_escape', ...KIT_DETAIL]);
 // Wet street, but not a mirror: warm lights smear into soft streaks.
-part(scene, box(60, 0.2, 60), kit.mat('aerial_asphalt_01', palette.gunmetal, 0.55), 0, -0.1, 0);
+part(scene, box(60, 0.2, 60), asphalt(kit), 0, -0.1, 0);
 const plant = powerPlant(kit, rng(7), true);
 plant.position.x = -9;
 scene.add(plant);

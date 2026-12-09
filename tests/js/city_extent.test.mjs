@@ -5,13 +5,16 @@
 //   there is none (walkers use only sector corners, and the four inside the start are the roundabout's);
 // - an extent with every block open builds the same streets, lanes and walking network as none;
 // - drawn: nothing of the city over a closed block; the interchange, rail, headquarters and causeways only with their
-//   blocks; the desert never above -0.12 m under the open city, its ground sound.
+//   blocks; the one road in (021): the expressway's deck on +x only with the interchange, no other causeway; the
+//   desert never above -0.12 m under the open city, its ground sound.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildCity, cityPlan } from '../../web/src/city.js';
 import { buildDesert } from '../../web/src/desert.js';
+import { gate } from '../../web/src/landform.js';
 import { openGround } from '../../web/src/streets.js';
+import { palette } from '../../web/src/palette.js';
 import { city, fixture, kitModel, on } from './harness.mjs';
 
 const base = fixture('sim-v4-seed7-t4032.json.gz');
@@ -52,7 +55,7 @@ for (const [name, open] of Object.entries(CASES)) {
     for (const N of roads.nodes) if (N.type === 'signal') assert.ok(ok(N.x, N.z), `signal at ${N.key}`);
     for (const [x, z] of streets.parked) assert.ok(ok(x, z), `parked car at ${x.toFixed(1)}, ${z.toFixed(1)}`);
     assert.ok(roads.links.length > 0, 'some lanes');
-    for (const L of roads.links) for (const p of L.edge?.pts ?? []) if (inTown(layout, p[0], p[2])) assert.ok(ok(p[0], p[2]), `lane along ${L.axis} at ${L.at}`);
+    for (const L of roads.links) if (!L.gate) for (const p of L.edge?.pts ?? []) if (inTown(layout, p[0], p[2])) assert.ok(ok(p[0], p[2]), `lane along ${L.axis} at ${L.at}`); // the gate road crosses closed land (021)
   });
 
   test(`${name}: no car on closed land over a minute of traffic`, () => {
@@ -62,7 +65,7 @@ for (const [name, open] of Object.entries(CASES)) {
       for (const E of edges) for (const c of E.cars) {
         const [x, z] = on(E, c.d);
         cars++;
-        if (inTown(layout, x, z)) assert.ok(ok(x, z), `car at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+        if (inTown(layout, x, z) && !(E.link ?? E.from)?.gate && !E.next?.link?.gate) assert.ok(ok(x, z), `car at ${x.toFixed(1)}, ${z.toFixed(1)}`); // but on the gate road (021)
       }
     });
     assert.ok(cars > 0, 'cars drove');
@@ -130,7 +133,9 @@ const meshes = (root) => {
 
 for (const [name, open, drawn] of [['genesis', CASES.genesis, false], ['most', CASES.most, true]]) {
   const snap = withOpen(open);
-  const built = quiet(() => buildCity(kit, snap)), { layout } = cityPlan(snap), desert = buildDesert(kit, built.edge, built.lines, () => {}, layout);
+  const built = quiet(() => buildCity(kit, snap)), { layout } = cityPlan(snap);
+  layout.gateRoad = built.gateRoad; // as main.js hands it over
+  const desert = buildDesert(kit, built.edge, built.lines, () => {}, layout);
   const { cross } = layout, WARP = 10; // the market quarter's warp moves points up to some 9.5 m
   const inClosedBlock = (x, z) => cross.slice(0, -1).some((l, a) => x > l.c + l.w / 2 + WARP && x < cross[a + 1].c - cross[a + 1].w / 2 - WARP
     && cross.slice(0, -1).some((m, b) => z > m.c + m.w / 2 + WARP && z < cross[b + 1].c - cross[b + 1].w / 2 - WARP && !layout.openBlock(a, b)));
@@ -153,21 +158,20 @@ for (const [name, open, drawn] of [['genesis', CASES.genesis, false], ['most', C
     assert.equal(ix.length > 0, drawn, 'the expressway and ramp lanes');
   });
 
-  test(`${name}: each causeway only once its street meets the ring road`, () => {
+  test(`${name}: one road in: the bridge's deck on +x at every stage, no causeway anywhere else`, () => {
     const decks = { 'z+': 0, 'z-': 0, 'x+': 0, 'x-': 0 }, edge = built.edge;
-    for (const [p] of points(desert)) { // the decks stand 6 m up (DECK), the expressway's higher; the ground round them is flat
+    for (const [p, m] of points(desert)) { // the old causeways stood 6 m up, the expressway's deck stands 7.8 m up
+      if ([palette.charcoal, palette.nightSand].some((c) => m.material.name === `concrete:${c}`)) continue; // not the boulders (a big one stands 6 m)
       const [major, minor, ax] = Math.abs(p.x) > Math.abs(p.z) ? [p.x, p.z, 'x'] : [p.z, p.x, 'z'];
-      if (Math.abs(minor) < 14 && Math.abs(major) > edge + 80 && Math.abs(major) < edge + 300 && p.y > 4) decks[`${ax}${major > 0 ? '+' : '-'}`]++;
+      // short of the East Gate, whose canopy stands about as high
+      // the deck's height (7.2 to 8.4 m, its parapet to 9.6), over the lamps' heads (under 7 m)
+      if (Math.abs(minor) < 14 && Math.abs(major) > edge + 80 && Math.abs(major) < gate(edge) - 15 && p.y > 7.1 && p.y < 9.7) decks[`${ax}${major > 0 ? '+' : '-'}`]++;
     }
-    for (const [id, count] of Object.entries(decks)) {
-      const ax = id[0], sign = id[1] === '+' ? 1 : -1, line = layout.lines[layout.lines.length >> 1];
-      const want = id === 'x+' ? layout.expressway : layout.reached(line, ax, sign * (edge - 1));
-      assert.equal(count > 0, want, `causeway ${id}`);
-    }
+    for (const [id, count] of Object.entries(decks)) assert.equal(count > 0, id === 'x+', `deck ${id}`);
   });
 
   test(`${name}: the desert never rises into the open city, and its ground is sound`, () => {
-    const ground = meshes(desert).filter((m) => m.material.vertexColors);
+    const ground = meshes(desert).filter((m) => m.material.vertexColors && !m.material.name.endsWith(':parapet'));
     assert.ok(ground.length > 0);
     const { cells } = openGround(layout), n = new THREE.Vector3();
     for (const m of ground) {

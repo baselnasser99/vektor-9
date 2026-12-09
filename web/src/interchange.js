@@ -10,7 +10,7 @@ import { palette } from './palette.js';
 import { box, cyl, insideRing, part, REPEAT, rng, toRing } from './geometry.js';
 import { streetLamp, tree } from './parts.js';
 import { STREETS } from './world.js';
-import { kerbOf, lanesMay, stopAt } from './streets.js';
+import { asphalt, kerbOf, lanesMay, stopAt } from './streets.js';
 import { parapetGeometry } from './parapets.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -481,7 +481,7 @@ export const underRamps = (layout, s, l) => {
 export function buildInterchange(kit, root, layout, snap) {
   const { x0, z0, edge, median } = plan(layout);
   const pier = kit.concrete(palette.slate), strip = kit.glow(palette.cream, 0.35);
-  const surface = kit.mat('aerial_asphalt_01', palette.gunmetal, 0.55); // every driving surface: the streets' asphalt (streets.js)
+  const surface = asphalt(kit); // every driving surface: the streets' asphalt (streets.js)
   const len = edge - x0, mid = (x0 + edge) / 2;
   // The deck: built like every other deck (ribbon), so its asphalt lies and catches the light as theirs does where
   // they meet (as a box its top read as a different surface beside the ramps); its inner end closed by a thin slab
@@ -498,7 +498,8 @@ export function buildInterchange(kit, root, layout, snap) {
   for (const s of [-1, 1]) {
     part(root, box(len, 0.02, 0.15, 0), strip, mid, TOP + 0.01, z0 + s * (LANE + 1.5));
     for (const d of [d0, d1]) {
-      for (let x = x0 + GORE; x < edge - 3; x += 12) part(root, box(3, 0.02, 0.15, 0), strip, x + 1.5, TOP + 0.01, z0 + s * d);
+      // Dashes 6 m every 18 m, in step with the bridge's beyond the edge (gateway.js lanePaint: DASH, PERIOD).
+      for (let x = edge - 18 * Math.floor((edge - x0 - GORE) / 18); x < edge - 6; x += 18) part(root, box(6, 0.02, 0.15, 0), strip, x + 3, TOP + 0.01, z0 + s * d);
       part(root, box(GORE, 0.02, 0.15, 0), strip, x0 + GORE / 2, TOP + 0.01, z0 + s * d);
     }
     for (let x = x0 + 2 + w / 2; x < x0 + GORE - w / 2; x += 4) {
@@ -1086,7 +1087,7 @@ function centre(pts) {
 // and the crossing at `mid` gives priority to the avenue. Every split and merge is a 'free' node: at a split cars go
 // on without stopping, waiting only for room ahead; at a merge they take turns, a ramp or slip waiting for a gap
 // (life.js merging). Each ramp also gives way to walkers where its low end crosses a sidewalk (walks).
-export function interchangeLanes(roads, layout, reach) {
+export function interchangeLanes(roads, layout, reach, dry = false) { // dry: only whether it would carry cars
   const { links, nodes } = roads, { xs, z0, xa, edge, ramps, median, slips, west, mid } = plan(layout), lanes = STREETS.boulevard.lanes;
   const node = (x, z) => {
     const N = { key: `ix|${Math.round(x)}|${Math.round(z)}`, x, z, kinds: {}, walk: false, type: 'free', ins: [], outs: [] };
@@ -1124,7 +1125,8 @@ export function interchangeLanes(roads, layout, reach) {
   // Until the city has reached every street the interchange joins (ADR-0021), the expressway carries no cars: its
   // ramps would lead onto closed land. Always true without an extent.
   if (!W || !M || !like(-1) || !like(1) || [[-1, rIn.to[1]], [1, rLoopIn.to[1]], [1, rLoopOut.from[1]], [-1, rOut.from[1]]].some(([d, v]) => !street(d, v + z0))
-    || slips.some((p) => !slipLane(p))) return roads;
+    || slips.some((p) => !slipLane(p))) return dry ? false : roads;
+  if (dry) return true;
   // Inbound: three lanes from the haze to the edge, into one; a split for the right turn; the loop at its end.
   const inEdge = node(edge + 40, z0 - LANE), split = node(rIn.from[1], z0 - LANE), end = node(rLoopIn.from[1], z0 - LANE);
   lane(outer, -1, reach, edge + 60, { out: 'source', end: inEdge }); // one lane in for the ramps: what they can take

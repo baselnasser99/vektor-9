@@ -63,7 +63,8 @@ export function railLine(centres) {
 }
 
 // The viaduct along the rail line: a deck with two tracks and a lit edge, from a terminus station at the end
-// nearer the centre, out past the city edge over the desert (riding the dunes) until the haze swallows it. Piers
+// nearer the centre, out past the city edge until the haze swallows it, level with the plateau: where the land
+// drops away (the bay, the cliff rim, landform.js) it goes on as a trestle on tall piers. Piers
 // stand on rail tiles inside the city, everywhere outside it. centres: [x, z] of every rail tile; edge: the city's
 // outer edge. open(x, z): whether the city has reached that point (ADR-0021): pieces over closed land are left out,
 // and the run out over the desert unless the rail tile at that end is open. Returns the line for the trains (life.js trains).
@@ -75,7 +76,7 @@ export function railway(kit, root, centres, edge, open = () => true) {
   const at = (t, out = [0, 0, 0]) => {
     out[0] = mx + ux * t;
     out[2] = mz + uz * t;
-    out[1] = DECK + ground(out[0], out[2]);
+    out[1] = DECK + Math.max(0, ground(out[0], out[2])); // never down a cliff or into the water
     return out;
   };
   const along = centres.map(([x, z]) => (x - mx) * ux + (z - mz) * uz), [lo, hi] = [Math.min(...along), Math.max(...along)];

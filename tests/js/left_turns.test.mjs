@@ -15,12 +15,18 @@ const BEFORE = {
   'sim-v3-seed3-t288.json.gz': { long: 127, leftLong: 86, throughput: 129.0 },
 };
 
-// Measured the same way on origin/main at f52f852, before the sweeps landed. Landing them must leave traffic exactly
-// as it was: the inbound sweep's merge wait line is pinned to its old value (interchange.js SWEEP_HOLD) until the
-// junction overlap guard lands, since moving it shows the known overlap at (293, -80).
+// Measured the same way, pinned: traffic must stay exactly as it is until a change means to move it. The inbound
+// sweep's merge wait line stays pinned to its old value (interchange.js SWEEP_HOLD) until the junction overlap guard
+// lands, since moving it shows the known overlap at (293, -80).
+// Re-pinned with exchange item 021 (one road in): the three at-grade arrivals and the 24 dirt tracks no longer carry
+// cars in and out, so the city holds fewer cars and each main lane carries fewer; in-town cars are 25 % denser to
+// make up some of it (life.js TOWN). Before (origin/main at f52f852 to 8ef1e7e): seed 7 { long 6, leftLong 6,
+// longest 141.2, throughput 136.7 }, seed 3 { long 16, leftLong 8, longest 124.7, throughput 137.2 }; over150 0,
+// stuck none and overlaps 0 on both. One road in, before the denser cars: seed 7 { 4, 4, 0, 106.9, 73.9 }, seed 3
+// { 7, 7, 0, 144.1, 65.1 }.
 const ORIGIN = {
-  'sim-v3-seed7-t288.json.gz': { long: 6, leftLong: 6, over150: 0, longest: 141.2, stuck: [], throughput: 136.7, overlaps: 0 },
-  'sim-v3-seed3-t288.json.gz': { long: 16, leftLong: 8, over150: 0, longest: 124.7, stuck: [], throughput: 137.2, overlaps: 0 },
+  'sim-v3-seed7-t288.json.gz': { long: 9, leftLong: 9, over150: 3, longest: 188.5, stuck: [], throughput: 81.4, overlaps: 0 },
+  'sim-v3-seed3-t288.json.gz': { long: 20, leftLong: 20, over150: 0, longest: 135.7, stuck: [], throughput: 80.4, overlaps: 0 },
 };
 
 for (const [name, base] of Object.entries(BEFORE)) {
@@ -88,11 +94,13 @@ for (const [name, base] of Object.entries(BEFORE)) {
       assert.deepEqual(now, ORIGIN[name]);
     });
 
-    test('long stops behind left turns down at least 75%, all long stops at least halved, throughput within 5%', () => {
+    // Throughput is held to ORIGIN's, not BEFORE's: that was measured with 27 roads feeding cars into the city; since
+    // 021 it has one.
+    test('long stops behind left turns down at least 75%, all long stops at least halved, throughput within 5% of the pinned', () => {
       console.log(`${name}: ${JSON.stringify({ ...m, longest: +m.longest.toFixed(1), throughput: +m.throughput.toFixed(1) })}`);
       assert.ok(m.leftLong <= base.leftLong * 0.25, `${m.leftLong} long stops behind left turns (before: ${base.leftLong})`);
       assert.ok(m.long <= base.long * 0.5, `${m.long} long stops (before: ${base.long})`);
-      assert.ok(m.throughput >= base.throughput * 0.95, `throughput ${m.throughput.toFixed(1)} cars/h a lane (before: ${base.throughput})`);
+      assert.ok(m.throughput >= ORIGIN[name].throughput * 0.95, `throughput ${m.throughput.toFixed(1)} cars/h a lane (pinned: ${ORIGIN[name].throughput})`);
     });
   });
 }

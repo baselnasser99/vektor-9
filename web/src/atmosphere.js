@@ -159,11 +159,19 @@ export function moon(radius) {
 }
 
 // The horizon, so the band between the ground haze and the cloud deck is not empty: low grey smog banks lit by the
-// city, drifting slowly, and in front of them the skylines of other cities far across the desert.
+// city, drifting slowly, and in front of them, only across the bay (-x, -z; desert.js), the low dim skylines of other
+// cities far over the water, fading out at either end; on the land side the horizon is the badlands and the sky.
 // Drawn after the stars and before everything else transparent, since they are the farthest things in the scene.
 export function horizon(radius, onFrame) {
-  const ring = (r, h, y, material, order) => {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 96, 1, true), material);
+  const ring = (r, h, y, material, order, arc) => {
+    const geo = arc ? new THREE.CylinderGeometry(r, r, h, 48, 1, true, ...arc) : new THREE.CylinderGeometry(r, r, h, 96, 1, true);
+    if (arc) { // fading out over the arc's last fifth at either end (vertex alpha)
+      const u = geo.attributes.uv, fade = [];
+      for (let i = 0; i < u.count; i++) fade.push(1, 1, 1, Math.min(1, u.getX(i) / 0.2, (1 - u.getX(i)) / 0.2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(fade, 4));
+      material.vertexColors = true;
+    }
+    const mesh = new THREE.Mesh(geo, material);
     mesh.position.y = y;
     mesh.renderOrder = order;
     return mesh;
@@ -173,7 +181,8 @@ export function horizon(radius, onFrame) {
   clouds.repeat.set(10, 1);
   onFrame((dt) => (clouds.offset.x += dt * 0.0006));
   const skyline = skylineTexture();
-  skyline.repeat.set(4, 1);
+  const BAY = [(5 * Math.PI) / 4 - 1.25, 2.5]; // thetaStart, thetaLength: round the -x, -z diagonal (a cylinder's x = sin, z = cos)
+  skyline.repeat.set((4 * BAY[1]) / (2 * Math.PI), 1);
   // Low lumpy smog in front of the skylines, drifting the other way: its ragged top breaks the line where the far
   // ground meets the sky and buries the feet of the far cities.
   const smog = smogBankTexture();
@@ -184,7 +193,7 @@ export function horizon(radius, onFrame) {
     ring(radius * 0.95, 1000, 450, new THREE.MeshBasicMaterial({ ...flat, map: clouds, alphaMap: bandTexture(),
       color: palette.smogCloud, opacity: 0.6 }), -2),
     // Partly see-through, so the far cities sit in the haze instead of standing sharp against the smog.
-    ring(radius * 0.8, 400, 170, new THREE.MeshBasicMaterial({ ...flat, map: skyline, opacity: 0.65 }), -1),
+    ring(radius * 0.8, 260, 105, new THREE.MeshBasicMaterial({ ...flat, map: skyline, opacity: 0.4 }), -1, BAY),
     ring(radius * 0.78, 300, 70, new THREE.MeshBasicMaterial({ ...flat, map: smog, color: palette.burntSmog }), -0.5), // after the skylines, which it sits in front of
   ];
 }
@@ -231,20 +240,21 @@ export function rainAmount(snap) {
   return r < 0.75 ? 0 : 0.2 + 0.8 * ((r - 0.75) / 0.25);
 }
 
-// Rain: streaks fixed in the world, falling on the city in view. The volume is a `box`-wide square round the
-// orbit target (focus), from the ground to about 100 m above the city's highest point (at most 600 m). It tiles
-// the world: when the focus moves, a drop leaving one side comes back on the other at the same spacing, so the
-// pattern never moves with the camera and only drops at the edges hop. Falling, slant and the wrap run in the
-// shader. Streaks fade with distance from the camera (from the focus's distance out to the volume's far side) and
-// towards the volume's round edge, so far rain thins instead of ending at a wall. Stylised for a city seen from tens
-// to hundreds of metres away: faster and longer than real drops.
-// Every parameter here. count: streaks at amount 1 (scaled by the snapshot's rain, rainAmount); speed m/s;
-// streak: its length in m; slant: sideways drift per metre fallen; box: the volume's width in m; low: [share,
+// Rain: streaks fixed in the world, falling on the city. The volume is fixed too: a square over the map (span metres
+// across, city.js layout) and `margin` round it, from the ground to about 100 m above the city's highest point (at
+// most 600 m); it never moves with the camera or its target, so flying through the city passes through the rain and
+// from out on the desert or at the gate it is seen falling over the city in the distance. Falling, slant and the
+// sideways wrap (a drop drifting out of one side comes back on the other) run in the shader. Streaks fade with
+// distance from the camera (from the volume's centre's distance out past its far side) and towards its square
+// edge, so far rain thins instead of ending at a wall. Stylised for a city seen from tens to hundreds of metres
+// away: faster and longer than real drops.
+// Every parameter here. count: streaks per square kilometre at amount 1 (scaled by the snapshot's rain, rainAmount);
+// speed m/s; streak: its length in m; slant: sideways drift per metre fallen; margin: round the map in m; low: [share,
 // metres]: that share of the streaks falls only through the lowest metres, so the streets get the density the high
 // view does not need; blur: [metres, times]: beyond that distance a streak lengthens with it, up to that many
 // times, so far rain still reads as streaks; opacity: [base, per unit of rain]; still: the share of count kept
 // under prefers-reduced-motion (stage.js still), where the rain holds still.
-export const RAIN = { count: 60000, speed: 30, streak: 1.5, slant: 0.1, box: 1000, low: [0.75, 60], blur: [25, 12], opacity: [0.1, 0.18], still: 0.25 };
+export const RAIN = { count: 20000, speed: 30, streak: 1.5, slant: 0.1, margin: 200, low: [0.75, 60], blur: [25, 12], opacity: [0.1, 0.18], still: 0.25 };
 // ?rainspeed=, ?raincount= and ?rainstreak= override the defaults, within these bounds (for tuning by eye).
 const TUNE = { rainspeed: ['speed', 5, 80], raincount: ['count', 500, 150000], rainstreak: ['streak', 0.3, 4] };
 export function rainTuning(params) {
@@ -254,9 +264,9 @@ export function rainTuning(params) {
   }
   return RAIN;
 }
-export function rain(amount, focus, city, still = false) {
-  const top = Math.round(Math.min(600, new THREE.Box3().setFromObject(city).max.y + 100)), [share, low] = RAIN.low;
-  const count = Math.round(RAIN.count * amount * (still ? RAIN.still : 1)), w = RAIN.box, rand = rng(5);
+export function rain(amount, span, city, still = false) {
+  const top = Math.round(Math.min(600, new THREE.Box3().setFromObject(city).max.y + 100)), [share, low] = RAIN.low, w = span + 2 * RAIN.margin;
+  const count = Math.round(RAIN.count * (w / 1000) ** 2 * amount * (still ? RAIN.still : 1)), rand = rng(5);
   const base = new Float32Array(count * 6), drop = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
     const h = i < count * share ? low : top, p = [rand() * w, rand() * h, rand() * w]; // its place in one tile of the world
@@ -267,26 +277,26 @@ export function rain(amount, focus, city, still = false) {
   geo.setAttribute('position', new THREE.BufferAttribute(base, 3));
   geo.setAttribute('drop', new THREE.BufferAttribute(drop, 2));
   const v2 = (x = 0, y = 0) => ({ value: new THREE.Vector2(x, y) });
-  const uniforms = { uFocus: v2(), uFall: v2(), uNear: { value: 0 }, uBlur: v2(...RAIN.blur), uSize: v2(w, top),
+  const uniforms = { uFall: v2(), uNear: { value: 0 }, uBlur: v2(...RAIN.blur), uSize: v2(w, top),
     uStreak: v2(RAIN.slant * RAIN.streak, RAIN.streak), uColor: { value: new THREE.Color(palette.glassHighlight) },
     uOpacity: { value: RAIN.opacity[0] + RAIN.opacity[1] * amount } };
   const lines = new THREE.LineSegments(geo, new THREE.ShaderMaterial({ uniforms, transparent: true, depthWrite: false, fog: false,
     vertexShader: `attribute vec2 drop;
-      uniform vec2 uFocus, uFall, uSize, uStreak, uBlur;
+      uniform vec2 uFall, uSize, uStreak, uBlur;
       uniform float uNear, uOpacity;
       varying float vAlpha;
       void main() {
         // uFall: metres fallen (wrapped by a multiple of both heights) and sideways drift (wrapped by the width).
         vec2 xz = position.xz + vec2(uFall.y, 0.0);
-        xz = uFocus + mod(xz - uFocus + 0.5 * uSize.x, uSize.x) - 0.5 * uSize.x; // the tile copy nearest the focus
+        xz = mod(xz + 0.5 * uSize.x, uSize.x) - 0.5 * uSize.x; // wrapped into the volume, centred on the map's
         vec3 p = vec3(xz.x, mod(position.y - uFall.x, drop.y), xz.y);
-        float d = distance(p, cameraPosition), edge = length(xz - uFocus) / (0.5 * uSize.x);
+        float d = distance(p, cameraPosition), edge = max(abs(xz.x), abs(xz.y)) / (0.5 * uSize.x);
         // Beyond uBlur.x metres a streak lengthens with distance (to uBlur.y times), keeping its length on screen,
         // and dims a little faster, so far rain adds up to less than real streaks would and does not whiten the view.
         float blur = clamp(d / uBlur.x, 1.0, uBlur.y);
         p += vec3(uStreak.x, -uStreak.y, 0.0) * drop.x * blur;
         vAlpha = uOpacity / pow(blur, 1.25) * (1.0 - smoothstep(uNear, uNear + 0.5 * uSize.x, d))
-          * (1.0 - smoothstep(0.6, 1.0, edge)) * (1.0 - smoothstep(0.7, 1.0, p.y / drop.y)); // far, edge, top
+          * (1.0 - smoothstep(0.85, 1.0, edge)) * (1.0 - smoothstep(0.7, 1.0, p.y / drop.y)); // far, edge, top
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: `uniform vec3 uColor;
@@ -298,8 +308,7 @@ export function rain(amount, focus, city, still = false) {
   lines.onBeforeRender = (renderer, scene, camera) => {
     const fall = still ? 0 : (RAIN.speed * (performance.now() - start)) / 1000;
     uniforms.uFall.value.set(fall % (top * low), (RAIN.slant * fall) % w);
-    uniforms.uFocus.value.set(focus.x, focus.z);
-    uniforms.uNear.value = camera.position.distanceTo(focus); // fading from the focus out to the volume's far side
+    uniforms.uNear.value = Math.hypot(camera.position.x, camera.position.z); // fading from the volume's centre's distance out past its far side
   };
   return lines;
 }

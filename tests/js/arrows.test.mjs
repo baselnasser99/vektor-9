@@ -41,8 +41,8 @@ for (const name of ['sim-v3-seed7-t288.json.gz', 'sim-v3-seed3-t288.json.gz']) {
     assert.ok(same(at('429|0', 6.625), ['left', 'right'])); // no road straight on: any turn that fits (ADR-0016 addendum)
   });
 
-  test(`${name}: the 22 straight arrows out of town at the ring road stay`, () => {
+  test(`${name}: no straight arrow out of town at the ring road (021: one road in, the expressway; there were 22)`, () => {
     const out = lanesOf(C).filter((L) => arrowOf(C, L)?.moves.includes('straight') && L.moves.some((m) => m.move === 'straight' && m.out.out === 'sink'));
-    assert.equal(out.length, 22);
+    assert.equal(out.length, 0);
   });
 }
