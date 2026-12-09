@@ -1,5 +1,5 @@
 {
- "note": "Walker and car paths through interchange faces that were there on origin/main at 1d9d988 (tests/js/ramp_crossings.test.mjs). Follow-up: ADR-0011, amendment of 2026-11-16 (the sweep ramps and the ramp low ends).",
+ "note": "Walker and car paths through interchange faces that were there on origin/main at 1d9d988 (tests/js/ramp_crossings.test.mjs). Follow-up: ADR-0011, amendment of 2026-11-16 (the sweep ramps and the ramp low ends). Exchange item 022 added the last two on seed 7: a car on a sweep 3.4 and 3.0 cm over its own level-across top on the curve near its top (the same as this list's other ramp entries), there since the sweep is no longer drawn under the expressway there.",
  "sim-v3-seed7-t288.json.gz": [
   {
    "key": "car undefined|1|undefined|undefined|0|boulevard|ramp|ix|233|-38|ix|254|-79 | ramp 1 | slab",
@@ -279,6 +279,20 @@
    "at": [
     192.6,
     3.4
+   ]
+  },
+  {
+   "key": "car undefined|1|undefined|undefined|0|boulevard|ramp|ix|353|-10|ix|326|-17 | ramp 0 | slab",
+   "at": [
+    344.6,
+    -10.5
+   ]
+  },
+  {
+   "key": "car undefined|1|undefined|undefined|0|boulevard|ramp|ix|326|17|ix|353|10 | ramp 3 | slab",
+   "at": [
+    330,
+    14.8
    ]
   }
  ],

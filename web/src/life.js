@@ -35,8 +35,9 @@ function control(N) {
   N.phases = ['x', 'z'].flatMap((axis) => {
     if (!N.kinds[axis]) return [{ axis, moves: set(), green: 12 }]; // walkers cross the car street
     if (N.type === 'round') return [{ axis, moves: set('straight', 'right'), green: 32 }];
-    const arrow = { axis, moves: set('left'), green: 7, left: true };
-    if (prot) return [{ axis, moves: set('straight', 'right'), green: 15 }, arrow];
+    const [go, turn] = N.split?.[axis] ?? [15, 7]; // a crossing's own green and left arrow, 0: lefts go in the green, giving way (interchange.js, where the median ramps meet the boulevard)
+    const arrow = { axis, moves: set('left'), green: turn, left: true };
+    if (prot) return turn ? [{ axis, moves: set('straight', 'right'), green: go }, arrow] : [{ axis, moves: set('straight', 'right', 'left'), green: go }];
     return [...(lead ? [{ ...arrow, flows: true }] : []), { axis, moves: set('straight', 'right', 'left'), green: 15 }];
   });
   N.cycle = N.phases.reduce((sum, p) => sum + span(p), 0);
@@ -411,11 +412,24 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   // Whether oncoming cars still come through N against a left turn from L, with `left` s of its go left: a car at the
   // front of an oncoming lane committed to the crossing, or still coming within 30 m before AMBER, or one in the
   // crossing. Oncoming cars turning left themselves pass in front of it, as in the protected left phase.
+  // Where an oncoming lane starts at a merge and is shorter than that (on the main street just past a sweep's merge,
+  // 15 m) and has no car on it, the cars still on the ways into it (the merge's connectors and the lanes before them) count by their
+  // distance to its end: they are coming too (they were the known overlap at 293, -80; exchange item 022).
+  const feeding = (O, within) => {
+    if (O.edge.cars.length || O.edge.len >= within || O.start?.type !== 'free') return false; // just past a merge (interchange.js) only
+    for (const I of O.start.ins) for (const mv of I.moves ?? []) {
+      if (mv.out !== O) continue;
+      if (mv.edge.cars.some((c) => O.edge.len + mv.edge.len - c.d < within)) return true;
+      if (I.edge.cars.some((c) => c.choice?.out === O && O.edge.len + mv.edge.len + I.edge.len - c.d < within)) return true;
+    }
+    return false;
+  };
   const oncoming = (N, L, left) => {
     for (const O of N.ins) {
       if (O.axis !== L.axis || O.dir === L.dir) continue;
       const f = O.edge.cars[0];
       if (f && f.choice?.move !== 'left' && (f.cleared || (left > AMBER && O.edge.len - f.d < 30))) return true;
+      if (left > AMBER && feeding(O, 30)) return true;
     }
     for (const b of N.box) if (b.edge.from.axis === L.axis && b.edge.from.dir !== L.dir && b.choice?.move !== 'left') return true;
     return false;

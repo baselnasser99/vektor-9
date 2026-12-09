@@ -121,7 +121,7 @@ export function surfaceFailures(name) {
       .filter((h) => n.copy(h.face.normal).transformDirection(h.object.matrixWorld).y > 0.2);
   };
   const drawn = decksDrawn(layout), { x0, z0, edge } = P;
-  const onExpressway = (x, z) => x > x0 && x < edge && Math.abs(z - z0) < 15.3;
+  const { notch } = P, onExpressway = (x, z) => x > x0 && x < edge && Math.abs(z - z0) < (x > notch.a && x < notch.b ? notch.half : 15) + 0.3; // cut back over the notches
   const ends = P.decks.filter((d) => d.land !== undefined).map((d) => (d.pts[0][1] < d.pts.at(-1)[1] ? d.pts[0] : d.pts.at(-1)));
   const label = (d) => (P.median.includes(d) ? `median ${P.median.indexOf(d)}` : P.ramps.includes(d) ? `ramp ${P.ramps.indexOf(d)}` : `slip of ramp ${P.ramps.indexOf(d.ramp)}`);
   // The top of drawn deck D at q [x, z] if q is inside its outline, else null.
