@@ -53,7 +53,7 @@ for (const [name, open] of Object.entries(CASES)) {
     assert.ok(streets.lamps.length > 0, 'some lamps');
     for (const [x, z] of streets.lamps) assert.ok(ok(x, z), `lamp at ${x.toFixed(1)}, ${z.toFixed(1)}`);
     for (const N of roads.nodes) if (N.type === 'signal') assert.ok(ok(N.x, N.z), `signal at ${N.key}`);
-    for (const [x, z] of streets.parked) assert.ok(ok(x, z), `parked car at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    for (const { x, z } of streets.roads.bays) assert.ok(ok(x, z), `ring-road bay at ${x.toFixed(1)}, ${z.toFixed(1)}`);
     assert.ok(roads.links.length > 0, 'some lanes');
     for (const L of roads.links) if (!L.gate) for (const p of L.edge?.pts ?? []) if (inTown(layout, p[0], p[2])) assert.ok(ok(p[0], p[2]), `lane along ${L.axis} at ${L.at}`); // the gate road crosses closed land (021)
   });
@@ -90,7 +90,7 @@ test('every block open builds what no extent builds', () => {
   assert.equal(all.roads.links.length, none.roads.links.length);
   assert.equal(all.roads.nodes.length, none.roads.nodes.length);
   assert.deepEqual(all.streets.lamps, none.streets.lamps);
-  assert.deepEqual(all.streets.parked, none.streets.parked);
+  assert.deepEqual(all.streets.roads.bays, none.streets.roads.bays);
   assert.deepEqual([...all.net.dist], [...none.net.dist]);
 });
 

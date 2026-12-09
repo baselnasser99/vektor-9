@@ -15,9 +15,7 @@ const BEFORE = {
   'sim-v3-seed3-t288.json.gz': { long: 127, leftLong: 86, throughput: 129.0 },
 };
 
-// Measured the same way, pinned: traffic must stay exactly as it is until a change means to move it. The inbound
-// sweep's merge wait line stays pinned to its old value (interchange.js SWEEP_HOLD) until the junction overlap guard
-// lands, since moving it shows the known overlap at (293, -80).
+// Measured the same way, pinned: traffic must stay exactly as it is until a change means to move it.
 // Re-pinned with exchange item 021 (one road in): the three at-grade arrivals and the 24 dirt tracks no longer carry
 // cars in and out, so the city holds fewer cars and each main lane carries fewer; in-town cars are 25 % denser to
 // make up some of it (life.js TOWN). Before (origin/main at f52f852 to 8ef1e7e): seed 7 { long 6, leftLong 6,
@@ -38,9 +36,17 @@ const BEFORE = {
 // the amber and the other way's right, into one lane). Before (022 step 1, 8f344e6): seed 7 { long 12, leftLong 7,
 // over150 1, longest 222.2, throughput 87.7 }, seed 3 { long 28, leftLong 12, over150 1, longest 174.6, throughput
 // 75.8 }; overlaps 0 and stuck none on both. With the checkpoint alone, seed 7 locked up (6 stuck at 81|-429).
+// Re-pinned with exchange item 022, step 3 (in-town trips and smooth merges): the cars in the ring road's bays pull
+// out, drive a trip of 300 to 900 m, mostly off the ring, and park again after 10 to 40 s (life.js trips); a car
+// comes in from the haze or out of a bay only with room behind it (entering); at a merge a car eases off to slot in
+// behind one that goes first, a ramp gives way to the main lane only (two ramps take turns as they come), and a car
+// still pulling away on the lane out counts as room; the inbound sweep's wait line comes from its merge (15.70 m, was
+// pinned at 24.26 m). Before (022 step 2, 0a1a7cb): seed 7 { long 11, leftLong 7, over150 0, longest 105.9,
+// throughput 88.0 }, seed 3 { long 13, leftLong 3, over150 0, longest 140.3, throughput 79.5 }; stuck none and
+// overlaps 0 on both.
 const ORIGIN = {
-  'sim-v3-seed7-t288.json.gz': { long: 11, leftLong: 7, over150: 0, longest: 105.9, stuck: [], throughput: 88.0, overlaps: 0 },
-  'sim-v3-seed3-t288.json.gz': { long: 13, leftLong: 3, over150: 0, longest: 140.3, stuck: [], throughput: 79.5, overlaps: 0 },
+  'sim-v3-seed7-t288.json.gz': { long: 5, leftLong: 5, over150: 0, longest: 120.2, stuck: [], throughput: 116.3, overlaps: 0 },
+  'sim-v3-seed3-t288.json.gz': { long: 51, leftLong: 18, over150: 0, longest: 137.8, stuck: [], throughput: 107.4, overlaps: 0 },
 };
 
 for (const [name, base] of Object.entries(BEFORE)) {
@@ -103,7 +109,7 @@ for (const [name, base] of Object.entries(BEFORE)) {
 
     test('no junction locks up in 10 minutes', () => assert.deepEqual(m.stuck, []));
 
-    test('the numbers equal those on origin/main at f52f852 (the sweeps landed, their wait line pinned)', () => {
+    test('the numbers equal the pinned ones (ORIGIN)', () => {
       const now = { ...m, longest: +m.longest.toFixed(1), throughput: +m.throughput.toFixed(1), overlaps: overlaps.length };
       assert.deepEqual(now, ORIGIN[name]);
     });

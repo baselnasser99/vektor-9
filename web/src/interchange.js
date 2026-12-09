@@ -162,11 +162,6 @@ function along(P, S, v) {
 // into the expressway's level at its top. Sets the heights of its points (so its slip road, built after, lies level
 // beside it) and returns { sL, Y } for landEnd, which adds the points over the curve and the fill.
 const SWEEP_CURVE = 10;
-// The inbound sweep's wait line at its merge into the main street, m short of the node (life.js hold). It used to come
-// from the sidewalk crossing on its lane (a metre short of it); with the sidewalk closed there is none, and traffic
-// outcomes move with this line (it exposes the junction overlap at (293, -80)). Held at that value (origin/main at
-// f52f852) until the junction overlap guard lands; then derive it from the merge alone.
-const SWEEP_HOLD = 24.26;
 function sweepProfile(d, street) {
   const first = d.pts[0][1] < d.pts.at(-1)[1], pts = first ? d.pts : [...d.pts].reverse(), n = pts.length - 1, s = [0]; // from its street end
   for (let i = 1; i <= n; i++) s.push(s[i - 1] + flat(pts[i], pts[i - 1]));
@@ -1200,18 +1195,19 @@ export function interchangeLanes(roads, layout, reach, dry = false) { // dry: on
     pts: pts.map(([x, y, z]) => [x, y + 0.65, z]), walks: sidewalkCrossings(layout, pts), ...extra }); // walks: where it gives way to walkers
   for (const [r, start, endN] of ends) {
     const s = slips.find((p) => p.ramp === r), share = r === rIn ? 3 : undefined; // inbound, half go right and half round the loop
-    // A sweep whose foot closes the sidewalk (sweepProfile) has no walkers to give way to; the inbound one's wait at
-    // its merge into the main street is pinned (SWEEP_HOLD), as it stood when walkers still crossed there.
-    const shut = r.landing?.closed ? { walks: [] } : {}, foot = r === rIn && shut.walks ? { pinnedHold: SWEEP_HOLD } : {};
+    // A sweep whose foot closes the sidewalk (sweepProfile) has no walkers to give way to. Its wait at its merge into
+    // the main street comes from the merge alone (life.js hold: 15.70 m on the inbound sweep; pinned at 24.26 m until
+    // exchange item 022, step 3).
+    const shut = r.landing?.closed ? { walks: [] } : {};
     if (!s) {
-      ramp(r.pts, start, endN, { share, ...shut, ...foot });
+      ramp(r.pts, start, endN, { share, ...shut });
       continue;
     }
     // The ramp's pieces end at point k - 1 and start at k, and the slip starts (down) or ends (up) at `at`, one of
     // the two: every connector through the node is a point's gap long. A zero-long one, cars could never leave.
     const N = node(r.pts[s.at][0], r.pts[s.at][2]), k = s.up ? s.at + 1 : s.at;
     ramp(r.pts.slice(0, k), start, N, { share, ...shut });
-    ramp(r.pts.slice(k), N, endN, { share: s.up ? undefined : 2, ...shut, ...foot }); // two in three stay on the ramp down
+    ramp(r.pts.slice(k), N, endN, { share: s.up ? undefined : 2, ...shut }); // two in three stay on the ramp down
     const L = slipLane(s);
     console.assert(L, `interchange: no lane on the cross street at ${s.street.c} for a slip road`);
     if (!L) continue;
