@@ -11,12 +11,25 @@ const CAR = 4.4; // car length
 const AMBER = 3; // the last seconds of each go phase
 const ALL_RED = 2; // every approach red at the end of each phase, so the crossing clears
 const CLEAR = 2.3; // m between two lanes' centre lines where cars side by side clear each other (cars are 1.9 m wide)
-const GAP = 25; // m: a ramp or slip waits while a moving car on the other lane is this much closer than its own wait
+const GAP = 25; // m: a ramp waits while a moving car on the main lane is this much closer to its own wait (unless it clears the merge first)
 const PATIENCE = 4; // s a ramp or slip waits for that gap before it zips in
 const FRESH = 0.6; // s a walker's step on a crossing stays fresh for the cars giving way (as at zebras)
 const YIELD = 5; // s a car gives way to walkers at a ramp crossing before the next ones let it go
 const LIFT = 1.2; // s an arm at the East Gate's booths takes to lift or lower (no flashing: a steady sweep)
 const PICK = 40; // m short of the booth lanes where a car picks the one with the shortest queue
+const EASE = 4; // m/s/s at most a car eases off to slot into a merge
+const PULL = 10; // m along its lane over which a car pulls out of a bay or into one (life.js trips)
+const SEEK = 60; // m: a car done with its trip takes a free bay no further ahead on its lane than this
+// Exchange item 022, step 3: a car in a ring-road bay waits its dwell, pulls out, drives a trip of so many metres and
+// parks again in the next free bay on its lane; both from its own number and how many trips it has made, so the same
+// car makes the same trip at the same time (ADR-0002: ambient, nothing stored).
+const hash = (id, n, k) => fract(Math.sin(id * 12.9898 + n * 78.233 + k * 37.719) * 43758.5453);
+export const tripLength = (c) => 300 + 600 * hash(c.id, c.trips, 1);
+export const dwellTime = (c) => 10 + 30 * hash(c.id, c.trips, 2);
+// The gap a car moving at v needs behind a car that pulls in ahead of it from a stand (it pulls away at 5 m/s/s, as
+// tick lets cars) for it never to brake: what it closes before their speeds meet, the room tick keeps at its speed,
+// and the 2 m cars keep between them.
+export const safeGap = (v) => (v * v) / 10 + v / 1.2 + 2;
 // The East Gate's check (exchange item 022, step 2): 3 to 8 s, from the car's own number and how often it has been
 // checked, so the same car on the same visit always takes as long, and the booths never keep step.
 export const checkTime = (c) => 3 + 5 * fract(Math.sin(c.id * 12.9898 + (c.visits ?? 0) * 78.233) * 43758.5453);
@@ -235,7 +248,7 @@ function paths(roads, warp, hub) {
       let nose = E.len; // where its nose may stand
       while (nose > CAR && others.some((O) => near(O, ...on(E, nose)) < CLEAR)) nose -= 0.5;
       for (const w of I.walks ?? []) if (nose > w.a - 0.5 && nose - CAR < w.b + 0.5) nose = w.a - 1;
-      I.hold = I.pinnedHold ?? Math.max(0, E.len - nose - 0.3); // pinnedHold: interchange.js SWEEP_HOLD
+      I.hold = Math.max(0, E.len - nose - 0.3);
     }
     // Ways joining, crossing, or one lane in splitting apart (where two lanes in widen into more lanes out).
     clearsAmong(N.ins.flatMap((I) => I.moves.map((m) => m.edge)));
@@ -246,6 +259,23 @@ function paths(roads, warp, hub) {
   console.assert(!zero.length, `traffic: ${zero.length} zero-length ways through crossings: ${zero.map((L) => L.end.key).join(', ')}`);
   const stuck = links.filter((L) => L.end && !L.moves.length);
   console.assert(!stuck.length, `traffic: ${stuck.length} lanes end with nowhere to go: ${stuck.map((L) => `${L.kind} along ${L.axis} at ${L.at.toFixed(1)} into ${L.end.key} (${L.end.type})`).join('; ')}`);
+}
+
+// The point d along polyline E (past its end: on along nxt, or held at the end), into out.
+function sample(E, d, out, nxt) {
+  if (d > E.len && nxt) return sample(nxt, d - E.len, out, nxt.next);
+  d = Math.max(0, Math.min(E.len, d));
+  let lo = 0, i = E.cum.length - 1; // binary search: lanes out of town have hundreds of points
+  while (i - lo > 1) {
+    const m = (lo + i) >> 1;
+    if (E.cum[m] < d) lo = m;
+    else i = m;
+  }
+  const f = (d - E.cum[i - 1]) / Math.max(1e-6, E.cum[i] - E.cum[i - 1]), a = E.pts[i - 1], b = E.pts[i];
+  out[0] = a[0] + (b[0] - a[0]) * f;
+  out[1] = a[1] + (b[1] - a[1]) * f;
+  out[2] = a[2] + (b[2] - a[2]) * f;
+  return out;
 }
 
 // Cars with head- and taillights on the road graph (streets.js roadNet, carried out of town by desert.js
@@ -272,9 +302,13 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   rampWaits.clear();
   for (const L of links) for (const w of L.walks ?? []) rampWalks.set(w.key, [...(rampWalks.get(w.key) ?? []), [L, w]]);
   const sources = links.filter((L) => L.out === 'source' || L.through);
-  const choose = (L) => {
+  // A car's next move into a lane, by weight: straight on 3, a turn 1. A car on a trip (trips below) with most of it
+  // still to drive leaves the ring road for the town OFF times as readily, so its trip is in town, not round the ring.
+  const OFF = 4;
+  const choose = (L, c) => {
     if (!L.moves?.length) return null;
-    const w = L.moves.map((mv) => mv.out.share ?? (mv.move === 'straight' ? 3 : 1)), total = w.reduce((a, b) => a + b, 0);
+    const away = c?.trips && L.kind === 'ring' && c.driven < tripLength(c);
+    const w = L.moves.map((mv) => (mv.out.share ?? (mv.move === 'straight' ? 3 : 1)) * (away && mv.out.kind !== 'ring' ? OFF : 1)), total = w.reduce((a, b) => a + b, 0);
     let r = rand() * total;
     return L.moves.find((mv, i) => (r -= w[i]) < 0) ?? L.moves[0];
   };
@@ -292,6 +326,24 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       cars.push(car);
     }
   }
+  // The ring road's bays (streets.js block): each by its lane, d along it, and the way out to it from the lane's
+  // centre line. The cars in them at first make trips (trips below); the rest are free.
+  const spots = [];
+  for (const b of roads.bays ?? []) {
+    const L = links.find((l) => l.kind === 'ring' && l.axis === b.axis && Math.abs(l.c - b.c) < 0.5 && l.dir === b.dir && !l.out && (b.along - l.from) * l.dir > PULL && (l.to - b.along) * l.dir > CAR);
+    if (!L) continue;
+    const d = (b.along - L.from) * L.dir, [x, , z] = sample(L.edge, d, [0, 0, 0]);
+    const S = { L, d, n: [b.x - x, b.z - z], car: null };
+    (L.spots ??= []).push(S);
+    spots.push(S);
+    if (!b.taken) continue;
+    const car = { id: cars.length, edge: L.edge, link: L, d, v: 0, speed: 9 + rand() * 7, choice: null, cleared: false, stopped: 0, placed: -1, trips: 0, spot: S, state: 'parked' };
+    car.until = hash(car.id, 0, 3) * dwellTime(car); // out of step with each other
+    S.car = car;
+    cars.push(car);
+  }
+  for (const L of links) L.spots?.sort((a, b) => a.d - b.d);
+  const trippers = cars.filter((c) => c.spot);
   console.info(`traffic: ${cars.length} cars on ${links.length} lanes, ${nodes.filter((N) => N.type === 'signal').length} lit crossings, ${nodes.filter((N) => N.type === 'yield').length} without lights`);
   const count = Math.max(1, cars.length), geo = carParts(), make = (g, mat) => new THREE.InstancedMesh(g, mat, count);
   const body = make(geo.paint, new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.2 }));
@@ -300,21 +352,15 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   const color = new THREE.Color();
   cars.forEach((c, i) => body.setColorAt(i, color.set(pick(rand, MOVING))));
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
-  const here = [0, 0, 0], ahead = [0, 0, 0];
-  const sample = (E, d, out, nxt) => { // the point d along polyline E (past its end: on along nxt, or held at the end)
-    if (d > E.len && nxt) return sample(nxt, d - E.len, out, nxt.next);
-    d = Math.max(0, Math.min(E.len, d));
-    let lo = 0, i = E.cum.length - 1; // binary search: lanes out of town have hundreds of points
-    while (i - lo > 1) {
-      const m = (lo + i) >> 1;
-      if (E.cum[m] < d) lo = m;
-      else i = m;
-    }
-    const f = (d - E.cum[i - 1]) / Math.max(1e-6, E.cum[i] - E.cum[i - 1]), a = E.pts[i - 1], b = E.pts[i];
-    out[0] = a[0] + (b[0] - a[0]) * f;
-    out[1] = a[1] + (b[1] - a[1]) * f;
-    out[2] = a[2] + (b[2] - a[2]) * f;
-    return out;
+  const here = [0, 0, 0], ahead = [0, 0, 0], dark = new THREE.Matrix4().makeScale(0, 0, 0);
+  const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+  // How far out of its lane toward its bay a car stands at d along it (0 in the lane, 1 in the bay): easing out over
+  // PULL m from its bay, easing in over the PULL m before it.
+  const outward = (c, d) => (c.state === 'parked' ? 1 : c.state === 'out' ? 1 - smooth((d - c.spot.d) / PULL) : c.state === 'in' || c.state === 'glide' ? smooth((d - c.spot.d + PULL) / PULL) : 0);
+  const shift = (c, d, out) => {
+    const f = outward(c, d);
+    out[0] += c.spot.n[0] * f;
+    out[2] += c.spot.n[1] * f;
   };
   const place = () => {
     cars.forEach((c, i) => {
@@ -326,10 +372,14 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       const nxt = c.edge.link ? c.choice?.edge : c.edge.next;
       sample(c.edge, c.d - 1.4, here, nxt);
       sample(c.edge, c.d + 1.4, ahead, nxt);
+      if (c.state && c.state !== 'driving') {
+        shift(c, c.d - 1.4, here);
+        shift(c, c.d + 1.4, ahead);
+      }
       p.set((here[0] + ahead[0]) / 2, (here[1] + ahead[1]) / 2, (here[2] + ahead[2]) / 2);
       q.setFromAxisAngle(up, Math.atan2(ahead[0] - here[0], ahead[2] - here[2]));
       m.compose(p, q, one);
-      for (const mesh of meshes) mesh.setMatrixAt(i, m);
+      meshes.forEach((mesh, k) => mesh.setMatrixAt(i, k > 2 && c.state === 'parked' ? dark : m)); // parked: its lights off
     });
     for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
   };
@@ -341,6 +391,8 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   // room in the lane out, and the other lane's cars, never let go while it is, always stop at their own line, which
   // clears its path (L.hold). Where two lanes widen into more (the interchange's east end), ways to different lanes
   // out cross or split apart: a way that comes near this car's (clears) counts like one into the same lane out.
+  // A gap is a moving car on the other lane that reaches its own wait line no sooner than this car has cleared the
+  // merge for it (clearing, below), so neither has to stop (exchange item 022, step 3; before it, 25 m of road).
   const merging = (c, L, O, N) => {
     const mine = c.choice.edge;
     for (const b of N.box) if (b.edge.next === O.edge || b.d < (b.edge.clears?.get(mine) ?? -1)) return false;
@@ -350,9 +402,32 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       if (f.cleared) return false;
       const toLine = I.edge.len - f.d - CAR / 2 - 0.3 - (I.hold ?? 0); // its nose to its own wait line
       if (f.stopped > c.stopped && toLine < 1) return false; // both waiting: the one there longer first
-      if (L.ramp && c.stopped < PATIENCE && f.v > 1 && toLine < GAP) return false;
+      if (L.ramp && !I.ramp && c.stopped < PATIENCE && f.v > 1 && toLine < GAP && toLine / f.v < clearing(c, L.edge)) return false; // a ramp gives way to the main lane; two ramps, first come first
     }
     return true;
+  };
+  // Seconds until car c, on lane E into a merge, leaves the merge free behind it: on through its way and a car's
+  // length and room into the lane out (mayGo's room beyond), at its pace or a slow one's from a stand.
+  const clearing = (c, E) => (E.len - c.d + c.choice.edge.len + CAR + 4) / Math.max(c.v, 3) + (c.v < 3 ? 1 : 0);
+  // Smooth merging: a car short of its wait line at a merge, with a car on another lane in that goes first (one let
+  // go, or a ramp's gap closing), eases off to reach its line as that one clears the merge, rather than drive up to
+  // the line and stop there, slowing EASE m/s/s at most (its wait line still stops it if it must). Only where the lane
+  // out takes a car whole and is moving: a merge just short of lights (the inbound sweep's foot, 6.5 m before
+  // 293|-80) is part of their queue, and easing off there only loses green. Returns room, less if it eases off.
+  const slot = (c, L, N, dist, room, dt) => {
+    const O = c.choice?.out, last = O?.edge.cars.at(-1);
+    if (dist < 1 || !O || O.edge.len < 2 * CAR || (last && last.v < 1)) return room;
+    const mine = c.choice.edge;
+    let T = 0;
+    for (const b of N.box) if (b.edge.next === O.edge || b.d < (b.edge.clears?.get(mine) ?? -1)) T = Math.max(T, (b.edge.len - b.d + CAR + 4) / Math.max(b.v, 3));
+    for (const I of N.ins) {
+      const f = I === L ? null : I.edge.cars[0];
+      if (!f?.choice || (f.choice.out !== O && !f.choice.edge.clears?.has(mine))) continue;
+      const toLine = I.edge.len - f.d - CAR / 2 - 0.3 - (I.hold ?? 0), eta = toLine / Math.max(f.v, 0.5);
+      const first = f.cleared || (f.v > 1 && (L.ramp && !I.ramp ? toLine < GAP && eta < clearing(c, L.edge) : !L.ramp && I.ramp ? false : eta < dist / Math.max(c.v, 0.5)));
+      if (first) T = Math.max(T, clearing(f, I.edge));
+    }
+    return T ? Math.min(room, Math.max(dist / T, c.v - EASE * dt) / 1.2) : room; // speed follows room * 1.2 (tick)
   };
   // Walkers on a ramp's crossing (interchange.js sidewalkCrossings, people.js): a car short of it, on that ramp or
   // on the lane into it, stops a metre before it. room: how far the car may go; returns it, less if it must stop.
@@ -377,7 +452,10 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     const last = mv.out.edge.cars.at(-1), inBox = mv.edge.cars.at(-1);
     // At a lit crossing the room beyond is kept for cars already in it headed the same way (one waiting to turn left).
     const ahead = N.type === 'signal' ? [...N.box].filter((b) => b.choice.out === mv.out).length * (CAR + 2) : 0;
-    if ((last && last.d < CAR + 4 + ahead) || (inBox && inBox.d < CAR + 3)) return false; // no room beyond: never block the crossing
+    // Into a merge, a car on the lane out still pulling away counts as room: the car let go follows it (tick looks
+    // through the merge's short way to it), as a queue moves off together at a green.
+    const leaving = N.type === 'free' && last && last.v > 2 && last.d > CAR / 2 + 1;
+    if ((last && last.d < CAR + 4 + ahead && !leaving) || (inBox && inBox.d < CAR + 3)) return false; // no room beyond: never block the crossing
     if (N.type === 'free') return N.ins.length < 2 || merging(c, L, mv.out, N); // a split goes on; a merge takes turns
     if (N.type === 'booth') { // the East Gate: stopped on its line for its check (checkTime), then once its arm is up
       if (dist > 0.6 || c.v > 0.3) return false;
@@ -460,6 +538,50 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     const L = c.link, N = c.edge.node;
     if (!oncoming(N, L, goLeft(N, L.axis, 'left', t)) && t - (zebraUse.get(`${N.key}|${c.choice.out.axis}`) ?? -1e9) >= 0.6) c.held = false;
   };
+  // Room-aware entry (exchange item 022, step 3), for a car pulling out of a bay at d on lane L, or one coming back in
+  // from the haze at a source lane's start: the nearest car ahead at least `need` m on, and every car behind on the
+  // lane, or coming onto it through its start, far enough back that it never brakes for it (safeGap).
+  const entering = (L, d, need = CAR + 4) => {
+    const E = L.edge;
+    for (const f of E.cars) {
+      if (f.d >= d ? f.d - d < need : d - f.d - CAR < safeGap(f.v)) return false;
+    }
+    for (const g of gliders) if (g.edge === E && Math.abs(g.d - d) < CAR + 2) return false; // one still sliding into a bay
+    for (const I of L.start?.ins ?? []) for (const mv of I.moves ?? []) {
+      if (mv.out !== L) continue;
+      if (mv.edge.cars.some((f) => mv.edge.len - f.d + d - CAR < safeGap(f.v))) return false;
+      if (I.edge.cars.some((f) => f.choice === mv && I.edge.len - f.d + mv.edge.len + d - CAR < safeGap(f.v))) return false;
+    }
+    return true;
+  };
+  const gliders = [], parking = [];
+  // Trips: a parked car whose dwell is over pulls out once the lane has room for it; one done with its trip takes the
+  // first free bay ahead on its lane (SEEK), slows into it, and leaves the lane's list once it is mostly out of the
+  // lane (2.5 m short of its bay, already 2.3 m of the 2.75 m out), sliding the rest of the way on its own.
+  const trips = (dt) => {
+    for (const c of trippers) {
+      if (c.state === 'parked' && t >= c.until && entering(c.spot.L, c.spot.d)) {
+        const E = c.spot.L.edge, at = E.cars.findIndex((f) => f.d < c.spot.d);
+        if (at < 0) E.cars.push(c);
+        else E.cars.splice(at, 0, c);
+        c.trips++;
+        Object.assign(c, { state: 'out', v: 0, driven: 0, cleared: false, held: false, picked: false, placed: -1 });
+        c.choice = choose(c.spot.L, c);
+      } else if (c.state === 'driving' && c.driven >= tripLength(c) && c.link?.spots && !c.cleared) {
+        const S = c.link.spots.find((S) => !S.car && S.d - c.d >= PULL && S.d - c.d <= SEEK && c.edge === S.L.edge);
+        if (S) {
+          S.car = c;
+          Object.assign(c, { spot: S, state: 'in' });
+        }
+      }
+    }
+    for (const c of gliders) {
+      c.v = Math.max(0, Math.min(c.v, 1.6 * (c.spot.d - c.d)));
+      c.d = Math.min(c.spot.d, c.d + c.v * dt);
+      if (c.spot.d - c.d < 0.05 || c.v < 0.05) Object.assign(c, { d: c.spot.d, v: 0, state: 'parked', until: t + dwellTime(c), placed: -1 });
+    }
+    for (let i = gliders.length - 1; i >= 0; i--) if (gliders[i].state === 'parked') gliders.splice(i, 1);
+  };
   let t = 0;
   const moved = [], edges = [...links.map((L) => L.edge), ...links.flatMap((L) => (L.moves ?? []).map((mv) => mv.edge))];
   const tick = (dt) => {
@@ -470,6 +592,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       if (c && c.edge !== N.ins[0].edge && !N.box.has(c) && !(c.edge === stub && c.d < CAR / 2 + 0.5)) N.lift = null;
       N.arm = Math.max(0, Math.min(1, N.arm + (N.lift ? 1 : -1) * (dt / LIFT)));
     }
+    if (trippers.length) trips(dt);
     for (const E of edges) {
       if (!E.cars.length) continue; // most connectors are empty most of the time
       E.cars.forEach((c, i) => {
@@ -479,6 +602,8 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
         else {
           const nextE = E.link ? c.choice?.edge : E.next, lastNext = nextE?.cars.at(-1);
           room = E.len - c.d + (nextE ? (lastNext ? lastNext.d - CAR - 2 : nextE.len) : Infinity);
+          const far = E.link && nextE && !lastNext && nextE.node.type === 'free' ? nextE.next.cars.at(-1) : null; // a merge's way is a metre or two: see past it
+          if (far) room = Math.min(room, E.len - c.d + nextE.len + far.d - CAR - 2);
           const L = E.link;
           if (L?.end && !c.cleared) {
             const dist = E.len - c.d - CAR / 2 - 0.3 - (L.hold ?? 0); // to where its nose meets the stop line (at a merge, its wait)
@@ -486,11 +611,12 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
               c.picked = true;
               c.choice = L.moves.reduce((b, mv) => (mv.out.edge.cars.length + mv.edge.cars.length < b.out.edge.cars.length + b.edge.cars.length ? mv : b));
             }
-            if (dist < 4 && mayGo(c, L, dist, t)) {
+            const merge = L.end.type === 'free' && L.end.ins.length > 1; // at a merge it decides before it brakes for its line
+            if (dist < (merge ? Math.max(4, c.v / 1.2 + 1) : 4) && mayGo(c, L, dist, t)) {
               c.cleared = true;
               if (L.end.type === 'booth') c.visits = (c.visits ?? 0) + 1;
             }
-            else room = Math.min(room, Math.max(0, dist));
+            else room = merge ? slot(c, L, L.end, dist, Math.min(room, Math.max(0, dist)), dt) : Math.min(room, Math.max(0, dist));
           }
         }
         if (c.held && !E.link) {
@@ -499,19 +625,37 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
         }
         if (lead && E.link?.hold && !c.cleared) room = Math.min(room, Math.max(0, E.len - c.d - CAR / 2 - 0.3 - E.link.hold)); // behind a car let go into a merge, it still waits its own turn
         if (E.link) room = giveWay(c, E, room);
+        if (c.state === 'in') room = Math.min(room, Math.max(0, c.spot.d - c.d)); // slowing into its bay
         c.v = Math.min(c.speed, Math.max(0, room) * 1.2, c.v + 5 * dt); // ease into the gap; pick up speed gently
         c.stopped = c.v < 0.3 ? c.stopped + dt : 0;
         c.d += c.v * dt;
+        if (c.state) {
+          if (c.state === 'driving') c.driven += c.v * dt;
+          else if (c.state === 'out' && c.d > c.spot.d + PULL) {
+            c.state = 'driving';
+            c.spot.car = null;
+          } else if (c.state === 'in' && c.d >= c.spot.d - 2.5) parking.push(c);
+        }
         if (c.d > E.len) moved.push(c);
       });
     }
+    for (const c of parking) {
+      c.edge.cars.splice(c.edge.cars.indexOf(c), 1);
+      c.state = 'glide';
+      gliders.push(c);
+    }
+    parking.length = 0;
     for (const c of moved) {
+      if (c.state === 'out') { // out of its bay's lane before PULL m: out of the bay too
+        c.state = 'driving';
+        c.spot.car = null;
+      }
       const E = c.edge, over = c.d - E.len;
       let next;
       if (E.link) {
         if (E.link.out === 'sink') { // gone into the haze: back in on another road
-          const S = pick(rand, sources), last = S?.edge.cars.at(-1);
-          if (!S || (last && last.d < CAR + 6)) {
+          const S = pick(rand, sources);
+          if (!S || !entering(S, 0, CAR + 6)) {
             c.d = E.len;
             continue;
           }
@@ -528,7 +672,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       c.d = E.link?.out === 'sink' ? 0 : over;
       if (next.link) {
         c.link = next.link;
-        c.choice = choose(next.link);
+        c.choice = choose(next.link, c);
         c.cleared = c.held = c.picked = false;
         c.checkFrom = undefined;
       } else next.node.box.add(c);
@@ -542,6 +686,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   const g = new THREE.Group();
   g.add(...meshes, signals(kit, roads, warp, onFrame, () => t), parkedCars(kit, geo, parked), arms(kit, booths, onFrame));
   g.userData.clock = () => t; // the lights' time, for the pedestrian signals (walkLight)
+  g.userData.trips = { cars: trippers, spots }; // for the tests (trips.test.mjs)
   return g;
 }
 

@@ -40,7 +40,7 @@ export function buildStreets(kit, layout, root) {
   const { lines, cross, lo, hi } = layout, rand = rng(31);
   ground(root, layout, asphalt(kit), kit.concrete(palette.roseGrey));
   const hub = lines[lines.length >> 1];
-  const ctx = { kit, root, layout, lines, cross, lo, hi, rand, hub: hub.c, paint: kit.glow(palette.cream, 0.35), lampsAt: [], benches: [], food: [], parked: [], slots: [] }; // road paint glows faintly
+  const ctx = { kit, root, layout, lines, cross, lo, hi, rand, hub: hub.c, paint: kit.glow(palette.cream, 0.35), lampsAt: [], benches: [], food: [], bays: [], slots: [] }; // road paint glows faintly
   blocks(ctx, hub);
   const streets = corridors(cross);
   perimeter(ctx);
@@ -66,10 +66,10 @@ export function buildStreets(kit, layout, root) {
   for (const s of streets) if (s.kind === 'street' || s.kind === 'boulevard') kerbside(ctx, s); // after every lamp: shelters keep clear of them
   plaza(ctx, hub);
   const roads = laneMoves(outOfTown(roadNet(ctx, streets), hi, layout)); // the whole graph, with the interchange's lanes
+  roads.bays = ctx.bays; // the ring road's bays: life.js trips parks cars in them
   if (layout.gateRoad) junction(ctx, layout.gateRoad);
   const arrows = ctx.slots.flatMap((A) => paintArrow(ctx, roads, A));
   return { roads, arrows, lines: lines.map((l) => l.c), lo, hi, lamps: ctx.lampsAt, benches: ctx.benches, food: ctx.food,
-    parked: ctx.parked, // life.js parkedCars: [x, z, heading] in the ring road's bays
     hub: { c: hub.c, r: ISLAND + 1.2, w: hub.w / 2, out: RING_OUT } }; // life.js traffic: the roundabout
 }
 
@@ -290,10 +290,9 @@ function block(ctx, s, a, b, l0, l1) {
       let v = a + 4;
       while (v + 3 * BAY + 5 < b - 4) {
         for (let k = 0; k <= 3; k++) lay(ctx, s, 0.12, 0.02, R - edge, paint, v + k * BAY, side * mid, 0.01);
-        for (let k = 0; k < 3; k++) {
-          if (rand() < 0.5) continue;
-          const dir = side * right, [x, z] = spot(s, v + (k + 0.5) * BAY, side * mid); // facing its side's traffic
-          ctx.parked.push([x, z, s.axis === 'x' ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : dir > 0 ? 0 : Math.PI]);
+        for (let k = 0; k < 3; k++) { // every bay, for the cars that park and drive (life.js trips); about half hold one at first
+          const taken = rand() >= 0.5, along = v + (k + 0.5) * BAY, [x, z] = spot(s, along, side * mid);
+          ctx.bays.push({ x, z, axis: s.axis, c: s.c, along, dir: side * right, taken }); // dir: its side's traffic, which a car in it faces
         }
         const bo = v + 3 * BAY + 2.5; // the build-out: paving out to the bays' edge, kerbed, with a tree
         lay(ctx, s, 5, 0.18, R - edge, paving, bo, side * mid, 0.09);

@@ -122,7 +122,7 @@ export function city(snap, adjust) {
       each?.(cars.userData.clock());
     }
   };
-  return { layout, streets, roads, net, run };
+  return { layout, streets, roads, net, run, trips: cars.userData.trips };
 }
 
 // The point d along a lane's polyline E, as [x, z].
