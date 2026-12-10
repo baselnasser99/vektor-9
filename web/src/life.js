@@ -16,6 +16,11 @@ const PATIENCE = 4; // s a ramp or slip waits for that gap before it zips in
 const FRESH = 0.6; // s a walker's step on a crossing stays fresh for the cars giving way (as at zebras)
 const YIELD = 5; // s a car gives way to walkers at a ramp crossing before the next ones let it go
 const LIFT = 1.2; // s an arm at the East Gate's booths takes to lift or lower (no flashing: a steady sweep)
+// A move's weight when a car picks its next one (traffic choose): a lane's own share where it has one (the ramps),
+// else straight on 3 and a turn 1; straight on along the ring road RING_STRAIGHT, since with 3 the ring gathered cars
+// (38 at load to 160 after 5 minutes on the v3 seed 7 fixture, 86 standing; exchange item 022, step 4).
+export const RING_STRAIGHT = 1.5;
+export const moveWeight = (L, mv) => mv.out.share ?? (mv.move === 'straight' ? (L.kind === 'ring' ? RING_STRAIGHT : 3) : 1);
 const PICK = 40; // m short of the booth lanes where a car picks the one with the shortest queue
 const EASE = 4; // m/s/s at most a car eases off to slot into a merge
 const PULL = 10; // m along its lane over which a car pulls out of a bay or into one (life.js trips)
@@ -56,7 +61,7 @@ function control(N) {
     const [go, turn] = N.split?.[axis] ?? [15, 7]; // a crossing's own green and left arrow, 0: lefts go in the green, giving way (interchange.js, where the median ramps meet the boulevard)
     const arrow = { axis, moves: set('left'), green: turn, left: true };
     if (prot) return turn ? [{ axis, moves: set('straight', 'right'), green: go }, arrow] : [{ axis, moves: set('straight', 'right', 'left'), green: go }];
-    return [...(lead ? [{ ...arrow, flows: true }] : []), { axis, moves: set('straight', 'right', 'left'), green: 15 }];
+    return [...(lead ? [{ ...arrow, flows: true }] : []), { axis, moves: set('straight', 'right', 'left'), green: go }];
   });
   N.cycle = N.phases.reduce((sum, p) => sum + span(p), 0);
   N.offset = N.cycle * fract(Math.sin(N.x * 12.9898 + N.z * 78.233) * 43758.5453);
@@ -302,13 +307,13 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   rampWaits.clear();
   for (const L of links) for (const w of L.walks ?? []) rampWalks.set(w.key, [...(rampWalks.get(w.key) ?? []), [L, w]]);
   const sources = links.filter((L) => L.out === 'source' || L.through);
-  // A car's next move into a lane, by weight: straight on 3, a turn 1. A car on a trip (trips below) with most of it
+  // A car's next move into a lane, by weight (moveWeight). A car on a trip (trips below) with most of it
   // still to drive leaves the ring road for the town OFF times as readily, so its trip is in town, not round the ring.
   const OFF = 4;
   const choose = (L, c) => {
     if (!L.moves?.length) return null;
     const away = c?.trips && L.kind === 'ring' && c.driven < tripLength(c);
-    const w = L.moves.map((mv) => (mv.out.share ?? (mv.move === 'straight' ? 3 : 1)) * (away && mv.out.kind !== 'ring' ? OFF : 1)), total = w.reduce((a, b) => a + b, 0);
+    const w = L.moves.map((mv) => moveWeight(L, mv) * (away && mv.out.kind !== 'ring' ? OFF : 1)), total = w.reduce((a, b) => a + b, 0);
     let r = rand() * total;
     return L.moves.find((mv, i) => (r -= w[i]) < 0) ?? L.moves[0];
   };
@@ -466,6 +471,9 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     }
     if (mv.move !== 'straight' && t - (zebraUse.get(`${N.key}|${mv.out.axis}`) ?? -1e9) < 0.6) return false; // walkers on the zebra it turns across
     if (N.type === 'priority') { // under the median ramps: the avenue goes on; the side street waits for a gap in it
+      // Never with a car from another lane let go into the same lane out (two one-way lanes turning right together
+      // into one avenue lane overlapped at 220|0; exchange item 022, step 4).
+      if (N.ins.some((O) => O !== L && O.edge.cars[0]?.cleared && O.edge.cars[0].choice?.out === mv.out)) return false;
       if (WIDE.has(L.kind)) return true;
       // Only the lanes it turns into matter, and only cars still coming: a queue standing there lets it in.
       return [...N.box].every((b) => b.edge.next.link.dir !== mv.out.dir) && N.ins.every((O) => O.dir !== mv.out.dir || O.axis === L.axis || O.edge.cars.every((f) => f.v < 1 || O.edge.len - f.d > 30));

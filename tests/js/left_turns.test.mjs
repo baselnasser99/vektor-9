@@ -44,9 +44,15 @@ const BEFORE = {
 // pinned at 24.26 m). Before (022 step 2, 0a1a7cb): seed 7 { long 11, leftLong 7, over150 0, longest 105.9,
 // throughput 88.0 }, seed 3 { long 13, leftLong 3, over150 0, longest 140.3, throughput 79.5 }; stuck none and
 // overlaps 0 on both.
+// Re-pinned with exchange item 022, step 4: straight on along the ring road weighs 1.5 (life.js moveWeight; it was 3,
+// and the ring gathered cars); the lights past the inbound sweep's merge (293|-80) give the main street 20 s
+// (interchange.js; a crossing without a protected phase now takes its own N.split); at a priority crossing no car goes
+// in while a car from another lane, let go, heads for the same lane out (220|0). Before (022 step 3, 7808888): seed 7
+// { long 5, leftLong 5, over150 0, longest 120.2, throughput 116.3 }, seed 3 { long 51, leftLong 18, over150 0,
+// longest 137.8, throughput 107.4 }; stuck none and overlaps 0 on both.
 const ORIGIN = {
-  'sim-v3-seed7-t288.json.gz': { long: 5, leftLong: 5, over150: 0, longest: 120.2, stuck: [], throughput: 116.3, overlaps: 0 },
-  'sim-v3-seed3-t288.json.gz': { long: 51, leftLong: 18, over150: 0, longest: 137.8, stuck: [], throughput: 107.4, overlaps: 0 },
+  'sim-v3-seed7-t288.json.gz': { long: 5, leftLong: 4, over150: 0, longest: 144.1, stuck: [], throughput: 137.0, overlaps: 0 },
+  'sim-v3-seed3-t288.json.gz': { long: 25, leftLong: 9, over150: 0, longest: 107.3, stuck: [], throughput: 129.3, overlaps: 0 },
 };
 
 for (const [name, base] of Object.entries(BEFORE)) {

@@ -1215,5 +1215,10 @@ export function interchangeLanes(roads, layout, reach, dry = false) { // dry: on
     if (s.up) ramp(s.pts, S, N, { share: 1 }); // a quarter of the street's cars there take it
     else ramp(s.pts, N, S, { share: 1 });
   }
+  // The lights just past the inbound sweep's merge (293|-80 on the v3 plan, life.js control; exchange item 022, step
+  // 4): the main street there carries the sweep's cars too, and its queue stood back through the merge onto the sweep.
+  // It gets 20 s of green, the street across the usual 15.
+  const below = ends[0][2].outs[0]?.end;
+  if (below?.type === 'signal') below.split = { z: [20, 7] };
   return roads;
 }
