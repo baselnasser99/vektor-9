@@ -258,6 +258,9 @@ function paths(roads, warp, hub) {
     // Ways joining, crossing, or one lane in splitting apart (where two lanes in widen into more lanes out).
     clearsAmong(N.ins.flatMap((I) => I.moves.map((m) => m.edge)));
   }
+  // The roundabout: which ways round the island come near each other, for its entry check (mayGo) and so cars from
+  // one lane on different ways follow each other while they share it (tick; exchange item 024).
+  for (const N of nodes) if (N.type === 'round') clearsAmong(N.ins.flatMap((I) => I.moves.map((m) => m.edge)));
   // Self-checks: every lane into a crossing has somewhere to go, and no way through one is zero long (a car can never
   // get past the end of one), or cars would queue there for good.
   const zero = links.flatMap((L) => (L.moves ?? []).filter((mv) => mv.edge.len < 0.5).map(() => L));
@@ -503,6 +506,13 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
         if (f?.cleared && (I.axis !== L.axis ? f.choice.move === 'left' : I.dir === L.dir && f.choice.edge.clears?.has(mv.edge))) return false;
       }
     }
+    // Onto the roundabout's island only when no car on it, nor one let go at another lane's line, holds a way that
+    // still comes near this car's: cars still on it from the last phase, or from the opposite approach, drew through
+    // each other (exchange item 024). One from its own lane on another way it follows (tick), a car's length on.
+    if (N.type === 'round') {
+      for (const b of N.box) if (b.edge.from === L ? b.d < CAR + 3 : b.d < (b.edge.clears.get(mv.edge) ?? -1)) return false;
+      if (N.ins.some((I) => I !== L && I.edge.cars[0]?.cleared && I.edge.cars[0].choice.edge.clears.has(mv.edge))) return false;
+    }
     if (mv.edge.cars.some((h) => h.held)) return false; // one car at a time waits in the crossing
     const left = goLeft(N, L.axis, mv.move, t), need = (mv.edge.len + Math.max(0, dist) + 2) / 7; // timed at a slow car's pace
     if (mv.move !== 'left' || phaseAt(N, t).phase.left) return left > need; // enough phase left to clear it
@@ -626,6 +636,9 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
             }
             else room = merge ? slot(c, L, L.end, dist, Math.min(room, Math.max(0, dist)), dt) : Math.min(room, Math.max(0, dist));
           }
+        }
+        if (E.node?.type === 'round') { // round the island behind a car from its own lane on another way, until it is off this one
+          for (const b of E.node.box) if (b.edge !== E && b.edge.from === E.from && b.d > c.d && b.d < (b.edge.clears.get(E) ?? -1)) room = Math.min(room, b.d - c.d - CAR - 2);
         }
         if (c.held && !E.link) {
           release(c, t);

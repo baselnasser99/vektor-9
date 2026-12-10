@@ -50,9 +50,15 @@ const BEFORE = {
 // in while a car from another lane, let go, heads for the same lane out (220|0). Before (022 step 3, 7808888): seed 7
 // { long 5, leftLong 5, over150 0, longest 120.2, throughput 116.3 }, seed 3 { long 51, leftLong 18, over150 0,
 // longest 137.8, throughput 107.4 }; stuck none and overlaps 0 on both.
+// Re-pinned with exchange item 024: a car goes onto the roundabout's island only when no car on it holds a way that
+// still comes near its own, and follows a car from its own lane on another way (life.js). The old numbers counted
+// cars driving through each other at the phase change (37 and 14 overlapping pair-frames at 0|0, which this test's
+// overlaps, with a left turner only, did not see). Before (022 step 4, 1241323): seed 7 { long 5, leftLong 4, over150 0,
+// longest 144.1, throughput 137.0 }, seed 3 { long 25, leftLong 9, over150 0, longest 107.3, throughput 129.3 };
+// stuck none and overlaps 0 on both.
 const ORIGIN = {
-  'sim-v3-seed7-t288.json.gz': { long: 5, leftLong: 4, over150: 0, longest: 144.1, stuck: [], throughput: 137.0, overlaps: 0 },
-  'sim-v3-seed3-t288.json.gz': { long: 25, leftLong: 9, over150: 0, longest: 107.3, stuck: [], throughput: 129.3, overlaps: 0 },
+  'sim-v3-seed7-t288.json.gz': { long: 16, leftLong: 11, over150: 0, longest: 148.9, stuck: [], throughput: 132.4, overlaps: 0 },
+  'sim-v3-seed3-t288.json.gz': { long: 15, leftLong: 6, over150: 0, longest: 118.1, stuck: [], throughput: 119.3, overlaps: 0 },
 };
 
 for (const [name, base] of Object.entries(BEFORE)) {
