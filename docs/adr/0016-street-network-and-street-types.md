@@ -519,3 +519,22 @@ Renderer only (`web/src/life.js`, `streets.js`, `city.js`, `interchange.js`); no
 **In-town trips.** The ring road's bays are the only spots: every other street's kerb sits at its outer lane's edge. The cars in the bays at load (about half) are trip cars. Each waits 10 to 40 s, pulls out, drives 300 to 900 m and parks in the next free bay ahead on its lane; length and dwell come from the car's id and trip count, so nothing is stored (ADR-0002). A car pulls out only with 8.4 m clear ahead and every car behind at least `safeGap(v) = v²/10 + v/1.2 + 2` m back; the same check applies where a car comes back in from the haze. A car pulling into a bay may hold the car behind 2 s at most (measured 0 s). While most of its trip is ahead, a trip car on the ring turns off into town 4 times as readily (`OFF`). No trip cars until the ring road exists (seed 11: from tick 1296).
 
 **Re-pinned:** the left-turn origins (`tests/js/left_turns.test.mjs`). On seed 7: long stops 11 to 5, behind lefts 7 to 5, longest 105.9 to 120.2 s, throughput 88.0 to 116.3. On seed 3: long stops 13 to 51, behind lefts 3 to 18, longest 140.3 to 137.8 s, throughput 79.5 to 107.4. Over 150 s 0, stuck none and overlaps 0 on both. The guards against this ADR's baseline hold; seed 3 is closer to its long-stop guard (51 of 63.5). The 120 target was not reached; the ring road's share of cars and the lights at 293|-80 are a later step.
+
+## Amendment (2026-12-10, second): the ring road's flow, the lights past the inbound sweep, and priority crossings (exchange item 022, step 4)
+
+Renderer only (`web/src/life.js`, `interchange.js`); no sim, snapshot or lane change (the lane-moves fixture is unchanged).
+
+**The ring road's straight-on share.** A car picks its next move by weight (`moveWeight`): straight on 3, a turn 1, a lane's own share where it has one. On the ring road straight on now weighs 1.5. With 3 the ring gathered cars: streets that reach it must turn onto it, and its cars left it only about one time in five, so on the v3 seed 7 fixture 38 cars at load grew to 160 after 5 minutes, 86 of them standing, and its lit corners made most long stops.
+
+**A crossing's own green without a protected phase.** Crossings without a protected left phase had a fixed 15 s green; they now take `N.split` like the others, defaulting to 15 s, so no other crossing changes. The lights just past the inbound sweep's merge (293|-80 on the v3 plan, set in `interchangeLanes` beside the median ramp crossing's split) give the main street 20 s: it carries the sweep's cars too, and its queue stood back through the merge onto the sweep.
+
+**No two lanes into one at a priority crossing.** Under the median ramps (220|0), two one-way lanes could both commit a right turn into the same avenue lane in one step, since neither was yet in the crossing, and their cars overlapped. No car now goes in while a car from another lane, already let go, heads for the same lane out.
+
+**Not taken:** the ring going first at its unlit crossings (side streets waited for gaps that rarely came; on seed 7, 99 long stops) and longer greens at 293|0 (they moved the queue onto the median ramp).
+
+**Not a knife edge?** Partly: on seed 3, with the ring share and the 293|-80 green each a step either side (0.25, 5 s), throughput, stuck, over 150 s and overlaps hold at ring 1.75 / 20 s and ring 1.5 / 15 s, but fail at ring 1.25 / 20 s (12 stops over 150 s) and ring 1.5 / 25 s (throughput 117.3).
+
+**Re-pinned:** the left-turn origins (`tests/js/left_turns.test.mjs`). On seed 7: throughput 116.3 to 137.0, long stops 5 to 5, behind lefts 5 to 4, longest 120.2 to 144.1 s. On seed 3: throughput 107.4 to 129.3, long stops 51 to 25, behind lefts 18 to 9, longest 137.8 to 107.3 s. Over 150 s 0, stuck none, overlaps 0 on both.
+
+**Known limits.** On seed 3 the loop merge waits 34.7 s and the sweep's foot 22.5 s on average, within `ramp_ends`' own bounds (45 s mean, 150 s max); the interchange's waits now come from 293|-80, 293|0 and 81|0. Seed 3 is sensitive to the ring share and the 293|-80 green (two of four neighbours fail). On the seed 11 v8 snapshot at tick 4032 throughput rises from 105.3 to 119.4 but long stops from 17 to 51 (over 150 s 2 to 0, stuck none). Cars on different ways round the roundabout at 0|0 overlap, as on `origin/main` (5 and 21 pairs over 10 minutes); not fixed here.
+
