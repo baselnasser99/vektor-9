@@ -110,6 +110,9 @@ export const palette = {
   coreCrimson: 0xb3122a,
   coreScarlet: 0xff3a3a,
   coreCoral: 0xff7a66,
+  // The telecom tower's rim light (landmarks.js: the halo round its crown, the horn fins' edges, the shaft's bands): the
+  // city's red with a trace of the reactor's orange, breathing with the reactor.
+  relayRim: 0xff4a32,
   // Window light (facade.js), as targets on screen: dim crimson, the main red, bright scarlet, rare warm red
   // highlights; icy blue and soft white for offices; amber now and then.
   winBlood: 0xa62135,

@@ -28,7 +28,8 @@ const LOW = 0.72; // the lower lid, flatter than the upper
 // The holographic material: additive light in `color`, faded at `alpha`, with scanlines, the glitch slice and the
 // interference. flicker: each little piece (the debris) brightens and fades slowly, out of step with the others.
 // clip: drawn only inside the lids as they are now (the iris), worked out in the eye's own frame (u.eye, u.open).
-function holo(color, alpha, u, { flicker = false, clip = false } = {}) {
+// Shared with the telecom tower's ad ring (landmarks.js relayRing), which passes its own frame as u.eye.
+export function holo(color, alpha, u, { flicker = false, clip = false } = {}) {
   const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, blending: THREE.AdditiveBlending,
     depthWrite: false, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
