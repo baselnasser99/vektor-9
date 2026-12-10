@@ -149,6 +149,9 @@ export const duneHeight = (edge) => heights(edge);
 // city: { layout, warp } on a snapshot with an extent (ADR-0021): over the city's square (out to the first ring) lies
 // a patch of the same ground (patch), so the desert runs on across the city's closed land; without one, a flat plate.
 const RINGS = [[8, 1024], [32, 2048], [128, 4096], [1024, 12288]]; // [cell, half-width]
+// The land's colour is scaled by LAND so the open desert stays darker than the city: the night's lights (stage.js
+// LOOK) were raised so the city reads (exchange item 020r), and the land would otherwise brighten with them.
+export const LAND = 0.7;
 function ground(kit, root, edge, height, city = null) {
   const [dirt, sand, rock, wet, rust, c] = [new THREE.Color(palette.gunmetal).lerp(new THREE.Color(palette.nightSand), 0.35), new THREE.Color(palette.nightSand),
     new THREE.Color(palette.slate).lerp(new THREE.Color(palette.roseGrey), 0.25), new THREE.Color(palette.charcoal).lerp(new THREE.Color(palette.deepNavy), 0.5),
@@ -160,7 +163,7 @@ function ground(kit, root, edge, height, city = null) {
     const steep = ease(0.88, 0.62, up);
     c.lerp(rock, steep).lerp(wet, ease(SEA + 2.5, SEA + 0.3, h));
     c.lerp(glow, 0.35 * Math.max(0, 1 - (r - edge) / 500) ** 2);
-    return c.lerp(warm, 0.45 * steep * ease(edge + 900, edge + 250, r)); // rock faces the city's glow reaches: the rim reads from afar
+    return c.lerp(warm, 0.45 * steep * ease(edge + 900, edge + 250, r)).multiplyScalar(LAND); // rock faces the city's glow reaches: the rim reads from afar
   };
   const mat = kit.concrete(palette.glare).clone();
   mat.vertexColors = true;

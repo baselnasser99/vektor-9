@@ -13,9 +13,9 @@ import { MOON, glslColor, skyDome, skyGlsl } from './atmosphere.js';
 // The look, in one place: exposure, key (moon), fill (sky) and bounce (city glow) light, the reflections' strength
 // (env), bloom [strength, radius, threshold], and the haze's thinning with height (density at `aloft` times the
 // street's, from `low` to `high` metres) and `mid`, how much it softens mid-distance contrast on top of the squared
-// falloff. The lights are low so towers read as dark silhouettes against the lit haze; windows, signs and neon are
-// emissive and keep their brightness.
-export const LOOK = { exposure: 1.35, key: 0.75, fill: 0.45, bounce: 0.5, env: 0.3, bloom: [0.75, 0.55, 0.75] };
+// falloff. The lights are low but legible (raised on 2026-12-10, exchange item 020r: the city looked abandoned), so
+// towers keep their lit and unlit sides against the lit haze; windows, signs and neon are emissive and stay brightest.
+export const LOOK = { exposure: 1.85, key: 1.0, fill: 1.0, bounce: 1.05, env: 0.3, bloom: [0.7, 0.55, 0.86] };
 const HAZE = { aloft: 0.3, low: 25, high: 220, mid: 0.3 };
 // Ground mist: extra haze per metre of sight line at street level, halving every `half` metres of height. It is
 // summed along the line from the eye to each point, so it has no edge where a building rises out of it (the flat
@@ -25,7 +25,7 @@ const HAZE = { aloft: 0.3, low: 25, high: 220, mid: 0.3 };
 // away from it (from `inside` metres within the open city's box, its corners rounded by `round` of its half width,
 // to `outside` metres beyond it) it is near-black hazeDark, so the desert only darkens. The red is corrected for AgX
 // as the windows' are (facade.js fDeep), or it turns salmon.
-const MIST = { street: 0.004, near: 0.15, half: 20, glow: 1.3, inside: 40, outside: 50, round: 0.5 };
+const MIST = { street: 0.0015, near: 0.15, half: 20, glow: 1.3, inside: 40, outside: 50, round: 0.5 };
 const GLOW_RGB = (() => {
   const { r, g, b } = new THREE.Color(palette.hazeGlow).multiplyScalar(MIST.glow);
   return `vec3(${r.toFixed(4)}, ${(g - 0.13 * r).toFixed(4)}, ${(b - 0.07 * r).toFixed(4)})`;
