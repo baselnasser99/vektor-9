@@ -152,17 +152,42 @@ const RINGS = [[8, 1024], [32, 2048], [128, 4096], [1024, 12288]]; // [cell, hal
 // The land's colour is scaled by LAND so the open desert stays darker than the city: the night's lights (stage.js
 // LOOK) were raised so the city reads (exchange item 020r), and the land would otherwise brighten with them.
 export const LAND = 0.7;
+
+// The distance (m) from the built city, for the ground's city glow and its packed-dirt apron (ground colour): with
+// an extent (ADR-0021), from the open blocks, each out to its corridors' centre lines, Euclidean so the outer
+// corners come out rounded and ragged by a little noise, 0 inside; without one (every block open, or no layout), the
+// square distance past the map edge, as before. Until 2026-12-10 (exchange item 026) both used the map square's edge
+// even with an extent, and inside it the glow's share passed 1 and overshot into hard orange: a young city sat on an
+// orange square the size of the map.
+export function builtDistance(layout, edge) {
+  if (!layout?.extent) return Object.assign((x, z) => Math.max(0, Math.max(Math.abs(x), Math.abs(z)) - edge), { square: true });
+  const { cross, extent } = layout, nb = cross.length - 1, blocks = [];
+  for (let a = 0; a < nb; a++) for (let b = 0; b < nb; b++) if (extent[b * nb + a] >= 0) blocks.push([cross[a].c, cross[a + 1].c, cross[b].c, cross[b + 1].c]);
+  const noise = (x, z) => 14 * Math.sin(x * 0.019 + 1.3) * Math.cos(z * 0.023) + 7 * Math.sin((x - z) * 0.047) + 4 * Math.sin((x + 2 * z) * 0.11);
+  return (x, z) => {
+    let d = Infinity;
+    for (const [x0, x1, z0, z1] of blocks) {
+      d = Math.min(d, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)));
+      if (d === 0) return 0;
+    }
+    return Math.max(0.01, d + noise(x, z) * Math.min(1, d / 40));
+  };
+}
+// The glow's share at distance d from the built city: at most the edge's own (0.35), falling off over `fall` m
+// (260 from the built edge, 500 past the map edge as before).
+export const glowShare = (d, fall = 260) => 0.35 * Math.max(0, 1 - d / fall) ** 2;
 function ground(kit, root, edge, height, city = null) {
   const [dirt, sand, rock, wet, rust, c] = [new THREE.Color(palette.gunmetal).lerp(new THREE.Color(palette.nightSand), 0.35), new THREE.Color(palette.nightSand),
     new THREE.Color(palette.slate).lerp(new THREE.Color(palette.roseGrey), 0.25), new THREE.Color(palette.charcoal).lerp(new THREE.Color(palette.deepNavy), 0.5),
     new THREE.Color(palette.nightSand).lerp(new THREE.Color(palette.brick), 0.18), new THREE.Color()];
   const glow = new THREE.Color(palette.sodium), warm = new THREE.Color(palette.roseGrey).lerp(new THREE.Color(palette.sodium), 0.35), ease = (a, b, v) => Math.min(1, Math.max(0, (v - a) / (b - a)));
+  const near = builtDistance(city?.layout, edge), [fall, d0, d1, rag] = near.square ? [500, 120, 380, 1] : [260, 40, 240, 0.4];
   const colour = (x, z, h = 0, up = 1) => {
-    const r = Math.max(Math.abs(x), Math.abs(z)), ragged = 60 * Math.sin(x * 0.011) * Math.cos(z * 0.013) + 30 * Math.sin((x + z) * 0.031);
-    c.copy(dirt).lerp(h < -10 ? rust : sand, ease(edge + 120 - ragged, edge + 380 - ragged, r));
+    const r = Math.max(Math.abs(x), Math.abs(z)), ragged = 60 * Math.sin(x * 0.011) * Math.cos(z * 0.013) + 30 * Math.sin((x + z) * 0.031), d = near(x, z);
+    c.copy(dirt).lerp(h < -10 ? rust : sand, ease(d0 - ragged * rag, d1 - ragged * rag, d));
     const steep = ease(0.88, 0.62, up);
     c.lerp(rock, steep).lerp(wet, ease(SEA + 2.5, SEA + 0.3, h));
-    c.lerp(glow, 0.35 * Math.max(0, 1 - (r - edge) / 500) ** 2);
+    c.lerp(glow, glowShare(d, fall));
     return c.lerp(warm, 0.45 * steep * ease(edge + 900, edge + 250, r)).multiplyScalar(LAND); // rock faces the city's glow reaches: the rim reads from afar
   };
   const mat = kit.concrete(palette.glare).clone();
