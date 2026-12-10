@@ -52,6 +52,11 @@ export const CORPS = [['TARKO', 'SECURE NETWORKS', 'hex', ['NETWORK', 'NOMINAL']
   ['KAISEN', 'DATA ARBITRAGE', 'grid', ['INDEX', '+0.4%']]];
 // Odd ads on the ordinary rooftop billboards and blade signs (tiles.js dress): a product, its slogan, a mark
 // (textures.js MARKS), and its ink and mark colours, kept to the city's restrained palette.
+// The ads on the telecom tower's hologram ring (landmarks.js relayRing): the operator's own and four it sells time to,
+// invented, in the city's voice: a name, its line, a mark (textures.js MARKS).
+export const RELAY_ADS = Object.freeze([['V9 RELAY', 'EVERY SIGNAL, EVERY HOUR', 'bars'], ['NERVE LINE', 'THINK FASTER. PAY MONTHLY', 'wave'],
+  ['QUIETBOX', 'SILENCE, SOLD BY THE HOUR', 'ring'], ['HALO CREDIT', 'BORROW AGAINST TOMORROW', 'hex'],
+  ['GHOSTMAIL', 'LETTERS FROM THE DEPARTED', 'eye']]);
 export const ADS = [['MEMORY BACKUP', 'NEVER LOSE A DAY AGAIN', 'ring', palette.windowWhite, palette.crimson],
   ['RENT-A-LUNG', 'BREATHE NOW, PAY LATER', 'bars', palette.agedAmber, palette.crimson],
   ['DREAMSAFE', 'INSURED SLEEP 24/7', 'eye', palette.windowWhite, palette.agedAmber],

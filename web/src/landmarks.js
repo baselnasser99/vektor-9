@@ -1,13 +1,16 @@
 // Landmarks the eye finds first: the telecom tower on the plaza where the boulevards meet, the railway station,
 // and the spires on the city's tallest towers. Steady lights only (no flashing).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { palette } from './palette.js';
 import { box, cyl, part } from './geometry.js';
 import { pipe, towerCrane } from './parts.js';
-import { F } from './world.js';
+import { F, RELAY_ADS } from './world.js';
 import { glslColor } from './atmosphere.js';
 import { facadeMaterial, facadeTime } from './facade.js';
 import { REACTOR_PULSE } from './materials.js';
+import { holo } from './eye.js';
+import { reelTexture } from './textures.js';
 
 // The city's telecom tower, in the middle of the plaza where the boulevards meet (streets.js). Modelled in Blender by
 // tools/blender/telecom_tower.py (its proportions live there) and loaded as a glTF: an old concrete frame (tapered
@@ -28,21 +31,14 @@ export function telecomTower(kit, root, x, y, z, stage = 3) {
     s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       totalEmissiveRadiance += ${glslColor(palette.windowIce)} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0) * 0.35;`);
   };
-  // The curved display on the control level: still the operator's ad, but in the reactor's scarlet and a warm gold
-  // rather than magenta and cyan, and a little dimmer than a street billboard, so the core stays the brightest thing.
-  const ad = kit.billboard('V9 RELAY', palette.coreScarlet, palette.warmWindow).clone();
-  ad.emissiveIntensity *= 0.7;
-  ad.emissiveMap = ad.emissiveMap.clone(); // the curved panel's UVs run bottom to top: flip it so the text reads upright
-  ad.emissiveMap.repeat.y = -1;
-  ad.emissiveMap.offset.y = 1;
-  ad.emissiveMap.needsUpdate = true;
   const roles = {
     concrete, steel: kit.steel(palette.gunmetal, 0.5),
     mech: kit.steel(palette.slate, 0.6), panel: kit.steel(palette.charcoal, 0.4), dark: kit.steel(palette.deepNavy, 0.6),
     // Smoked blue-black observation glass (only this tower uses the panorama style), framed in slate mullions.
     glass: facadeMaterial('panorama', { seed: 1, glass: palette.smokedGlass }), orange: kit.steel(palette.amber, 0.6),
-    interior: kit.glow(palette.warmWindow, 1.2), amber: kit.glow(palette.sodium, 2.5), white: kit.glow(palette.glare, 1.5),
-    cyan: kit.glow(palette.neonCyan, 1.5), ad, red: kit.warning(),
+    interior: kit.glow(palette.warmWindow, 1.2), white: kit.glow(palette.glare, 1.5),
+    // The curved display on the control level is a dark panel: the operator's ads are the hologram ring (relayRing).
+    cyan: kit.glow(palette.neonCyan, 1.5), ad: kit.steel(palette.charcoal, 0.4), red: kit.warning(),
     // The raking struts from the transfer ring up to the drum: a medium steel-blue, between the drum and the shaft.
     strut: kit.steel(palette.strutSteel, 0.5),
     // The Reactor Crown: a charcoal containment ring (panel), graphite armour segments, reactor foundation and braces,
@@ -54,17 +50,20 @@ export function telecomTower(kit, root, x, y, z, stage = 3) {
     deck: kit.steel(palette.drumGunmetal, 0.4),
     core: kit.core(2), chamber: kit.core(1), corering: kit.core(0), conduit: kit.conduit(), lava: kit.core(3),
     halo: kit.glow(palette.coreCrimson, 0.9),
-    // The floating halo round the crown, the horn fins' edges and the bands on the shaft: steady neon orange.
-    rim: kit.glow(palette.neonOrange, 1.6),
+    // The floating halo round the crown, the horn fins' edges and the bands on the shaft (with the plant levels' bands,
+    // the amber role, below): one red light, alive with the reactor.
+    rim: rimMaterial(kit, x, z),
   };
+  roles.amber = roles.rim; // the bands at the shaft's plant levels: the same red light (one light, exchange item 025)
   if (stage < 3) { // not in use yet: no light in it, plain smoked glass
     const dark = kit.steel(palette.charcoal, 0.6);
-    for (const role of ['interior', 'amber', 'white', 'cyan', 'ad', 'rim']) roles[role] = dark;
+    for (const role of ['interior', 'amber', 'white', 'cyan', 'rim']) roles[role] = dark;
     roles.glass = kit.glass(palette.smokedGlass);
   }
   const g = kit.model(towerModel(stage), roles);
   g.getObjectByName('detail').userData.lod = 'tower';
-  g.add(stage < 3 ? towerWorks(kit, stage) : reactorGlow());
+  if (stage < 3) g.add(towerWorks(kit, stage));
+  else g.add(reactorGlow(), relayRing(kit, x, y, z));
   g.userData.rigid = true; // placed whole at the hub, where the warp is zero anyway: skip it for every vertex
   g.position.set(x, y, z);
   root.add(g);
@@ -127,28 +126,120 @@ function towerWorks(kit, stage) {
   return g;
 }
 
+// The tower's rim light (the halo round the crown, the horn fins' edges, the shaft's bands): relayRim, breathing with
+// the reactor (REACTOR_PULSE, on the same clock) while a slow wave of light runs round the tower and up it, so the
+// whole tower lives with its core. Its brightness stays within about a fifth either way of its mean and no swing is
+// faster than once in five seconds; with reduced motion the time never advances. Its reds are kept deep under AgX as
+// the reactor's are. (x, z): the tower's axis.
+function rimMaterial(kit, x, z) {
+  const m = kit.glow(palette.relayRim, 1.6).clone();
+  m.name = 'relayRim';
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { rTime: facadeTime, rAxis: { value: new THREE.Vector2(x, z) } });
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRimW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvRimW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vRimW; uniform float rTime; uniform vec2 rAxis;
+        ${REACTOR_PULSE}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        vec2 rD = vRimW.xz - rAxis;
+        float rFlow = 0.5 + 0.5 * sin(atan(rD.y, rD.x) * 3.0 + vRimW.y * 0.08 - rTime * 0.9);
+        totalEmissiveRadiance *= reactorPulse(rTime) / 0.875 * (0.82 + 0.16 * rFlow);
+        totalEmissiveRadiance -= vec3(0.0, 0.13, 0.07) * totalEmissiveRadiance.r * 0.8;`);
+  };
+  m.customProgramCacheKey = () => 'relayRim';
+  return m;
+}
+
+// The hologram ring round the control drum: the operator's ads (world.js RELAY_ADS) cast as a band of light a little
+// outside the drum, in the IKARO eye's hologram look (eye.js holo: scanlines, a slow refresh band, a gentle
+// interference), turning once in RING.turn seconds. Every RING.hold seconds it slides on to the next ad over
+// RING.slide seconds, the interference rising and falling with the slide: never a cut or a flash. Emitters on the
+// drum's rim throw it up in faint fans of light. Three draw calls at most (the band, the emitters, the fans; the city
+// merges the last two with others of their materials). The city bakes every mesh into shared buffers (merge.js), so
+// nothing here moves a mesh: the band turns by sliding its reel round the cylinder, and its material (which the merge
+// keeps) updates the reel before each draw, from the shared clock alone. With reduced motion the clock never
+// advances: it stands still on the first ad. (x, y, z): the tower's foot.
+// r: well clear of the slate bars raking out from the control level to the crown (out to 22.4 m by 219 m,
+// telecom_tower.py) and under the crown's ring (24.6 m out, from 221 m), a band about as tall as the control level;
+// relay_tower.test.mjs checks it against the model. The emitters stand on the deck's edge (deck), between the bars
+// (every 45 degrees from 0), and throw the light out and up to the band's foot.
+export const RING = Object.freeze({ r: 25, y: 215, h: 7, turn: 50, hold: 10, slide: 0.9, round: 4, emitters: 8, foot: 210.75, deck: 19.2, glow: 2.2 });
+// The ad showing at time t (ad: fractional while it slides; e: the slide's progress, 0 to 1; k: the hold) and how
+// far round the band has turned (turn: 0 to 1).
+export function relayAt(t) {
+  const k = Math.floor(t / RING.hold), v = THREE.MathUtils.clamp((t - k * RING.hold - (RING.hold - RING.slide)) / RING.slide, 0, 1);
+  const e = v * v * (3 - 2 * v);
+  return { ad: (k + e) % RELAY_ADS.length, e, k, turn: (t / RING.turn) % 1 };
+}
+function relayRing(kit, x, y, z) {
+  const n = RELAY_ADS.length, reel = reelTexture(RELAY_ADS, 1024, 228, palette.windowWhite, palette.coreScarlet);
+  reel.repeat.set(RING.round, 1 / n); // RING.round times round the ring (about 39 m by 7 m each, as drawn), one ad at a time
+  // The hologram's own frame (holo's scanlines and bands): the band's centre, scaled so its height is the eye's.
+  const k = 6.4 / RING.h, eye = new THREE.Matrix4().makeScale(k, k, k).multiply(new THREE.Matrix4().makeTranslation(-x, -(y + RING.y), -z));
+  const u = { time: facadeTime, glitch: { value: 0 }, noise: { value: 0 }, eye: { value: eye }, open: { value: 1 } };
+  const m = holo(palette.coreScarlet, 0.95, u);
+  m.color.multiplyScalar(RING.glow); // bright enough to bloom a little, like the eye, and read from across the city
+  m.map = reel;
+  m.side = THREE.FrontSide; // its far half would show through mirrored
+  m.name = 'relayRing';
+  m.onBeforeRender = () => {
+    const { ad, e, k: hold, turn } = relayAt(facadeTime.value);
+    reel.offset.set(turn * RING.round, 1 - (ad + 1) / n);
+    u.noise.value = Math.sin(Math.PI * e) * 0.8; // the interference rises and falls with the slide
+    u.glitch.value = e > 0 && e < 0.25 ? 1 + hold : 0;
+  };
+  m.onBeforeRender();
+  const g = new THREE.Group(), band = new THREE.Mesh(new THREE.CylinderGeometry(RING.r, RING.r, RING.h, 96, 1, true), m);
+  band.name = 'relayRing';
+  band.position.y = RING.y;
+  // The emitters: small lit heads on the deck's rim, evenly round it; from each a fan of light rises to the band's
+  // foot (materials.js beam: brightest at the lens).
+  const heads = [], fans = [], lens = 0.35, foot = RING.y - RING.h / 2;
+  for (let k = 0; k < RING.emitters; k++) {
+    const a = ((k + 0.5) / RING.emitters) * 2 * Math.PI, [c, s] = [Math.cos(a), Math.sin(a)];
+    heads.push(box(0.9, 0.3, 0.5, 0).clone().rotateY(-a).translate(RING.deck * c, RING.foot + 0.15, RING.deck * s));
+    const fan = new THREE.BufferGeometry(), wide = 10, [tx, tz] = [-s, c]; // tx, tz: along the ring
+    const at = (r, y, w) => [r * c + tx * w, y, r * s + tz * w];
+    fan.setAttribute('position', new THREE.Float32BufferAttribute([...at(RING.deck, RING.foot + lens, -0.3), ...at(RING.deck, RING.foot + lens, 0.3),
+      ...at(RING.r, foot + 0.4, -wide / 2), ...at(RING.r, foot + 0.4, wide / 2)], 3));
+    fan.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 1, 1], 2));
+    fan.setIndex([0, 1, 2, 1, 3, 2]);
+    fans.push(fan.computeVertexNormals() ?? fan);
+  }
+  const emitters = new THREE.Mesh(mergeGeometries(heads), kit.glow(palette.coreScarlet, 1.2));
+  const beams = new THREE.Mesh(mergeGeometries(fans), kit.beam(palette.coreScarlet));
+  emitters.name = 'relayEmitters';
+  beams.name = 'relayBeams';
+  g.add(band, emitters, beams);
+  g.name = 'relayRingGroup';
+  return g;
+}
+
 // The reactor's glow column: light rising out of the crater (tools/blender/telecom_tower.py build_reactor, its pool
 // about 216 m up) past the armour and fins: a wide soft cone and a narrow hot core round the spire, both flaring out, so the reactor reads from the side as well as from above. An open cone,
-// additive, brightest face-on and soft at its edges, gold-orange at the foot fading through scarlet to nothing, faint
+// additive, brightest face-on and soft at its edges, orange at the foot going quickly to scarlet, then crimson, to nothing, faint
 // bands drifting up; it breathes with the crater (REACTOR_PULSE). No flashing; still under reduced motion.
 function reactorGlow() {
   const c = (v) => ({ value: new THREE.Color(v) });
   const m = new THREE.ShaderMaterial({
-    uniforms: { time: facadeTime, gold: c(palette.sodium), orange: c(palette.neonOrange), scarlet: c(palette.coreScarlet) },
+    uniforms: { time: facadeTime, orange: c(palette.neonOrange), scarlet: c(palette.coreScarlet), crimson: c(palette.coreCrimson) },
     vertexShader: `varying vec2 vUv; varying vec3 vN, vV;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vUv = uv; vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: `uniform float time; uniform vec3 gold, orange, scarlet; varying vec2 vUv; varying vec3 vN, vV;
+    fragmentShader: `uniform float time; uniform vec3 orange, scarlet, crimson; varying vec2 vUv; varying vec3 vN, vV;
       ${REACTOR_PULSE}
       void main() {
         float v = clamp(vUv.y, 0.0, 1.0); // 0 at the crater, 1 at the top (clamped: pow of a negative is NaN)
         float face = pow(abs(dot(vN, vV)), 1.2);
         float fade = pow(1.0 - v, 1.4) * smoothstep(0.0, 0.05, v);
         float band = 0.8 + 0.2 * sin(v * 9.0 - time * 1.8);
-        vec3 col = mix(mix(gold, orange, smoothstep(0.0, 0.25, v)), scarlet, smoothstep(0.2, 0.7, v));
+        vec3 col = mix(mix(orange, scarlet, smoothstep(0.0, 0.2, v)), crimson, smoothstep(0.3, 0.8, v));
         gl_FragColor = vec4(col * face * fade * band * reactorPulse(time) * 2.2, 1.0);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,

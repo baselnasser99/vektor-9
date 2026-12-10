@@ -424,6 +424,19 @@ export const corpTexture = (name, line, mark, w, h, ink = palette.windowWhite, m
 });
 
 // Sign text in a frame; on a background panel, or with scanlines and no panel for holograms.
+// A reel of ads for a hologram (landmarks.js relayRing): each ad in the corporate-sign style, bare (black adds no
+// light), w x h, stacked top to bottom in one wrapping texture, between thin edge lines and over a faint fill in
+// markColor so the band reads as a band between its words; the ring slides it from one to the next.
+export const reelTexture = (ads, w, h, ink, markColor) => painted(w, h * ads.length, (g) => {
+  ads.forEach(([name, line, mark], k) => {
+    g.drawImage(corpTexture(name, line, mark, w, h, ink, markColor, true).image, 0, k * h);
+    g.fillStyle = rgba(markColor, 0.07);
+    g.fillRect(0, k * h, w, h);
+    g.fillStyle = rgba(markColor, 0.7);
+    for (const y of [k * h + 3, (k + 1) * h - 6]) g.fillRect(0, y, w, 3);
+  });
+}, { wrap: true });
+
 export const textTexture = (text, color, vertical, background) => painted(...(vertical ? [128, 512] : [512, 128]), (g, w, h) => {
   if (background) {
     g.fillStyle = css(background);
