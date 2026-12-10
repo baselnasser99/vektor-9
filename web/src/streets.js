@@ -889,7 +889,7 @@ function junction(ctx, { from, stop }) {
   lay(ctx, s, 0.45, 0.02, edge - inner - 0.3, ctx.paint, stop, -(inner + 0.15 + (edge - inner - 0.3) / 2), 0.01); // cars in drive -x, on -z
 }
 
-export const lampPool = () => (lampPools ??= new THREE.MeshBasicMaterial({ map: radialTexture(128), color: palette.sodium, transparent: true, opacity: 0.16,
+export const lampPool = () => (lampPools ??= new THREE.MeshBasicMaterial({ map: radialTexture(128), color: palette.sodium, transparent: true, opacity: 0.29,
   blending: THREE.AdditiveBlending, depthWrite: false }));
 function lamps(ctx, s, segs) {
   const { kit, root } = ctx, pools = lampPool();

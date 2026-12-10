@@ -14,7 +14,8 @@ import { ADS, BLOCK, CAR_COLORS, F, HALF, SHOPS, TILE, WARM, WORDS, pick } from 
 export function podium(kit, g, rand, lit, warm, fw) {
   const front = fw / 2;
   part(g, box(fw, 2 * F, fw, 1), kit.concrete(palette.slate), 0, F, 0);
-  part(g, box(fw - 1, 2.6, 0.1, 1), lit ? kit.glow(palette.sodium, 0.8) : kit.glass(palette.charcoal), 0, 1.6, front + 0.01);
+  part(g, box(fw - 1, 2.6, 0.1, 1), lit ? kit.glow(palette.sodium, 1.28) : kit.glass(palette.charcoal), 0, 1.6, front + 0.01);
+  if (lit) part(g, new THREE.CircleGeometry(1, 20).scale(fw * 0.45, 2.6, 1), lampPool(), 0, 0.22, front + 1.6).rotation.x = -Math.PI / 2; // its light on the pavement (the lamp pools' material: one draw call)
   part(g, box(fw + 0.4, 0.25, 1.8, 1), kit.mat('box_profile_metal_sheet', warm), 0, 3.2, front + 0.9).rotation.x = 0.12;
   if (!lit) { // what a lit podium draws, so a blackout never moves or turns the building (city.js places it after)
     if (rand() < 0.6) rand();
