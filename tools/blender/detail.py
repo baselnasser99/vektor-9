@@ -35,7 +35,6 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(REPO, "tools", "blender"))
 import kit  # noqa: E402
 
-OUT = os.path.join(REPO, "web", "assets", "models", "kit-detail")
 ID = Matrix()
 # Preview looks for the kit's slot names (Blender only, never exported).
 for slot, like in {
@@ -43,6 +42,9 @@ for slot, like in {
     "slats": "steel", "tank": "mech", "bushing": "titanium", "grate": "dark",
     "base": "concrete", "canopy": "deepred", "door_l": "dark", "door_r": "dark", "boom": "armor",
     "stripe": "deepred",
+    # The works kit (tools/blender/works_*.py)
+    "tube": "yellow", "board": "hazard", "net": "dark", "printed": "panel", "band": "amber",
+    "body": "mech", "ballast": "concrete", "mesh": "dark", "trim": "graphite", "rubble": "concrete",
 }.items():  # fmt: skip
     kit.ROLES.setdefault(slot, kit.ROLES[like])
 
@@ -124,20 +126,22 @@ def strip(slot, profile, x0, x1, back=True):
     return kit.add(bm, slot, ID, smooth_angle=30)
 
 
-def run(name, build):
-    """Build the part into its own scene, export it, rewrite its materials to bare slot names,
-    and print what it costs."""
-    with open(os.path.join(OUT, "manifest.json"), encoding="utf-8") as f:
+def run(name, build, folder="kit-detail"):
+    """Build the part into its own scene, export it into web/assets/models/<folder> (kit-detail,
+    or kit-works for tools/blender/works_*.py), rewrite its materials to bare slot names, and print
+    what it costs."""
+    out = os.path.join(REPO, "web", "assets", "models", folder)
+    with open(os.path.join(out, "manifest.json"), encoding="utf-8") as f:
         want = json.load(f)["blender"]
     if bpy.app.version_string != want:
-        raise SystemExit(f"kit-detail: Blender {bpy.app.version_string}, manifest asks for {want}")
+        raise SystemExit(f"{folder}: Blender {bpy.app.version_string}, manifest asks for {want}")
     scene = bpy.data.scenes.get(name) or bpy.data.scenes.new(name)
     bpy.context.window.scene = scene
     kit.clear(scene)
     kit.parts.clear()
     build()
     kit.join(scene, name)
-    path = kit.export(name, OUT, "GLTF_SEPARATE")
+    path = kit.export(name, out, "GLTF_SEPARATE")
     with open(path, encoding="utf-8") as f:
         doc = json.load(f)
     doc["materials"] = [
@@ -156,5 +160,5 @@ def run(name, build):
     for p in (path, path[:-5] + ".bin"):
         data = open(p, "rb").read()
         digest = hashlib.sha256(data).hexdigest()
-        print(f"kit-detail {name}: {os.path.basename(p)} {len(data)} B sha256 {digest}")
-    print(f"kit-detail {name}: {tris} triangles, slots {', '.join(slots)}")
+        print(f"{folder} {name}: {os.path.basename(p)} {len(data)} B sha256 {digest}")
+    print(f"{folder} {name}: {tris} triangles, slots {', '.join(slots)}")
