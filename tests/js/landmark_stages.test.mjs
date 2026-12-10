@@ -44,7 +44,7 @@ const recording = () => {
 };
 
 test('the HQ stacks the bases and first shafts, then up through the hangars with the plaza, then everything', () => {
-  const site = { x: 0, z: 0, heading: 0 }, kinds = (models) => [...new Set(models.map((m) => m.replace(/_[lr]$/, '')))].sort();
+  const site = { x: 0, z: 0, heading: 0 }, kinds = (models) => [...new Set(models.filter((m) => m.startsWith('hq_')).map((m) => m.replace(/_[lr]$/, '')))].sort();
   const want = {
     1: ['hq_base', 'hq_shaft_a'],
     2: ['hq_base', 'hq_hangar', 'hq_link', 'hq_plaza', 'hq_shaft_a', 'hq_shaft_b'],
@@ -53,9 +53,7 @@ test('the HQ stacks the bases and first shafts, then up through the hangars with
   for (const stage of [1, 2, 3]) {
     const { kit, models } = recording(), g = buildHQ(kit, site, true, stage);
     assert.deepEqual(kinds(models), want[stage], `stage ${stage}`);
-    let cranes = 0;
-    const tall = (geo) => (geo.computeBoundingBox(), geo.boundingBox.max.y - geo.boundingBox.min.y > 20); // a mast, not a jib
-    g.traverse((o) => { if (o.isMesh && o.material.name === 'mat:metal_grate_rusty' && tall(o.geometry)) cranes++; });
+    const cranes = models.filter((m) => m === 'kit-works/crane_head').length; // the works kit's crane (parts.js towerCrane)
     assert.equal(cranes, stage < 3 ? 2 : 0, `stage ${stage}: a crane per tower until complete`);
   }
 });

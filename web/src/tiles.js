@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { palette } from './palette.js';
 import { box, cyl, outward, part, rng, signBoard } from './geometry.js';
-import { kitPart, streetLamp, towerCrane, tree } from './parts.js';
+import { kitPart, streetLamp, towerCrane, tree, worksRoles } from './parts.js';
 import { lampPool } from './streets.js';
 import { ENTRANCE, HQ, siteFrame } from './headquarters.js';
 import { ADS, BLOCK, CAR_COLORS, F, HALF, SHOPS, TILE, WARM, WORDS, pick } from './world.js';
@@ -650,20 +650,50 @@ function securityKiosk(kit, g, rand, lit, kerb) {
   k.userData.kiosk = { arm, door: shut === 'door_r' ? 'door_l' : 'door_r', canopy, name, turn }; // for the tests and probes
 }
 
-// Construction site: bare concrete core in scaffolding, hoarding at street level, work lights, sometimes a tower crane.
+// A building site, from the works kit (tools/blender/works_*.py): the raw concrete core of what is going up (0.62 of
+// the lot across, floors high), scaffold bays round the top third of it (2 m levels, three to ten of them), debris
+// netting on about half the bays, a work-light mast on its top deck and another on the ground, a hoarding round the
+// lot with its sodium band, a site cabin in the gap on the street side, stacks of pallets, a rebar bundle and rubble by
+// the back corners, and now and then a tower crane over a corner. One rand() draw, as before (the crane), so the lots
+// after it keep their draws; the netting is chosen by a hash of each bay, stable from load to load. Lights only with
+// lit (a blackout darkens them); steady.
 export function construction(kit, floors, rand, lit, fw) {
-  const g = new THREE.Group(), H = Math.max(floors, 1) * F, scaffold = kit.steel(palette.sodium, 0.6), s = fw * 0.43, c = fw * 0.54;
-  part(g, box(fw * 0.75, H, fw * 0.75, 1), kit.concrete(palette.gunmetal), 0, H / 2, 0);
-  for (const [x, z] of [[-s, -s], [s, -s], [-s, s], [s, s]]) part(g, box(0.3, H + 2, 0.3, 1), scaffold, x, (H + 2) / 2, z);
-  for (let y = 2 * F; y <= H + 1; y += 2 * F) {
-    for (const z of [-s, s]) part(g, box(2 * s + 0.3, 0.25, 0.25, 1), scaffold, 0, y, z);
-    for (const x of [-s, s]) part(g, box(0.25, 0.25, 2 * s + 0.3, 1), scaffold, x, y, 0);
+  const g = new THREE.Group(), H = Math.max(floors, 1) * F, roles = worksRoles(kit, lit), core = fw * 0.62, half = core / 2, c = fw * 0.54;
+  const lights = { ...roles, lit: lit ? kit.glow(palette.glare, 3) : roles.lit }; // the masts' lamps: work light, not a window
+  const netted = (level, side, k) => (Math.sin(level * 12.9898 + side * 78.233 + k * 37.719 + floors * 4.1 + fw * 1.7) * 43758.5453 % 1 + 1) % 1 < 0.5;
+  part(g, box(core, H, core, 1), kit.concrete(palette.gunmetal), 0, H / 2, 0);
+  // Scaffold: on each face of the core, bays 2.5 m along (stretched to fit) and 2 m high, round the top third of the
+  // core (three to ten levels), never the ground level (the cabin's); netting on about half of them.
+  const n = Math.max(1, Math.round(core / 2.5)), sx = core / (n * 2.5), levels = Math.ceil(H / 2);
+  const wrap = Math.min(10, Math.max(3, Math.round(levels / 3)));
+  for (let level = Math.max(1, levels - wrap); level < levels; level++) {
+    for (let side = 0; side < 4; side++) {
+      const turn = side * Math.PI / 2, [ux, uz] = [Math.cos(turn), -Math.sin(turn)], [ox, oz] = [Math.sin(turn), Math.cos(turn)];
+      for (let k = 0; k < n; k++) {
+        const along = -half + (k + 0.5) * (core / n);
+        const [bx, bz] = [ux * along + ox * half, uz * along + oz * half];
+        kitPart(kit, g, 'kit-works/scaffold_bay', roles, bx, level * 2, bz, turn, sx, 1, 1);
+        if (netted(level, side, k)) kitPart(kit, g, 'kit-works/scaffold_net', roles, bx, level * 2, bz, turn, sx, 1, 1);
+      }
+    }
   }
-  part(g, box(fw, 2.4, fw, 1), kit.steel(palette.charcoal), 0, 1.2, 0);
-  if (lit) {
-    part(g, box(fw + 0.1, 0.12, fw + 0.1, 1), kit.glow(palette.sodium, 2), 0, 2.4, 0);
-    for (const x of [-s * 0.8, s * 0.8]) part(g, box(0.8, 0.4, 0.4, 1), kit.glow(palette.glare, 3), x, H + 2.2, s);
+  // The hoarding round the lot, panels 2.5 m long (stretched to fit), faces outward.
+  const m = Math.max(1, Math.round(fw / 2.5)), hx = fw / (m * 2.5);
+  for (let side = 0; side < 4; side++) {
+    const turn = side * Math.PI / 2, [ux, uz] = [Math.cos(turn), -Math.sin(turn)], [ox, oz] = [Math.sin(turn), Math.cos(turn)];
+    for (let k = 0; k < m; k++) {
+      const along = -fw / 2 + (k + 0.5) * (fw / m);
+      kitPart(kit, g, 'kit-works/hoarding', roles, ux * along + ox * (fw / 2), 0, uz * along + oz * (fw / 2), turn, hx, 1, 1);
+    }
   }
-  if (rand() < 0.35) towerCrane(kit, g, c, 0, c, H + 18);
+  // A cabin on the street side (+z), in the gap between the core and the hoarding; a light mast and clutter behind.
+  const gap = (fw - core) / 2, q = half + gap / 2; // q: the gap's centre line
+  kitPart(kit, g, 'kit-works/cabin', roles, 0, 0, q, 0, Math.min(1, (core - 1) / 6), 1, Math.min(1, (gap - 0.3) / 2.5));
+  kitPart(kit, g, 'kit-works/light_mast', lights, -q, 0, -q, Math.PI * 0.25, 0.8, 0.8, 0.8); // its lamps toward the core
+  kitPart(kit, g, 'kit-works/light_mast', lights, half - 1, H, -(half - 1), -Math.PI * 0.25, 0.9, 0.9, 0.9); // on the top deck, its lamps over the works
+  kitPart(kit, g, 'kit-works/pallets', roles, q, 0, -q, 0.3);
+  kitPart(kit, g, 'kit-works/rebar', roles, 0, 0, -q, 0, Math.min(1, core / 6.5), 1, 1);
+  kitPart(kit, g, 'kit-works/rubble', roles, -q, 0, q, 0, Math.min(0.6, gap / 3.2), 0.7, Math.min(0.6, gap / 3.2));
+  if (rand() < 0.35) towerCrane(kit, g, c, 0, c, H + 18, 1, lit);
   return g;
 }

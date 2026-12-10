@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { palette } from './palette.js';
 import { box, part } from './geometry.js';
-import { towerCrane } from './parts.js';
+import { kitPart, towerCrane, worksRoles } from './parts.js';
 import { BLOCK, CORPS, HALF, HUB } from './world.js';
 
 const KINDS = ['base', 'shaft_a', 'shaft_b', 'link', 'hangar', 'roof'];
@@ -111,8 +111,7 @@ export function buildHQ(kit, site, lit, stage = 3) {
   return g;
 }
 
-// The works round an HQ being built, in its frame (code-built stand-ins for the Blender works kit of 018 step 2,
-// in the materials of a building site, tiles.js construction): top[stage], the module feet the stack stops below
+// The works round an HQ being built, in its frame, from the works kit (tools/blender/works_*.py, parts.js KIT_WORKS): top[stage], the module feet the stack stops below
 // (stage 1: the bases and the first shafts, 52 m; stage 2: up through the hangar level, 112 m); half, a tower's
 // half extents [u, w] (30 x 36 m, as modelled); core, stage 1's raw concrete core [width, depth, top]; the scaffold
 // round stage 2's top module [foot, top, its standards' spacing, ledgers' spacing, how far out]; the cranes'
@@ -125,13 +124,14 @@ const WORKS = Object.freeze({
   crane: [null, [104, 2], [26, 1.5]], slew: [null, [-30, -110], [50, -125]], hoarding: 2.4,
 });
 
-// Stage 1: in place of the plaza, a hoarding round the site with a sodium band and stacked site cabins by its front
-// corners; on each tower's podium a raw concrete core rising to 76 m in a climbing formwork cage with a work deck and
-// work lights, and a crane beside each tower reaching over it. Stage 2: each tower's top module wrapped in scaffold
-// with work lights, a crane on each top. Lights only with lit (a blackout darkens them); steady.
+// Stage 1: in place of the plaza, a hoarding round the site and stacked site cabins (with their stair) by its front
+// corners; on each tower's podium a raw concrete core rising to 76 m ringed at its top by climbing formwork (its decks
+// the work deck), work-light masts on the core, and a crane beside each tower reaching over it. Stage 2: each tower's
+// top module wrapped in scaffold bays with netting, work-light masts on its top, a crane on each top. Lights only with
+// lit (a blackout darkens them); steady.
 function hqWorks(kit, g, stage, lit) {
-  const concrete = kit.concrete(palette.gunmetal), scaffold = kit.steel(palette.sodium, 0.6), deck = kit.steel(palette.charcoal);
-  const work = lit && kit.glow(palette.glare, 3), [hu, hw] = WORKS.half, [U, W] = HQ.TOWER, [S, R] = WORKS.crane[stage];
+  const concrete = kit.concrete(palette.gunmetal), roles = worksRoles(kit, lit), lights = { ...roles, lit: lit ? kit.glow(palette.glare, 3) : roles.lit };
+  const [hu, hw] = WORKS.half, [U, W] = HQ.TOWER, [S, R] = WORKS.crane[stage];
   const craneAt = (x, y, z, turn) => {
     const c = new THREE.Group();
     c.position.set(x, y, z);
@@ -139,14 +139,17 @@ function hqWorks(kit, g, stage, lit) {
     g.add(c);
     return c;
   };
-  // A square cage of standards and ledgers round the box from (u0, w0) to (u1, w1), from y0 to y1.
-  const cage = (u0, u1, w0, w1, y0, y1, step, ledger) => {
-    const along = (a, b) => Array.from({ length: Math.max(1, Math.round((b - a) / step)) + 1 }, (_, k) => a + (k * (b - a)) / Math.max(1, Math.round((b - a) / step)));
-    for (const u of along(u0, u1)) for (const w of [w0, w1]) part(g, box(0.3, y1 - y0, 0.3, 1), scaffold, u, (y0 + y1) / 2, w);
-    for (const w of along(w0, w1).slice(1, -1)) for (const u of [u0, u1]) part(g, box(0.3, y1 - y0, 0.3, 1), scaffold, u, (y0 + y1) / 2, w);
-    for (let y = y0 + ledger; y <= y1 + 0.01; y += ledger) {
-      for (const w of [w0, w1]) part(g, box(u1 - u0 + 0.3, 0.25, 0.25, 1), scaffold, (u0 + u1) / 2, y, w);
-      for (const u of [u0, u1]) part(g, box(0.25, 0.25, w1 - w0 + 0.3, 1), scaffold, u, y, (w0 + w1) / 2);
+  // Units of `size` [along, high] round the box from (u0, w0) to (u1, w1), from y0 to y1 (whole units, stretched to
+  // fit), their front (+z) facing out: the formwork's units on the core, the scaffold's bays round the top module.
+  const ring = (name, u0, u1, w0, w1, y0, y1, [along, high], parts = roles) => {
+    const rows = Math.max(1, Math.round((y1 - y0) / high)), sy = (y1 - y0) / (rows * high);
+    for (const [ax, a0, a1, c0, c1] of [['u', u0, u1, w0, w1], ['w', w0, w1, u0, u1]]) {
+      const n = Math.max(1, Math.round((a1 - a0) / along)), sx = (a1 - a0) / (n * along);
+      for (const [c, out] of [[c0, -1], [c1, 1]]) for (let k = 0; k < n; k++) for (let r = 0; r < rows; r++) {
+        const p = a0 + (k + 0.5) * ((a1 - a0) / n), y = y0 + r * high * sy;
+        const [x, z, turn] = ax === 'u' ? [p, c, out > 0 ? 0 : Math.PI] : [c, p, out > 0 ? Math.PI / 2 : -Math.PI / 2];
+        kitPart(kit, g, name, parts, x, y, z, turn, sx, sy, 1);
+      }
     }
   };
   for (const side of [-1, 1]) {
@@ -154,28 +157,30 @@ function hqWorks(kit, g, stage, lit) {
     if (stage === 1) {
       const [cw, cd, top] = WORKS.core, foot = WORKS.top[1];
       part(g, box(cw, top - foot, cd, 1), concrete, u, (foot + top) / 2, W);
-      cage(u - cw / 2 - 1.5, u + cw / 2 + 1.5, W - cd / 2 - 1.5, W + cd / 2 + 1.5, top - 6, top + 2, 3, 2); // the climbing formwork
-      part(g, box(cw + 3.4, 0.3, cd + 3.4, 1), deck, u, top - 6, W); // its work deck
-      if (work) for (const s of [-1, 1]) part(g, box(0.8, 0.4, 0.4, 1), work, u + s * (cw / 2 + 1.5), top + 2.4, W + cd / 2 + 1.5);
+      ring('kit-works/formwork', u - cw / 2, u + cw / 2, W - cd / 2, W + cd / 2, top - 6, top, [3, 6]); // the climbing formwork
+      for (const s of [-1, 1]) kitPart(kit, g, 'kit-works/light_mast', lights, u + s * (cw / 2 - 1), top, W + cd / 2 - 1, 0, 0.6, 0.6, 0.6);
       // The crane stands just outside the tower's outer face, its jib turned outward and back (WORKS.slew).
-      towerCrane(kit, craneAt(u + side * (hu + 4), 0, W, slew), 0, 0, 0, S, R);
+      towerCrane(kit, craneAt(u + side * (hu + 4), 0, W, slew), 0, 0, 0, S, R, lit);
     } else {
-      const [foot, top, step, ledger, out] = WORKS.scaffold;
-      cage(u - hu - out, u + hu + out, W - hw - out, W + hw + out, foot, top, step, ledger);
-      if (work) for (const s of [-1, 1]) part(g, box(0.8, 0.4, 0.4, 1), work, u + s * hu * 0.6, top + 0.4, W + hw + out);
-      towerCrane(kit, craneAt(u, WORKS.top[2], W, slew), 0, 0, 0, S, R);
+      const [foot, top, , , out] = WORKS.scaffold;
+      ring('kit-works/scaffold_bay', u - hu - out, u + hu + out, W - hw - out, W + hw + out, foot, top, [5, 4]);
+      ring('kit-works/scaffold_net', u - hu - out, u + hu + out, W - hw - out, W + hw + out, foot, top, [5, 4]);
+      for (const s of [-1, 1]) kitPart(kit, g, 'kit-works/light_mast', lights, u + s * hu * 0.6, top, W + hw - 1, 0, 0.6, 0.6, 0.6);
+      towerCrane(kit, craneAt(u, WORKS.top[2], W, slew), 0, 0, 0, S, R, lit);
     }
   }
   if (stage === 1) { // the plaza is not laid yet: a hoarding round the site, the cabins inside its front corners
-    const [su, sw] = HQ.half, h = WORKS.hoarding, wall = kit.steel(palette.charcoal), band = lit && kit.glow(palette.sodium, 2);
-    for (const [x, z, a, b] of [[0, sw, 2 * su, 0.3], [0, -sw, 2 * su, 0.3], [su, 0, 0.3, 2 * sw], [-su, 0, 0.3, 2 * sw]]) {
-      part(g, box(a, h, b, 1), wall, x, h / 2, z);
-      if (band) part(g, box(a + 0.1, 0.12, b + 0.1, 1), band, x, h, z);
+    const [su, sw] = HQ.half, h = WORKS.hoarding / 2.4;
+    for (const [len, x, z, turn] of [[2 * su, 0, sw, 0], [2 * su, 0, -sw, Math.PI], [2 * sw, su, 0, Math.PI / 2], [2 * sw, -su, 0, -Math.PI / 2]]) {
+      const n = Math.round(len / 2.5), along = turn === 0 || turn === Math.PI ? [1, 0] : [0, 1];
+      for (let k = 0; k < n; k++) {
+        const t = -len / 2 + (k + 0.5) * (len / n);
+        kitPart(kit, g, 'kit-works/hoarding', roles, x + along[0] * t, 0, z + along[1] * t, turn, len / (n * 2.5), h, 1);
+      }
     }
-    const cabin = kit.steel(palette.gunmetal, 0.7), window = lit && kit.glow(palette.warmWindow, 1);
-    for (const x of [-su + 6, su - 6]) for (const k of [0, 1]) {
-      part(g, box(7, 2.6, 2.5, 1), cabin, x, 1.3 + k * 2.7, sw - 4);
-      if (window) part(g, box(4, 0.8, 0.1, 0), window, x, 1.6 + k * 2.7, sw - 2.7);
+    for (const x of [-su + 6, su - 6]) {
+      for (const k of [0, 1]) kitPart(kit, g, 'kit-works/cabin', roles, x, k * 2.6, sw - 4, Math.PI);
+      kitPart(kit, g, 'kit-works/cabin_stair', roles, x - 5.4, 0, sw - 5.75, Math.PI); // its landing before the upper cabin's door (x - 1.2, facing -z)
     }
   }
   return g;
