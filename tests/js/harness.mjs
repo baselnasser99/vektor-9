@@ -62,14 +62,18 @@ export function kitModel(empty) {
   };
 }
 
-// The snapshot for a seed: snapshots/004032.json for seed 7 if it is there, else a fresh one-day run of the sim.
+// The snapshot for a seed: snapshots/004032.json for seed 7 if it is there, else a fresh one-day run of the sim, run
+// once per seed for this process (its JSON text is kept and parsed afresh on every call, so no test sees another's
+// changes).
+const runs = new Map();
 export function snapshot(seed) {
   const local = 'snapshots/004032.json';
   if (seed === 7 && existsSync(local)) {
     const snap = JSON.parse(readFileSync(local));
     if (snap.seed === 7) return snap;
   }
-  return series(seed, 288, 288).at(-1);
+  if (!runs.has(seed)) runs.set(seed, JSON.stringify(series(seed, 288, 288).at(-1)));
+  return JSON.parse(runs.get(seed));
 }
 
 // A frozen snapshot from tests/fixtures (gzipped JSON). A test that asserts one seed's specific outcome reads one of

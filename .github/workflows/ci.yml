@@ -8,8 +8,10 @@ on:
 permissions:
   contents: read
 
+# The Python and Node suites take about the same time, so they run side by side. lint-and-test keeps the
+# single check name the merge rule looks for: it passes only when both jobs pass.
 jobs:
-  lint-and-test:
+  python:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,10 +20,26 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+      # CDK synth of both stages and the template tests; no AWS credentials or secrets
+      - run: uv sync --locked --group infra --group lambda
+      - run: uv run --group infra --group lambda pytest tests/infra
+
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked # the Node suite runs python -m sim for fresh snapshots
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: node --import ./tests/js/three-loader.mjs --test "tests/js/*.test.mjs"
-      # CDK synth of both stages and the template tests; no AWS credentials or secrets
-      - run: uv sync --locked --group infra --group lambda
-      - run: uv run --group infra --group lambda pytest tests/infra
+
+  lint-and-test:
+    needs: [python, node]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "python: ${{ needs.python.result }}, node: ${{ needs.node.result }}"
+          test "${{ needs.python.result }}" = success && test "${{ needs.node.result }}" = success

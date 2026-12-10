@@ -173,8 +173,8 @@ for (const [tick, snap] of ROADS) {
       const ys = on(x, z);
       assert.ok(ys.some((y) => Math.abs(y - ramp.y(x)) < 0.05), `the link's surface at ${x.toFixed(1)}, ${z}: ${ys.map((y) => y.toFixed(2))} (ramp ${ramp.y(x).toFixed(2)})`);
       ray.set(new THREE.Vector3(x, 60, z), new THREE.Vector3(0, -1, 0));
-      const top = ray.intersectObjects(all, false).find((h) => !/^(glow|steel):/.test(h.object.material.name));
-      assert.equal(top?.object.material.name, ROAD_MAT, `on top at ${x.toFixed(1)}, ${z}: ${ray.intersectObjects(all, false).slice(0, 4).map((h) => `${h.object.name}/${h.object.material.name}@${h.point.y.toFixed(3)}`)}`);
+      const hits = ray.intersectObjects(all, false), top = hits.find((h) => !/^(glow|steel):/.test(h.object.material.name));
+      assert.equal(top?.object.material.name, ROAD_MAT, `on top at ${x.toFixed(1)}, ${z}: ${hits.slice(0, 4).map((h) => `${h.object.name}/${h.object.material.name}@${h.point.y.toFixed(3)}`)}`);
     }
     assert.ok(ramp.top <= built.edge + 1e-9 && ramp.foot >= from - 1e-9, 'the ramp down inside the map, past the open city');
     assert.ok(ramp.grade < 0.143, `the ramp's grade ${(100 * ramp.grade).toFixed(1)} %`);
