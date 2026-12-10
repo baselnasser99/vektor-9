@@ -29,7 +29,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: exit 1 # throwaway: proves a failing job fails lint-and-test (reverted next)
       - run: uv sync --locked # the Node suite runs python -m sim for fresh snapshots
       - uses: actions/setup-node@v4
         with:
