@@ -4,7 +4,7 @@
 // inside the city, short of the East Gate; at ground level (under 10 m: a crane's jib swings over) nothing of it is on
 // a street corridor; nothing comes within 2 m of the young link; cranes, cabins and light masts stand off every planned
 // carriageway, ramp and slip (only the pier works, and the hoarding round the land, stand on them). Two builds place
-// the same parts.
+// the same parts. Its lights follow the power: dark in a blackout, lit when powered.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
@@ -13,7 +13,7 @@ import { plan } from '../../web/src/interchange.js';
 import { city, fixture, kitModel } from './harness.mjs';
 
 const base = fixture('sim-v4-seed7-t4032.json.gz'), NB = base.size / 4;
-const withOpen = (open) => ({ ...base, extent: Array.from({ length: NB * NB }, (_, i) => (open(i % NB, Math.floor(i / NB)) ? 0 : -1)) });
+const withOpen = (open, snap = base) => ({ ...snap, extent: Array.from({ length: NB * NB }, (_, i) => (open(i % NB, Math.floor(i / NB)) ? 0 : -1)) });
 const mats = new Map(), tag = (n) => mats.get(n) ?? mats.set(n, Object.assign(new THREE.MeshStandardMaterial(), { name: n })).get(n);
 const empty = () => {
   const g = new THREE.Group(), find = g.getObjectByName.bind(g);
@@ -78,4 +78,15 @@ test('cranes, cabins and light masts off every planned carriageway, ramp and sli
 test('two builds place the same parts', () => {
   const again = site(withOpen((a, b) => a >= 5 && a <= 6 && b >= 5 && b <= 6)), key = (p) => `${p.name} ${p.box.min.toArray().map((v) => v.toFixed(3))} ${p.box.max.toArray().map((v) => v.toFixed(3))}`;
   assert.deepEqual(again.parts.map(key), young.parts.map(key));
+});
+
+test('dark in a blackout, lit when powered', () => {
+  const lights = (g) => {
+    const out = new Set();
+    g.traverse((o) => { if (o.isMesh && (o.material.name.startsWith('glow:') || o.material.name === 'warning')) out.add(o.material.name); });
+    return [...out];
+  };
+  const off = { ...base, tiles: base.tiles.map((t) => ({ ...t, on: false })) };
+  assert.deepEqual(lights(site(withOpen((a, b) => a >= 5 && a <= 6 && b >= 5 && b <= 6, off)).g), []);
+  assert.ok(lights(young.g).length > 0);
 });

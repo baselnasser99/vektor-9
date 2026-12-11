@@ -18,6 +18,7 @@ import { buildHQ, hqSite, planSite } from './headquarters.js';
 import { landmarkStage } from './stages.js';
 import { masterplan } from './masterplan.js';
 import { crowns } from './crowns.js';
+import { edgeTiles, unfinishedLot } from './edge.js';
 import { BLOCK, CARS, F, HALF, HUB, STREETS, TALL, TERRAIN, TILE, WARM, WORDS, BRANDS, CORPS, MESSAGES, pick } from './world.js';
 
 // Tile centres in metres, and the street corridors between them. Across the
@@ -114,7 +115,7 @@ export function cityLayout(snap) {
   // The interchange is in the plan (planned) but drawn, with its expressway, ramps and lanes (expressway), only once
   // every block holding its road tiles is open, and (cityPlan) once it carries cars.
   layout.planned = layout.expressway;
-  layout.roadTiles = snap.tiles.flatMap((t, i) => (t.k === 'road' ? [[pos(i % n), pos(Math.floor(i / n)), i % n, Math.floor(i / n)]] : [])); // its land: [x, z, col, row] (interchangeSite.js)
+  layout.roadTiles = snap.tiles.flatMap((t, i) => (t.k === 'road' ? [[pos(i % n), pos(Math.floor(i / n)), i % n, Math.floor(i / n), t.on !== false]] : [])); // its land: [x, z, col, row, on] (interchangeSite.js)
   layout.expressway &&= snap.tiles.every((t, i) => t.k !== 'road' || layout.openTile(i % n, Math.floor(i / n)));
   layout.reached = (l, axis, u0, u1 = u0) => {
     if (!ext) return true;
@@ -238,9 +239,11 @@ export function buildCity(kit, snap) {
   const courts = courtPlan(snap, layout, hq), standing = [], visitors = []; // the HQ's court: each tile's dressing; where people stand on it (people.js)
   const lots = lotPlan(snap, layout, hq); // each empty lot's dressing (ADR-0012, amendment 2026-11-28)
   const cuts = layout.expressway ? blockCuts(layout).verge : []; // the verge left out where a landed ramp's lane runs (a sweep's closed sidewalk, a slip road low over it), and a metre either side
+  const edgeInfo = edgeTiles(snap, layout); // the growing edge and the outskirts (edge.js), drawn with the desert
   snap.tiles.forEach((t, i) => {
     const col = i % n, row = Math.floor(i / n);
     if (hqTiles.has(i)) return; // drawn as the headquarters, below
+    if (unfinishedLot(layout, t, col, row)) return; // drawn unfinished, by edge.js
     if (t.k === 'park') return; // the tower's plaza, paved by streets.js; any other park is drawn whole below (parks.js)
     // Closed land (ADR-0021) is the desert's (desert.js): nothing of the city stands on it. The court waits for its
     // headquarters, the interchange's verge for the interchange.
@@ -363,7 +366,7 @@ export function buildCity(kit, snap) {
     city.add(first);
   }
   const details = city.userData.lods.map((g) => ({ group: g, at: detail.get(g.userData.lod) }));
-  return { city, details, warp, rail, hub: streets.hub, roads: streets.roads, parked, lines: streets.lines, edge: streets.hi,
+  return { edgeInfo, city, details, warp, rail, hub: streets.hub, roads: streets.roads, parked, lines: streets.lines, edge: streets.hi,
     benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, crowns: crowned, stages,
     gateRoad: layout.gateRoad, // the young link, from the open city (streets.js roadNet), until the interchange carries cars
     expressway: layout.expressway, // whether the interchange is drawn (cityPlan: only once it carries cars)
