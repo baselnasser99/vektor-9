@@ -12,7 +12,7 @@ import { F } from './world.js';
 export const FACADE = {
   brightness: 1.8, // interior light
   lit: 1, // multiplies every type's chance that a room is lit
-  depth: 1, // multiplies every recess and room depth
+  depth: 1.8, // multiplies every recess and room depth (windows set deep, 2026-12-11)
   interior: 1, // 0: plain rooms; 1: furniture and blinds
 };
 
@@ -170,7 +170,12 @@ export function facadeMaterial(style, { lit = true, seed = 1, color = palette.sl
       // Glass is not metal: part-metal panes lost their diffuse and reflected less head-on, so they went black.
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.0, fShine);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + (viewMatrix * vec4(fBend, 0.0)).xyz);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = fGlow;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = fGlow;')
+      // The panes reflect 4 times the environment (walls and frames as before); still not metal.
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        #if defined( RE_IndirectSpecular )
+          radiance *= 1.0 + 3.0 * fShine;
+        #endif`);
   };
   m.customProgramCacheKey = () => 'facade'; // one program for every facade; the uniforms differ
   return m;

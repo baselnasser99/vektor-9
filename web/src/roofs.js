@@ -62,7 +62,7 @@ export function roof(c, type, w, d, y, wall, glass, x = 0, z = 0, below = 0) {
   small.position.set(x, y, z);
   c.g.add(g);
   c.d.add(small);
-  const r = { ...c, g, d: small, w, d2: d, full, radius: k, wall, glass, below, edge: glass ? c.kit.steel(palette.charcoal, 0.5) : c.kit.concrete(palette.gunmetal) };
+  const r = { ...c, g, d: small, w, d2: d, full, radius: k, wall, glass, below, edge: glass ? c.kit.trim(palette.charcoal) : c.kit.concrete(palette.gunmetal) };
   if (c.f >= AVIATION) for (const s of [-1, 1]) lamp(r, s * (w / 2 - 0.3), 1.2, s * (d / 2 - 0.3));
   accent(r, y);
   const free = ROOFS[type](r);

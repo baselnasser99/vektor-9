@@ -9,6 +9,8 @@ Everything in this folder except `models/telecom_tower/` comes from [Poly Haven]
 - `box_profile_metal_sheet`
 - `metal_grate_rusty`
 - `aerial_asphalt_01`
+- `blue_metal_plate` (downloaded 2026-12-11; `nor` and `arm` only, the colour map not used or committed): the metal panel walls' relief and roughness
+- `factory_wall` (downloaded 2026-12-11; `nor` and `arm` only, the colour map not used or committed): the plant's ribbed cladding
 
 ## Models (`models/<name>/`, glTF)
 
