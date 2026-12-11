@@ -21,6 +21,7 @@ import { ARM, BOOTHS, HALF, STOP, eastGate, gateMats, lanePaint, reflectors } fr
 import { parapetGeometry } from './parapets.js';
 import { MESAS, SEA, gate, heightmap, heights } from './landform.js';
 import { asphalt, openGround } from './streets.js';
+import { interchangeSite } from './interchangeSite.js';
 
 export const REACH = 1900; // metres from the centre to the end of the dunes; fog hides everything past ~1.5 km
 const SPRAWL = 420; // depth of the flat ring of packed dirt around the city, before the dunes rise
@@ -46,6 +47,7 @@ export function buildDesert(kit, edge, lines, onFrame, layout, warp = (x, z, out
   if (extent) closedScrub(kit, root, layout);
   pylons(kit, root, edge, height);
   outposts(kit, root, height);
+  if (layout) root.add(interchangeSite(kit, layout, height)); // the interchange's land, a building site until it carries cars
   const merged = mergeByMaterial(root);
   merged.add(water); // its own shader: never merged
   merged.userData.checkpoints = ['east']; // the one checkpoint, on the bridge (the tests)

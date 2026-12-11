@@ -114,6 +114,7 @@ export function cityLayout(snap) {
   // The interchange is in the plan (planned) but drawn, with its expressway, ramps and lanes (expressway), only once
   // every block holding its road tiles is open, and (cityPlan) once it carries cars.
   layout.planned = layout.expressway;
+  layout.roadTiles = snap.tiles.flatMap((t, i) => (t.k === 'road' ? [[pos(i % n), pos(Math.floor(i / n)), i % n, Math.floor(i / n)]] : [])); // its land: [x, z, col, row] (interchangeSite.js)
   layout.expressway &&= snap.tiles.every((t, i) => t.k !== 'road' || layout.openTile(i % n, Math.floor(i / n)));
   layout.reached = (l, axis, u0, u1 = u0) => {
     if (!ext) return true;
