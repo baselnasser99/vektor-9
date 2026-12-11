@@ -6,13 +6,15 @@
 import * as THREE from 'three';
 import { palette } from './palette.js';
 import { REPEAT, rng } from './geometry.js';
-import { F } from './world.js';
+import { F, HALF } from './world.js';
 
 // Tuning for every facade at once.
 export const FACADE = {
   brightness: 1.8, // interior light
   lit: 1, // multiplies every type's chance that a room is lit
   depth: 1.8, // multiplies every recess and room depth (windows set deep, 2026-12-11)
+  pop: [0.7, 1.3], // the lit chance's factor from the emptiest to the most crowded block (popTexture)
+  swap: 0.25, // share of rooms that change their light now and then once population drives the windows
   interior: 1, // 0: plain rooms; 1: furniture and blinds
 };
 
@@ -116,7 +118,34 @@ export function lightingIdentity(t, family, col, row, mapSeed, landmark = false)
 }
 
 // Shared by every facade: seconds for slow light changes, how lit homes and offices are at this hour.
-const clock = { time: { value: 0 }, homes: { value: 1 }, offices: { value: 1 } };
+const clock = { time: { value: 0 }, homes: { value: 1 }, offices: { value: 1 },
+  pop: { value: new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1) }, popMap: { value: new THREE.Vector4(0, 0, 0, 0) } };
+
+// Residents per tile and per block (snapshot tile p) as a world-space map over the map square, 256 texels a side: at
+// each point the nearest tile's value, half its own residents and half its block's, 0..1. null when no tile has p,
+// so a snapshot without population lights its windows as before.
+export function popTexture(snap, layout) {
+  if (!snap.tiles.some((t) => t.p)) return null;
+  const { n, tileAt } = layout, nb = n / HALF, block = new Float32Array(nb * nb), R = 256, data = new Uint8Array(R * R * 4), half = layout.span / 2;
+  snap.tiles.forEach((t, i) => { block[Math.floor(Math.floor(i / n) / HALF) * nb + Math.floor((i % n) / HALF)] += t.p ?? 0; });
+  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
+    const col = tileAt(-half + ((i + 0.5) / R) * layout.span), row = tileAt(-half + ((j + 0.5) / R) * layout.span);
+    const own = Math.min(1, Math.sqrt((snap.tiles[row * n + col].p ?? 0) / 320));
+    const all = Math.min(1, Math.sqrt(block[Math.floor(row / HALF) * nb + Math.floor(col / HALF)] / 2400));
+    data[(j * R + i) * 4] = Math.round(255 * (0.5 * own + 0.5 * all));
+    data[(j * R + i) * 4 + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, R, R);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return { tex, map: new THREE.Vector4(1, -half, -half, 1 / layout.span) };
+}
+// Every facade's lit rooms follow the population map from here on (popTexture; null keeps the factor at 1).
+export function facadePop(pop) {
+  if (!pop) return;
+  clock.pop.value = pop.tex;
+  clock.popMap.value.copy(pop.map);
+}
 export const facadeTime = clock.time; // also drives the animated corporate signs (materials.js liveSign)
 export function facadeClock(hour, onFrame) {
   // Evening is the busiest for homes; offices empty out after seven. Smooth through the day.
@@ -150,7 +179,7 @@ export function facadeMaterial(style, { lit = true, seed = 1, color = palette.sl
     fBlood: { value: c(palette.winBlood) }, fCrimson: { value: c(palette.winCrimson) }, fScarlet: { value: c(palette.winScarlet) },
     fHigh: { value: c(palette.winHighlight) }, fIce: { value: c(palette.winIce) }, fWhite: { value: c(palette.windowWhite) },
     fAmber: { value: c(palette.winAmber) }, fCool: { value: c(palette.glare) },
-    fLookDef: { value: s.look }, fTime: clock.time, fHomes: clock.homes, fOffices: clock.offices,
+    fLookDef: { value: s.look }, fTime: clock.time, fHomes: clock.homes, fOffices: clock.offices, fPop: clock.pop, fPopMap: clock.popMap,
   };
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -187,6 +216,8 @@ const FRAGMENT = /* glsl */ `
 uniform vec4 fGrid[4], fWin[4], fBars[4], fLight;
 uniform vec2 fBand[4];
 uniform float fInterior, fTime, fHomes, fOffices, fSkin, fLookDef;
+uniform sampler2D fPop; uniform vec4 fPopMap; // the population map (popTexture) and its place: on, x0, z0, 1 / span
+float fPopAt(vec3 p) { return fPopMap.x < 0.5 ? 1.0 : mix(${FACADE.pop[0].toFixed(2)}, ${FACADE.pop[1].toFixed(2)}, texture2D(fPop, (p.xz - fPopMap.yz) * fPopMap.w).r); }
 uniform vec3 fWall[4], fGlass[4], fFrame[4], fBlood, fCrimson, fScarlet, fHigh, fIce, fWhite, fAmber, fCool;
 vec3 fGlow = vec3(0.0), fBend = vec3(0.0);
 float fShine = 0.0, fRough = 0.1;
@@ -251,10 +282,10 @@ vec2 fLookLight(float look) { return look > 3.5 ? vec2(1.4, 1.3) : look > 2.5 ? 
 // screen (cool) where its hash passes screens: often in blue buildings, rarely in warm or dark ones, never in crimson.
 float fRoom(ivec3 k, float kind, float chance, float screens, inout vec3 color) {
   vec3 h = fRand(k, 1u), g = fRand(ivec3(0, k.y, k.z), 2u);
-  // About one room in ten changes its light now and then: a slow fade, never a flash.
+  // Some rooms change their light now and then (one in ten; FACADE.swap with the population map): a slow fade, never a flash.
   float slot = fTime / 97.0 + h.y * 50.0, swap = smoothstep(0.0, 0.03, fract(slot));
   float now = h.x;
-  if (h.z < 0.1) now = mix(fRand(k + ivec3(0, 0, int(floor(slot)) - 1), 3u).x, fRand(k + ivec3(0, 0, int(floor(slot))), 3u).x, swap);
+  if (h.z < (fPopMap.x > 0.5 ? ${FACADE.swap.toFixed(2)} : 0.1)) now = mix(fRand(k + ivec3(0, 0, int(floor(slot)) - 1), 3u).x, fRand(k + ivec3(0, 0, int(floor(slot))), 3u).x, swap);
   if (kind > 1.5) return now < chance ? 1.0 + 0.3 * h.y : 0.0;
   if (kind > 0.5) { // offices: whole floors on or off, the odd late worker on a dark floor
     if (g.x < chance * fOffices) return now < 0.88 ? 0.42 + 0.12 * h.y : 0.0;
@@ -321,7 +352,7 @@ void facade(inout vec3 albedo) {
     vec2 cell = floor(c), m = (c - cell) * vec2(bay, fl);
     ivec3 k = ivec3(int(cell.x), int(cell.y), int(vFId) * 3 + int(fLight.w) * 7919);
     vec3 light = office ? tone : fPick(look, fRand(k, 12u).x, bandH);
-    float level = fRoom(k, kind, fLight.x * lookLight.x, look > 0.5 && look < 1.5 ? 0.94 : look > 1.5 && look < 3.5 ? 0.985 : 2.0, light) * fLight.y * lookLight.y;
+    float level = fRoom(k, kind, fLight.x * lookLight.x * fPopAt(vFPos), look > 0.5 && look < 1.5 ? 0.94 : look > 1.5 && look < 3.5 ? 0.985 : 2.0, light) * fLight.y * lookLight.y;
     // Facade divisions: a floor slab at the bottom of every storey, a column every few bays.
     bool column = gBars.y > 0.5 && mod(cell.x, gBars.y) < 0.5 && m.x < 0.28;
     // A floor slab at the bottom of every storey; every few floors a deeper solid band, if the grid has one.
@@ -357,7 +388,7 @@ void facade(inout vec3 albedo) {
     }
   }
   // Far away: one cell per pixel or less, so draw its average instead of picking one room (no shimmer).
-  float cover = gWin.x * gWin.y, avg = fLight.x * (office ? fOffices * 0.6 : shop ? 1.1 : fHomes * 0.5);
+  float cover = gWin.x * gWin.y, avg = fLight.x * fPopAt(vFPos) * (office ? fOffices * 0.6 : shop ? 1.1 : fHomes * 0.5);
   glow = mix(glow, tone * min(avg * lookLight.x, 1.0) * fLight.y * lookLight.y * 0.6 * cover, far);
   outAlbedo = mix(outAlbedo, mix(wall, gGlass, cover), far);
   shine = mix(shine, cover * 0.6, far);

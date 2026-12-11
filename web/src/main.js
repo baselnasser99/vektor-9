@@ -3,7 +3,7 @@
 import { css, palette } from './palette.js';
 import { createStage } from './stage.js';
 import { loadKit } from './materials.js';
-import { facadeClock } from './facade.js';
+import { facadeClock, facadePop, popTexture } from './facade.js';
 import { ROOFTECH } from './rooftech.js';
 import { KIT_DETAIL, KIT_WORKS } from './parts.js';
 import { HQ_MODELS } from './headquarters.js';
@@ -57,6 +57,7 @@ const kit = await loadKit(renderer, [...ROOFTECH, ...HQ_MODELS, towerModel(landm
   'prop_vending', 'prop_sign', 'prop_cabinet', 'prop_camera', 'prop_locker', 'prop_utility', 'ix_gantry', 'ix_wall', 'ix_depot', 'ix_stock', 'ix_monument',
   ...KIT_DETAIL, ...KIT_WORKS]);
 facadeClock(((snap.tick * 5) / 60) % 24, onFrame); // ticks are 5 minutes; room lights follow the hour
+facadePop(popTexture(snap, layout)); // and each block's residents
 const { edgeInfo, city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors, stages, gateRoad, expressway } = buildCity(kit, snap);
 console.info(`landmarks: tower stage ${stages.tower}, headquarters stage ${stages.hq} (3 complete, 0 not drawn; ADR-0022)`);
 // Small building parts (balconies, rooftop plant, pipes) only near the camera: one group per sector.
