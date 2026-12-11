@@ -98,6 +98,50 @@ function rounded(w, h, d, seg, radius) {
 export const cyl = (rt, rb, h, seg = 24, start = 0, len = Math.PI * 2) =>
   metric(new THREE.CylinderGeometry(rt, rb, h, seg, 1, false, start, len), () => [Math.max(rt, rb) * len, h]);
 
+// A prism w x h x d whose plan is a rectangle with corners rounded by r (r = half the shorter side: a stadium, or a
+// circle when w = d), centred like box(); taper scales the top's plan. Smooth normals round the corners; UVs in metres
+// with u running along the perimeter, so a facade's bays follow a curved face without a jump. Indexed, cached.
+export function prism(w, h, d, r, taper = 1, seg = 6) {
+  const key = `prism:${w}:${h}:${d}:${r}:${taper}:${seg}`;
+  if (boxes.has(key)) return boxes.get(key);
+  r = Math.min(r, w / 2, d / 2);
+  const ring = []; // [x, z, nx, nz] counter-clockwise from the +x face's middle
+  for (const [cx, cz, a0] of [[w / 2 - r, d / 2 - r, 0], [-w / 2 + r, d / 2 - r, 0.5], [-w / 2 + r, -d / 2 + r, 1], [w / 2 - r, -d / 2 + r, 1.5]]) {
+    for (let k = 0; k <= seg; k++) {
+      const a = (a0 + (k / seg) * 0.5) * Math.PI, nx = Math.cos(a), nz = Math.sin(a);
+      const x = cx + r * nx, z = cz + r * nz, last = ring.at(-1);
+      if (!last || Math.hypot(x - last[0], z - last[1]) > 1e-6) ring.push([x, z, nx, nz]); // a round or stadium plan has no straight run
+    }
+  }
+  if (Math.hypot(ring[0][0] - ring.at(-1)[0], ring[0][1] - ring.at(-1)[1]) <= 1e-6) ring.pop();
+  const n = ring.length;
+  ring.push(ring[0]); // the walls close on the first point (u runs on round it)
+  const pos = [], nor = [], uv = [], idx = [];
+  let u = 0;
+  ring.forEach(([x, z, nx, nz], i) => {
+    if (i) u += Math.hypot(x - ring[i - 1][0], z - ring[i - 1][1]);
+    for (const [y, t] of [[-h / 2, 1], [h / 2, taper]]) { pos.push(x * t, y, z * t); nor.push(nx, 0, nz); uv.push(u / REPEAT, (y + h / 2) / REPEAT); }
+    if (i) { const b = (i - 1) * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); } // outward
+  });
+  for (const [y, t, ny] of [[h / 2, taper, 1], [-h / 2, 1, -1]]) { // caps: a fan round the middle
+    const c = pos.length / 3;
+    pos.push(0, y, 0); nor.push(0, ny, 0); uv.push(0, 0);
+    ring.slice(0, n).forEach(([x, z], i) => {
+      pos.push(x * t, y, z * t); nor.push(0, ny, 0); uv.push((x * t) / REPEAT, (z * t) / REPEAT);
+      const [p, q] = [c + 1 + i, c + 1 + ((i + 1) % n)];
+      idx.push(...(ny > 0 ? [c, q, p] : [c, p, q]));
+    });
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.userData.radius = r; // its corner radius, for tests and anything fitting to it
+  boxes.set(key, g);
+  return g;
+}
+
 // The turn about the vertical that points a model's front (+z) out along axis ('x' or 'z') toward side s (+1 or -1).
 export const outward = (axis, s) => (axis === 'x' ? (s * Math.PI) / 2 : s > 0 ? 0 : Math.PI);
 

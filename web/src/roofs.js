@@ -6,7 +6,7 @@
 // roof is a flat-topped mansard on the odd old building. Small parts go to the near-camera detail layer (c.d).
 import * as THREE from 'three';
 import { palette } from './palette.js';
-import { box, cyl, part, rng } from './geometry.js';
+import { box, cyl, part, prism, rng } from './geometry.js';
 import { F } from './world.js';
 import { warningLamp } from './parts.js';
 import { commSpire, reactorRoof } from './rooftech.js';
@@ -53,17 +53,21 @@ function reactorType(family, t) {
 // reach down from the roof (a reactor's ribs and conduits stay on them). Returns whether the middle of the roof is
 // left free (for a billboard).
 export function roof(c, type, w, d, y, wall, glass, x = 0, z = 0, below = 0) {
+  // On a rounded top (families.js soft, radius k), the roof's parts stand on the rectangle inside its curve, so none
+  // overhangs; its choices (reactor kind, accent) still go by the full top, so a curve changes no other choice.
+  const args = [w, d, y, wall, glass, x, z, below], k = c.soft?.(w, d) ?? 0, full = [w, d];
+  [w, d] = [w - 0.7 * k, d - 0.7 * k]; // its corners a little inside the arc, so a coping's lip stays on it
   const g = new THREE.Group(), small = new THREE.Group();
   g.position.set(x, y, z);
   small.position.set(x, y, z);
   c.g.add(g);
   c.d.add(small);
-  const r = { ...c, g, d: small, w, d2: d, wall, glass, below, edge: glass ? c.kit.steel(palette.charcoal, 0.5) : c.kit.concrete(palette.gunmetal) };
+  const r = { ...c, g, d: small, w, d2: d, full, radius: k, wall, glass, below, edge: glass ? c.kit.steel(palette.charcoal, 0.5) : c.kit.concrete(palette.gunmetal) };
   if (c.f >= AVIATION) for (const s of [-1, 1]) lamp(r, s * (w / 2 - 0.3), 1.2, s * (d / 2 - 0.3));
   accent(r, y);
   const free = ROOFS[type](r);
   // So a skyline crown (crowns.js) can take this roof's place later, built from the same call.
-  g.userData.roof = { c, type, args: [w, d, y, wall, glass, x, z, below], free, detail: small };
+  g.userData.roof = { c, type, args, free, detail: small };
   return free;
 }
 
@@ -75,7 +79,7 @@ export function roof(c, type, w, d, y, wall, glass, x = 0, z = 0, below = 0) {
 // they merge into existing draw calls; magenta adds one.
 function accent(r, y) {
   if (!r.lit || r.f < 10) return;
-  const h = Math.abs(Math.sin(r.H * 12.9898 + r.w * 78.233 + r.d2 * 3.71) * 43758.5453) % 1;
+  const h = Math.abs(Math.sin(r.H * 12.9898 + r.full[0] * 78.233 + r.full[1] * 3.71) * 43758.5453) % 1;
   if (h > 0.125) return;
   const glow = h < 0.08 ? r.kit.warning() : h < 0.1 ? r.kit.glow(palette.neonMagenta, 1.2) : r.kit.glow(palette.neonCyan, 1.6);
   for (const s of [-1, 1]) {
@@ -256,9 +260,13 @@ const ROOFS = {
       if (accent) rim(r, r.w, r.d2, h, accent);
     } else if (kind === 1) { // halo roof on posts
       for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(r.g, box(0.5, 2 * F, 0.5, 0), frame, sx * r.w * 0.35, F, sz * r.d2 * 0.35);
-      part(r.g, box(r.w + 1.6, 0.5, r.d2 + 1.6, 1), frame, 0, 2 * F + 0.25, 0);
+      const k = r.radius, [fw, fd] = r.full; // on a rounded top the halo follows the curve, its lit edge the straight runs
+      part(r.g, k ? prism(fw + 1.6, 0.5, fd + 1.6, k + 0.8) : box(r.w + 1.6, 0.5, r.d2 + 1.6, 1), frame, 0, 2 * F + 0.25, 0);
       plantRoom(r, r.w * 0.45, r.d2 * 0.45, F, 0, 0);
-      if (accent) rim(r, r.w + 1.7, r.d2 + 1.7, 2 * F, accent);
+      if (accent && k) for (const s of [-1, 1]) {
+        part(r.g, box(Math.max(0.1, fw - 2 * k), 0.12, 0.1, 0), accent, 0, 2 * F, s * (fd + 1.7) / 2);
+        part(r.g, box(0.1, 0.12, Math.max(0.1, fd - 2 * k), 0), accent, s * (fw + 1.7) / 2, 2 * F, 0);
+      } else if (accent) rim(r, r.w + 1.7, r.d2 + 1.7, 2 * F, accent);
     } else { // sliced: the top storeys cut at an angle, a glazed slope
       const h = 2 * F;
       part(r.g, box(r.w, h * 0.5, r.d2, 1), r.wall, 0, h * 0.25, 0);

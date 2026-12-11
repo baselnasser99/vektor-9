@@ -74,7 +74,7 @@ export function powerPlant(kit, rand, lit) {
   const hall = (x, z, w, h, dd) => {
     const front = z + dd / 2;
     part(g, box(w, h, dd, 1), m.soot, X(x), h / 2 + 0.25, z);
-    for (const s of [1, -1]) part(g, box(w + 0.4, 0.18, dd / 2 + 0.5, 0), m.sheet, X(x), h + 0.25 + dd * 0.09, z + s * dd / 4).rotation.x = s * 0.34;
+    part(g, cyl(dd / 2 + 0.4, dd / 2 + 0.4, w + 0.4, 18, 0, Math.PI).rotateZ(Math.PI / 2).scale(1, 0.5, 1), m.sheet, X(x), h + 0.25, z); // a low vault
     part(g, box(w * 0.8, 0.7, 0.9, 0), m.mech, X(x), h + 0.25 + dd * 0.2, z);
     part(g, box(w - 1, 0.5, 0.06, 0), m.amber, X(x), h - 0.6, front + 0.02);
     part(g, box(w - 1, 0.5, 0.06, 0), m.amber, X(x), h - 0.6, z - dd / 2 - 0.02);

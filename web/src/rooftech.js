@@ -81,6 +81,9 @@ function bar(g, mat, a, b, t) {
 // boxes in the reactors' own materials.
 function integrate(r, M, reach) {
   const { w, d2: d, g } = r, t = 0.4, hc = 0.7, down = Math.max(0, Math.min(2 * F, r.below - 0.8));
+  // On a rounded top (roofs.js: r.radius, r.full the top before fitting) what runs down the walls stands on them: the
+  // ribs on each corner's arc at its middle, the conduits on the faces.
+  const [fw, fd] = r.full ?? [w, d], arc = (r.radius ?? 0) * (1 - Math.SQRT1_2);
   for (const s of [-1, 1]) {
     part(g, box(w + 0.2, hc, t, 0), M.plate, 0, hc / 2, s * (d / 2 - t / 2));
     part(g, box(t, hc, d - 2 * t, 0), M.plate, s * (w / 2 - t / 2), hc / 2, 0);
@@ -89,15 +92,16 @@ function integrate(r, M, reach) {
   }
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
     // A corner rib: from the top floors up through the crown, so the facade carries into the containment.
-    part(g, box(0.75, down + hc + 0.5, 0.75, 0), M.gun, sx * (w / 2 + 0.12), (hc + 0.5 - down) / 2, sz * (d / 2 + 0.12));
+    const [rx, rz] = r.radius ? [fw / 2 - arc + 0.08, fd / 2 - arc + 0.08] : [w / 2 + 0.12, d / 2 + 0.12];
+    part(g, box(0.75, down + hc + 0.5, 0.75, 0), M.gun, sx * rx, (hc + 0.5 - down) / 2, sz * rz);
     // A buttress from the housing's foot out to the crown's corner.
     const ax = sx * reach * 0.62, az = sz * reach * 0.62, bx = sx * (w / 2 - 0.7), bz = sz * (d / 2 - 0.7);
     if (Math.hypot(bx - ax, bz - az) > 0.8) bar(g, M.gun, [ax, 0.35, az], [bx, hc - 0.1, bz], 0.5);
   }
   if (down > 1.5) for (const s of [-1, 1]) { // energy conduits down the middle of the two faces along x
-    const z = s * (d / 2 + 0.2);
+    const z = s * (fd / 2 + 0.2);
     part(g, box(1.0, down, 0.4, 0), M.steel, 0, -down / 2 + 0.2, z);
-    part(g, box(0.26, down - 0.6, 0.08, 0), M.core, 0, -down / 2 + 0.2, s * (d / 2 + 0.42));
+    part(g, box(0.26, down - 0.6, 0.08, 0), M.core, 0, -down / 2 + 0.2, s * (fd / 2 + 0.42));
     part(g, box(1.2, 0.3, 0.55, 0), M.gun, 0, -down + 0.2, z); // its foot
   }
 }
@@ -108,7 +112,8 @@ function integrate(r, M, reach) {
 // nothing (returns false; the caller then draws an ordinary roof).
 export function reactorRoof(r, kind) {
   const s = Math.min(r.w, r.d2), long = Math.max(r.w, r.d2), rand = rng(r.s * 7919 + 13);
-  while (kind && (s < KINDS[kind].min || long < (KINDS[kind].minLong ?? 0))) kind = KINDS[kind].instead;
+  const [fw, fd] = r.full ?? [r.w, r.d2], fs = Math.min(fw, fd), fl = Math.max(fw, fd); // the kind by the full top (roofs.js)
+  while (kind && (fs < KINDS[kind].min || fl < (KINDS[kind].minLong ?? 0))) kind = KINDS[kind].instead;
   if (!kind) return false;
   const M = roles(r.kit, r.lit), ky = 1 + Math.min(Math.max(r.f - 10, 0), 20) * 0.012; // taller towers, a taller housing
   if (kind === 'industrial') {

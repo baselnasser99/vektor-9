@@ -4,26 +4,28 @@
 // The style seed drives every choice; a blacked-out tile has dark rooms and no neon.
 import * as THREE from 'three';
 import { palette } from './palette.js';
-import { box, cyl, outward, part, rng, signBoard } from './geometry.js';
+import { box, cyl, outward, part, prism, rng, signBoard } from './geometry.js';
 import { kitPart, streetLamp, towerCrane, tree, worksRoles } from './parts.js';
 import { lampPool } from './streets.js';
 import { ENTRANCE, HQ, siteFrame } from './headquarters.js';
 import { ADS, BLOCK, CAR_COLORS, F, HALF, SHOPS, TILE, WARM, WORDS, pick } from './world.js';
 
-// Shop podium: concrete base with a lit shopfront, awning, sign and an LED strip. Dark during a blackout.
+// Shop podium: concrete base with rounded corners, a lit shopfront and an awning along the front's straight run, a
+// sign and an LED strip round the top. Dark during a blackout.
+export const PODIUM_ROUND = 0.18; // corner radius, of the podium's side
 export function podium(kit, g, rand, lit, warm, fw) {
-  const front = fw / 2;
-  part(g, box(fw, 2 * F, fw, 1), kit.concrete(palette.slate), 0, F, 0);
-  part(g, box(fw - 1, 2.6, 0.1, 1), lit ? kit.glow(palette.sodium, 1.28) : kit.glass(palette.charcoal), 0, 1.6, front + 0.01);
+  const front = fw / 2, r = fw * PODIUM_ROUND, flat = fw - 2 * r; // the front's straight run
+  part(g, prism(fw, 2 * F, fw, r), kit.concrete(palette.slate), 0, F, 0);
+  part(g, box(flat, 2.6, 0.1, 1), lit ? kit.glow(palette.sodium, 1.28) : kit.glass(palette.charcoal), 0, 1.6, front + 0.01);
   if (lit) part(g, new THREE.CircleGeometry(1, 20).scale(fw * 0.45, 2.6, 1), lampPool(), 0, 0.22, front + 1.6).rotation.x = -Math.PI / 2; // its light on the pavement (the lamp pools' material: one draw call)
-  part(g, box(fw + 0.4, 0.25, 1.8, 1), kit.mat('box_profile_metal_sheet', warm), 0, 3.2, front + 0.9).rotation.x = 0.12;
+  part(g, box(flat + 0.4, 0.25, 1.8, 1), kit.mat('box_profile_metal_sheet', warm), 0, 3.2, front + 0.9).rotation.x = 0.12;
   if (!lit) { // what a lit podium draws, so a blackout never moves or turns the building (city.js places it after)
     if (rand() < 0.6) rand();
     rand();
     return;
   }
   if (rand() < 0.6) signBoard(g, Math.min(6, fw - 2), 1.2, 0.25, kit.steel(palette.graphite, 0.6), kit.sign(pick(rand, WORDS), warm), 0, 5.2, front + 0.15);
-  if (rand() < 0.5) part(g, box(fw + 0.3, 0.14, fw + 0.3, 1), kit.glow(warm, 2), 0, 2 * F - 0.12, 0);
+  if (rand() < 0.5) part(g, prism(fw + 0.3, 0.14, fw + 0.3, r + 0.15), kit.glow(warm, 2), 0, 2 * F - 0.12, 0);
 }
 
 // Storefronts for the corner buildings at the busiest crossing (city.js storefrontTiles), in place of the plain
@@ -52,7 +54,8 @@ export function storefront(kit, root, rand, lit, dx, dz) {
 // with room in the middle (free) a framed billboard or (on even floor counts, and every rooftop hologram) a
 // projector throwing its ad into the air above. All carry odd ads (ADS). Framed displays animate like the corporate
 // signs (materials.js liveSign); projections are light, in the hologram shader. Roof gear itself is roofs.js.
-export function dress({ kit, g, rand, lit, H, y, w, tall }, floors, roofY, free) {
+// bz: where along the side faces a wall banner hangs (default w / 4); a rounded body passes its faces' middle.
+export function dress({ kit, g, rand, lit, H, y, w, tall, bz = w / 4 }, floors, roofY, free) {
   const frame = kit.steel(palette.graphite, 0.6);
   if (!lit) { // what a lit tower draws below, so a blackout never moves or turns it (city.js places it after)
     if (rand() < 0.45) rand(), rand();
@@ -65,10 +68,10 @@ export function dress({ kit, g, rand, lit, H, y, w, tall }, floors, roofY, free)
     const lo = Math.max(y + (H - y) * 0.2, 6), h = Math.min(24, y + (H - y) * 0.8 - lo), side = rand() < 0.5 ? 1 : -1;
     const ad = pick(rand, ADS), [name, line, mark, ink, color] = ad, x = side * (w / 2 + 0.3), cy = lo + h / 2;
     // Named 'banner' so a corporate sign on the same tower can take its place (city.js corpSigns).
-    if (floors % 3 === 0 && cy - 3 >= 6) projector(kit, g, 'wall', ad, side * w / 2, cy - 3, w / 4, side * (Math.PI / 2)).name = 'banner'; // clear of the shops
+    if (floors % 3 === 0 && cy - 3 >= 6) projector(kit, g, 'wall', ad, side * w / 2, cy - 3, bz, side * (Math.PI / 2)).name = 'banner'; // clear of the shops
     else if (h >= 4) {
-      part(g, box(0.4, h, 2.6, 1), frame, x, cy, w / 4).name = 'banner';
-      const shown = part(g, new THREE.PlaneGeometry(2.4, h - 0.3), kit.corp(name, line, mark, 128, 768, ink, color), x + side * 0.21, cy, w / 4);
+      part(g, box(0.4, h, 2.6, 1), frame, x, cy, bz).name = 'banner';
+      const shown = part(g, new THREE.PlaneGeometry(2.4, h - 0.3), kit.corp(name, line, mark, 128, 768, ink, color), x + side * 0.21, cy, bz);
       shown.rotation.y = side * (Math.PI / 2);
       shown.name = 'banner';
     }
