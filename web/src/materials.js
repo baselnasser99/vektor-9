@@ -182,6 +182,69 @@ function conduitMaterial() {
   return m;
 }
 
+// Concrete and wall surfaces sampled in world space instead of each box's own UVs (geometry.js projectUV, 4 m per
+// tile), so the texture no longer repeats every 4 m and lines up with every box. The texture is projected along the
+// face's main world axis. The fine sample is the mean of a 14 m tile and a mirrored 22.6 m tile (incommensurate, so
+// neither period shows). It is multiplied by the same texture blurred, 90 m across and turned 37 degrees, for slow
+// weathering. Walls between the two side axes (round and slanted parts) blend both side projections by the normal, so
+// a faceted cylinder shows no step where its facets change axis. Last comes a small brightness change per building:
+// a facade's building id, or a slow noise over the ground plan for plain concrete. Glass, windows and lights are
+// left alone: facade() draws them over the wall.
+// Tiles in metres; blend: where on the side normal's share x / (x + z) the wall blend starts and ends.
+export const SURF_TILES = { fine: 14, mirror: 22.6, macro: 90, blend: [0.2, 0.8] }; // tests/js/surfaces.test.mjs
+const f1 = (v) => v.toFixed(1);
+function worldSurface(m, facade = false) {
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey();
+  m.onBeforeCompile = (shader, renderer) => {
+    prev.call(m, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSW, vSN;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 sW = vec4(transformed, 1.0); vec3 sN = objectNormal;
+        #ifdef USE_INSTANCING
+          sW = instanceMatrix * sW; sN = mat3(instanceMatrix) * sN;
+        #endif
+        vSW = (modelMatrix * sW).xyz; vSN = mat3(modelMatrix) * sN;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vSW, vSN;
+        float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float sNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(sHash(i), sHash(i + vec2(1, 0)), f.x), mix(sHash(i + vec2(0, 1)), sHash(i + vec2(1, 1)), f.x), f.y);
+        }
+        float sLum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+        // The surface on one projection plane p (metres), with its screen derivatives: explicit, so it may be called
+        // where neighbouring pixels take different branches.
+        vec3 sShade(sampler2D tex, vec2 p, vec2 dx, vec2 dy, float mean) { // tex: the map, declared only after this
+          const mat2 turn = mat2(0.8, -0.6, 0.6, 0.8); // 37 degrees
+          vec2 m = vec2(-1.0, 1.0); // mirrored: the canvas's streaks stay upright
+          vec3 fine = 0.5 * (textureGrad(tex, p / ${f1(SURF_TILES.fine)}, dx / ${f1(SURF_TILES.fine)}, dy / ${f1(SURF_TILES.fine)}).rgb
+            + textureGrad(tex, m * p / ${f1(SURF_TILES.mirror)} + 0.5, m * dx / ${f1(SURF_TILES.mirror)}, m * dy / ${f1(SURF_TILES.mirror)}).rgb);
+          // blurred (lod 3): sharp, its streaks would draw slanted lines
+          float macro = sLum(textureLod(tex, turn * p / ${f1(SURF_TILES.macro)} + 0.31, 3.0).rgb) / mean;
+          return fine * clamp(1.0 + (macro - 1.0) * 2.5, 0.6, 1.4);
+        }`)
+      .replace('#include <map_fragment>', `
+        vec3 sA = abs(vSN);
+        float sMean = sLum(textureLod(map, vec2(0.5), 12.0).rgb); // the whole texture's average (its last mip)
+        vec2 sX = vSW.zy, sZ = vSW.xy, sY = vSW.xz;
+        vec2 sXdx = dFdx(sX), sXdy = dFdy(sX), sZdx = dFdx(sZ), sZdy = dFdy(sZ), sYdx = dFdx(sY), sYdy = dFdy(sY); // before any branch
+        vec3 sTex;
+        if (sA.y >= sA.x && sA.y >= sA.z) sTex = sShade(map, sY, sYdx, sYdy, sMean);
+        else {
+          float sW = smoothstep(${SURF_TILES.blend.join(", ")}, sA.x / (sA.x + sA.z)); // 1: faces x, 0: faces z (one sample within about 14 degrees of either)
+          if (sW > 0.999) sTex = sShade(map, sX, sXdx, sXdy, sMean);
+          else if (sW < 0.001) sTex = sShade(map, sZ, sZdx, sZdy, sMean);
+          else sTex = mix(sShade(map, sZ, sZdx, sZdy, sMean), sShade(map, sX, sXdx, sXdy, sMean), sW);
+        }
+        sTex *= 0.9 + 0.2 * ${facade ? 'sHash(vec2(vFB, 3.1))' : 'sNoise(vSW.xz / 40.0)'};
+        diffuseColor.rgb *= sTex;`);
+  };
+  m.customProgramCacheKey = () => `${prevKey}:world`;
+  return m;
+}
+
 const phaseOf = (key) => ([...key].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) % 997) * 0.37;
 
 // models: the glTF models (web/assets/models) this page uses; the city's are its own (telecom_tower,
@@ -230,16 +293,19 @@ export async function loadKit(renderer, models = [], base = './assets') {
     // lines): deep crimson, steady, bright enough to cut through the red haze and bloom; one material so every lamp
     // in the city merges into a single draw call.
     warning() { return this.glow(palette.crimson, 8); },
-    // Cast concrete drawn in code: soft blotches, rain streaks, faint formwork seams; no tiling grid.
-    concrete: (color) => once(`concrete:${color}`, () => new THREE.MeshStandardMaterial({
-      map: once('concreteMap', concreteTexture), color, roughness: 0.9, metalness: 0 })),
+    // Cast concrete drawn in code (soft blotches, rain streaks), sampled in world space (worldSurface above).
+    concrete: (color) => once(`concrete:${color}`, () => worldSurface(new THREE.MeshStandardMaterial({
+      map: once('concreteMap', concreteTexture), color, roughness: 0.9, metalness: 0 }))),
     // Facade with windows (facade.js), by kind: office and luxury glass curtain walls, or windows in a wall: homes
     // (residential), shopfronts, old brick or weathered concrete, industrial strip windows. Unlit (blackout): every
     // room dark. seed varies which rooms are lit, and for old walls whether they are brick.
     windows: (seed = 1, lit = true, concrete = false, kind = concrete ? 'residential' : 'office') =>
-      once(`windows:${seed}:${lit}:${kind}`, () => facadeMaterial(kind, {
-        lit, seed, color: kind === 'old' ? (seed % 2 ? palette.brick : palette.roseGrey) : palette.slate,
-        map: STYLES[kind].glass ? null : once('concreteMap', concreteTexture) })),
+      once(`windows:${seed}:${lit}:${kind}`, () => {
+        const m = facadeMaterial(kind, {
+          lit, seed, color: kind === 'old' ? (seed % 2 ? palette.brick : palette.roseGrey) : palette.slate,
+          map: STYLES[kind].glass ? null : once('concreteMap', concreteTexture) });
+        return m.map ? worldSurface(m, true) : m;
+      }),
     // Lit sign with an invented word: glowing text and frame on a dark panel.
     sign: (text, color, vertical = false) => once(`sign:${text}:${color}:${vertical}`, () =>
       lit(textTexture(text, color, vertical, palette.deepNavy), 1.6 * NEON)),

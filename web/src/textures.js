@@ -17,7 +17,7 @@ function painted(w, h, draw, { srgb = true, wrap = false } = {}) {
 // Draw something nine times, offset by the canvas size, so it wraps without seams.
 const wrapped = (S, draw) => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) draw(dx, dy); };
 
-// Cast concrete: soft blotches, grain, rain streaks and one faint formwork seam; no tiling grid.
+// Cast concrete: soft blotches, grain and rain streaks; no seam or tiling grid (materials.js samples it in world space).
 export const concreteTexture = () => painted(512, 512, (g, S) => {
   const rand = rng(17);
   g.fillStyle = '#d8d8d8';
@@ -46,8 +46,6 @@ export const concreteTexture = () => painted(512, 512, (g, S) => {
     g.fillStyle = grad;
     wrapped(S, (dx, dy) => g.fillRect(x + dx, y + dy, w, len));
   }
-  g.fillStyle = 'rgba(0,0,0,0.07)';
-  g.fillRect(0, S / 2, S, 2);
 }, { wrap: true });
 
 // Billboard ad: an invented word over a two-color gradient with dark bands and a pale disc.
