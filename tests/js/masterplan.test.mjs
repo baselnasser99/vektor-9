@@ -5,7 +5,7 @@
 // described: a test builds it over to check that `closable` means what it says, but nothing in the city does.
 // Run: node --import ./tests/js/three-loader.mjs --test "tests/js/*.test.mjs"
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, describe, test } from 'node:test';
@@ -207,8 +207,9 @@ describe('roles across ticks', () => {
     });
   }
   test('some role changed over the runs, so the rule above was exercised', () => assert.ok(changed > 0));
-  test('the local history is used only when all of it is there', () => {
+  test('the local history is used only when all of it is there', (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'v9-history-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
     const put = (tick, seed = 7) => writeFileSync(join(dir, `${String(tick).padStart(6, '0')}.json`), JSON.stringify({ seed, tick }));
     assert.equal(localSeries(7, 4032, 288, join(dir, 'absent')), null); // no snapshots folder
     put(4032);
