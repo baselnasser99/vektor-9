@@ -1,4 +1,4 @@
-// box() and slab() (geometry.js) hand out one shared geometry per size, so a caller that translates, rotates or
+// box(), slab() and prism() (geometry.js) hand out one shared geometry per size, so a caller that translates, rotates or
 // scales one in place moves every other use of that size too. Builds the whole city (city.js buildCity, with the
 // interchange) and the traffic with its signals (life.js, via the harness) on the frozen v3 seed-7 fixture, then
 // checks that every cached geometry still spans exactly its size, centred on its origin. No exceptions.
@@ -30,7 +30,7 @@ test('no shared box or slab geometry is changed in place while the city is built
   }
   const moved = [], b = new THREE.Box3();
   for (const [key, g] of cachedBoxes()) {
-    const [w, h, d] = key.replace(/^slab:/, '').split(':').map(Number);
+    const [w, h, d] = key.replace(/^(slab|prism):/, '').split(':').map(Number); // prism: w x h x d, rounded
     g.computeBoundingBox();
     b.copy(g.boundingBox);
     const want = [[-w / 2, -h / 2, -d / 2], [w / 2, h / 2, d / 2]], got = [b.min.toArray(), b.max.toArray()];

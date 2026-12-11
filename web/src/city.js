@@ -251,7 +251,7 @@ export function buildCity(kit, snap) {
     const family = t.k === 'house' && familyOf(t, near[i], !concrete);
     // The old town and the landmarks keep today's facade and massing.
     const keep = inTown(col, row) || signature.has(i) || heavy.has(i) || i === flag;
-    const g = { house: () => building(kit, t, rand, fw, family, col + 2 * row, signature.has(i), massingVariant(col, row, snap.seed, family, keep)), build: () => construction(kit, t.f, rand, t.on, fw),
+    const g = { house: () => building(kit, t, rand, fw, family, col + 2 * row, signature.has(i), massingVariant(col, row, snap.seed, family, keep), signature.has(i) || heavy.has(i) || i === flag), build: () => construction(kit, t.f, rand, t.on, fw),
       market: () => market(kit, rand, t.on, fw, t.s), plant: () => plantOn(kit, t), lot: () => emptyLot(kit, lots.get(i), lots.get(i).kind === 'parking' ? rand : rng(lotSeed(col, row, snap.seed) ^ 1), t.on),
       rail: () => railGround(kit), works: () => works(kit, rand, t.on), road: () => verge(kit, cuts.map((c) => c.map(([x, z]) => [x - pos(col), z - pos(row)]))),
       site: () => court(kit, rand, t.on, (col + 1) % HALF === 0, courts.get(i)) }[t.k](); // the HQ's own site tiles are skipped above

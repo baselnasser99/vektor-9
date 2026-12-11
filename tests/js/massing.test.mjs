@@ -36,7 +36,7 @@ const towers = snap.tiles.flatMap((t, i) => {
   const state = rand(), build = (mass) => { // the same generator state each time
     const r = rng(t.s);
     r(); r();
-    return building(kit, t, r, fw, family, col + 2 * row, false, mass);
+    return building(kit, t, r, fw, family, col + 2 * row, false, mass, true); // straight: the curves have their own tests (tower_forms)
   };
   return state >= 0 ? [{ i, t, col, row, family, fw, town: layout.inTown(col, row), build }] : [];
 });

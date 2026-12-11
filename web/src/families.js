@@ -6,7 +6,7 @@
 // merges per sector and only draws near the camera (city.js, merge.js).
 import * as THREE from 'three';
 import { palette } from './palette.js';
-import { box, cyl, part, rng, signBoard } from './geometry.js';
+import { box, cyl, part, prism, rng, signBoard } from './geometry.js';
 import { pipe, warningLamp } from './parts.js';
 import { dress, podium } from './tiles.js';
 import { roof, roofType } from './roofs.js';
@@ -39,12 +39,14 @@ export function massingVariant(col, row, mapSeed, family, keep = false) {
 // Builds the tile's building. fw: footprint width; lit: false in a blackout.
 // slot: col + 2 x row, which steps neighbours through their family's roof types (roofs.js).
 // mass: its massing variant (massingVariant), for offices and luxury towers.
-export function building(kit, t, rand, fw, family, slot, signature = false, mass = 0) {
+// plain: a landmark (signature, heavy or flagship tower), which keeps today's straight lines like its massing.
+export function building(kit, t, rand, fw, family, slot, signature = false, mass = 0, plain = false) {
   const g = new THREE.Group(), detail = new THREE.Group();
   detail.name = 'detail';
   g.add(detail);
   const c = { kit, g, d: detail, rand, lit: t.on, fw, f: t.f, H: t.f * F, s: t.s, seed: Math.floor(rand() * 6), warm: pick(rand, WARM),
-    m: details(kit), roof: signature ? 'coreSignature' : roofType(family, t, slot), mass };
+    m: details(kit), roof: signature ? 'coreSignature' : roofType(family, t, slot), mass, family, straight: plain };
+  c.soft = (w, d) => soft(c, w, d); // roofs.js fits a roof inside a rounded top
   ({ apartment, office, old, luxury, industrial, mega })[family](c);
   g.userData.family = family; // for the skyline crowns (crowns.js)
   return g;
@@ -59,14 +61,28 @@ const details = (kit) => ({ steel: kit.steel(palette.charcoal, 0.4), slab: kit.c
 
 // One volume of rooms from y0 to y1 with a roof cap (so windows never show on top). Returns the roof height.
 function vol(c, w, d, y0, y1, wall, x = 0, z = 0, lip = 0.4, cap = palette.charcoal) {
-  part(c.g, box(w, y1 - y0, d, 1), wall, x, (y0 + y1) / 2, z);
-  part(c.g, box(w + lip, 0.6, d + lip, 1), c.kit.steel(cap), x, y1 + 0.3, z);
+  const r = soft(c, w, d);
+  part(c.g, r ? prism(w, y1 - y0, d, r) : box(w, y1 - y0, d, 1), wall, x, (y0 + y1) / 2, z);
+  part(c.g, r ? prism(w + lip, 0.6, d + lip, r + lip / 2) : box(w + lip, 0.6, d + lip, 1), c.kit.steel(cap), x, y1 + 0.3, z);
   return y1 + 0.6;
+}
+
+// Fewer corners: the corner radius of a tower's body (0: a box). Office, luxury and mega towers and apartment towers of
+// 8 floors and up, by the tile's own seed (no draw from the building's generator, so nothing else changes): 4 in 10
+// rounded corners, a fifth of the shorter side; 1 in 10 a larger radius; 1 in 10 round, or a stadium where the body
+// is not square; the rest straight. The old town, industry, the HQ and the landmark towers keep straight lines, and so
+// do massings built of boxes (c.straight). CURVED: the families that curve (tests empty it to build the city without).
+export const CURVED = ['office', 'luxury', 'mega', 'apartment'];
+export function soft(c, w, d) {
+  if (!CURVED.includes(c.family) || c.f < 8 || c.straight) return 0;
+  const k = (c.s >>> 3) % 10, m = Math.min(w, d);
+  return k < 4 ? m * 0.2 : k === 4 ? m * 0.35 : k === 5 ? m / 2 : 0;
 }
 
 // A mechanical floor: one storey of louvres, set in a little from the rooms around it.
 function mech(c, w, d, y, x = 0, z = 0) {
-  part(c.g, box(w - 0.5, F, d - 0.5, 1), c.kit.mat('metal_grate_rusty', palette.gunmetal), x, y + F / 2, z);
+  const r = soft(c, w, d);
+  part(c.g, r ? prism(w - 0.5, F, d - 0.5, Math.max(0.1, r - 0.25)) : box(w - 0.5, F, d - 0.5, 1), c.kit.mat('metal_grate_rusty', palette.gunmetal), x, y + F / 2, z);
 }
 
 // A body from y0 to y1 with a mechanical floor every `every` floors (none if 0). Returns the roof height.
@@ -74,7 +90,8 @@ function body(c, w, d, y0, y1, wall, every = 0, x = 0, z = 0) {
   if (!every) return vol(c, w, d, y0, y1, wall, x, z);
   let y = y0;
   while (y + (every + 1) * F < y1) {
-    part(c.g, box(w, every * F, d, 1), wall, x, y + (every * F) / 2, z);
+    const r = soft(c, w, d);
+    part(c.g, r ? prism(w, every * F, d, r) : box(w, every * F, d, 1), wall, x, y + (every * F) / 2, z);
     mech(c, w, d, y + every * F, x, z);
     y += (every + 1) * F;
   }
@@ -86,6 +103,7 @@ function balconies(c, w, d, y0, y1, stacks, side = 1, x = 0, z = 0) {
   const { slab, steel: rail } = c.m, bw = Math.min(2.6, w / stacks - 0.6);
   for (let s = 0; s < stacks; s++) {
     const bx = x + (s - (stacks - 1) / 2) * (w / stacks);
+    if (Math.abs(bx - x) + bw / 2 > w / 2 - soft(c, w, d)) continue; // never past a rounded corner
     for (let y = y0 + F; y < y1 - 0.5; y += F) {
       part(c.d, box(bw, 0.18, 1.1, 0), slab, bx, y, z + side * (d / 2 + 0.55));
       part(c.d, box(bw, 0.9, 0.06, 0), rail, bx, y + 0.5, z + side * (d / 2 + 1.08));
@@ -96,6 +114,7 @@ function balconies(c, w, d, y0, y1, stacks, side = 1, x = 0, z = 0) {
 // A terrace on a setback roof: planters along its edge and a glass rail, on the ±z edges (`sides`), or the ±x
 // edges if `turn`, of a w x d roof centred at (x, z).
 function terrace(c, w, d, y, inner, x = 0, z = 0, sides = [-1, 1], turn = false) {
+  if (soft(c, w, d)) return; // no planters overhanging a rounded tier
   const { slab: planter, green, steel: rail } = c.m;
   const [a, b] = turn ? [d, w] : [w, d], at = (v, geo, m, h) => part(c.d, geo, m, x + (turn ? v : 0), y + h, z + (turn ? 0 : v));
   const long = (l, h, t) => (turn ? box(t, h, l, 0) : box(l, h, t, 0));
@@ -150,10 +169,11 @@ function apartment(c) {
     if (shape === 1) vol(c, fw * 0.4, fw * 0.5, y, top - 2 * F, wall((seed + 2) % 6), fw * 0.23, fw * 0.22); // the L's wing
     balconies(c, fw * 0.86, d, y, top, 2, -1, 0, z);
     if (shape === 0) balconies(c, fw * 0.86, d, y, top, 2, 1);
-    if (f >= 8 && seed % 2) bay(c, 2.4, y, top, wall(seed), -fw * 0.2, z + d / 2);
+    if (f >= 8 && seed % 2 && fw * 0.2 + 1.2 <= fw * 0.43 - soft(c, fw * 0.86, d)) bay(c, 2.4, y, top, wall(seed), -fw * 0.2, z + d / 2); // not past a rounded corner
     free = roof(c, c.roof, fw * 0.86, d, roofY, wall(seed), false, 0, z, roofY - y);
   }
-  dress({ kit, g: c.g, rand: c.rand, lit, warm: c.warm, H, y, w: fw * 0.86, tall: f >= 20 }, f, roofY, free);
+  const bz = soft(c, 1, 1) ? (shape === 2 ? 0 : shape === 1 ? -fw * 0.2 : 0) : undefined; // on a rounded body, mid-face
+  dress({ kit, g: c.g, rand: c.rand, lit, warm: c.warm, H, y, w: fw * 0.86, tall: f >= 20, bz }, f, roofY, free);
 }
 
 // 2. Offices: a double-height glass lobby, a curtain wall framed by corner columns, a mechanical floor every
@@ -164,6 +184,7 @@ function office(c) {
   const { kit, fw, f, H, seed, lit } = c, glass = kit.windows(seed, lit, false), frame = kit.steel(palette.gunmetal, 0.5);
   const lobby = 2 * F, w = fw * (seed % 2 ? 0.82 : 0.76), kind = MASSINGS.office[c.mass % MASSINGS.office.length];
   const columns = (cw, y0, y1, cd = cw, x = 0) => {
+    if (soft(c, cw, cd)) return; // a rounded body has no corners to stand on
     for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(c.g, box(0.7, y1 - y0, 0.7, 1), frame, x + sx * cw / 2, (y0 + y1) / 2, sz * cd / 2);
   };
   const base = kind === 'twin' ? 3 * F : lobby; // twin slabs share a podium a storey higher
@@ -171,22 +192,26 @@ function office(c) {
   const ws = w * (split < H ? 0.94 : 1); // the notched and twin massings: about today's glass, setback or not
   vol(c, fw * 0.92, fw * 0.92, 0, base, kit.windows(3, lit, true, 'shop'), 0, 0, 0.6);
   if (lit && seed % 2) warningLamp(kit, c.g, fw * 0.46 + 0.05, 2.4, fw * 0.3, 0.3); // security panel at the lobby
-  // now and then a narrow red corporate sign up one corner: on the +x face at x, z, from height top down
-  const corner = (x, z, top) => {
+  // now and then a narrow red corporate sign up one corner: on the +x face at x, z, from height top down; on a rounded
+  // body (radius r) in the middle of that face instead (z = mid), where it is straight, or touches a round one
+  const corner = (x, z, top, r = 0, mid = 0) => {
     if (!lit || seed !== 4 || f < 14) return;
+    if (r) z = mid;
     const h = Math.min(12, (top - lobby) * 0.35);
     signBoard(c.g, 1.1, h, 0.3, kit.steel(palette.graphite, 0.6), kit.sign(['ODRYN', 'VX9', 'SEIRA'][f % 3], palette.crimson, true), x + 0.5, top - F - h / 2, z, Math.PI / 2, true);
   };
   if (kind === 'slab') {
     const a = fw * 0.82, b = fw * (seed % 2 ? 0.68 : 0.62), roofY = vol(c, a, b, lobby, H, glass); // one unbroken curtain wall
     columns(a, lobby, H, b);
-    corner(a / 2, b / 2 - 1, H);
+    corner(a / 2, b / 2 - 1, H, soft(c, a, b));
     roof(c, c.roof, a, b, roofY, glass, true, 0, 0, roofY - lobby);
   } else if (kind === 'notched') { // a square with a notch cut from each corner: a middle bar and two shorter ones
+    c.straight = true; // its bars are boxes (rooms), so its roof keeps its corners too
     const n = ws * 0.12, roofY = rooms(c, [[ws, ws - 2 * n, 0, 0], [ws - 2 * n, n, 0, (ws - n) / 2, true], [ws - 2 * n, n, 0, -(ws - n) / 2, true]], lobby, H, glass);
     corner(ws / 2, ws / 2 - n - 1, H);
     roof(c, c.roof, ws, ws - 2 * n, roofY, glass, true, 0, 0, roofY - lobby);
   } else if (kind === 'core') { // the service core, solid concrete, stands on the -x face and rises past the roof
+    c.straight = true; // the core needs a straight face to stand against
     const bw = w - fw * 0.07, cd = Math.min(fw * 0.82 - bw, fw * 0.14), cw = w * 0.3, x0 = -(bw + cd) / 2, bx = x0 + cd + bw / 2;
     const roofY = vol(c, bw, w, lobby, H, glass, bx); // unbroken glass: the core carries the plant
     columns(bw, lobby, H, w, bx);
@@ -199,11 +224,11 @@ function office(c) {
       const roofY = body(c, b, a, base, H, glass, 12, 0, s * x);
       roof(c, 'parapet', b, a, roofY, glass, true, 0, s * x, roofY - base); // tops too narrow for a reactor or most plant
     }
-    corner(b / 2, x + a / 2 - 1, H);
+    corner(b / 2, x + a / 2 - 1, H, soft(c, b, a), x);
   } else {
     let roofY = body(c, w, w, lobby, split, glass, 12);
     columns(w, lobby, split);
-    corner(w / 2, w / 2 - 1, split);
+    corner(w / 2, w / 2 - 1, split, soft(c, w, w));
     let top = w, from = lobby;
     if (split < H) {
       top = w * 0.78;
@@ -266,6 +291,7 @@ function luxury(c) {
   }
   const tiers = seed % 2 ? [[0.55, 0.88], [0.27, 0.72], [0.18, 0.56]] : [[0.65, 0.86], [0.35, 0.64]];
   if (kind === 'ell') { // each tier an L: a bar along its -z side and an arm up its -x side, outer faces flush
+    c.straight = true; // L tiers are boxes (rooms)
     let y = lobby, from = lobby, s = 0, o = 0;
     tiers.forEach(([frac, scale], k) => {
       const y1 = level(y, frac, k === tiers.length - 1);
@@ -336,12 +362,13 @@ function mega(c) {
     top = { w, d, ox, wall, glass: k % 2 === 1 };
     from = y;
     y = vol(c, w, d, y, y1, wall, ox, 0, 0.6);
-    if (lit && k < layers - 1) part(c.g, box(w + 0.7, 0.18, d + 0.7, 0), seam, ox, y - 0.25, 0);
+    const r = soft(c, w, d);
+    if (lit && k < layers - 1) part(c.g, r ? prism(w + 0.7, 0.18, d + 0.7, r + 0.35) : box(w + 0.7, 0.18, d + 0.7, 0), seam, ox, y - 0.25, 0);
   }
   // Exoskeleton: two columns up the +x face, braced at every layer.
   for (const z of [-fw * 0.3, fw * 0.3]) part(c.g, box(0.8, H - base, 0.8, 0), frame, fw * 0.47, (H + base) / 2, z);
   for (let yy = base + per * F; yy < H; yy += per * F) part(c.d, box(0.4, 0.4, fw * 0.6, 0), c.m.steel, fw * 0.47, yy, 0);
   const free = roof(c, c.roof, top.w, top.d, y, top.wall, top.glass, top.ox, 0, y - from);
-  dress({ kit, g: c.g, rand: c.rand, lit, warm: c.warm, H, y: base, w: fw * 0.86, tall: true }, f, y, free);
+  dress({ kit, g: c.g, rand: c.rand, lit, warm: c.warm, H, y: base, w: fw * 0.86, tall: true, bz: soft(c, 1, 1) ? 0 : undefined }, f, y, free);
 }
 
