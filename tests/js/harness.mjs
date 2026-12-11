@@ -2,7 +2,7 @@
 // regression tests. Buildings are not built: only what the cars and walkers use. Run the tests with
 // `node --import ./tests/js/three-loader.mjs --test tests/js/` from the repo root (the loader maps 'three').
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -96,11 +96,15 @@ export function localSeries(seed, ticks, every, dir = 'snapshots') {
 // without one. city_extent.test.mjs tests the extent itself.
 export function series(seed, ticks, every) {
   const out = mkdtempSync(join(tmpdir(), `v9-seed${seed}-`));
-  execFileSync('uv', ['run', 'python', '-m', 'sim', '--ticks', String(ticks), '--seed', String(seed), '--out', out], { stdio: 'ignore' });
-  return readdirSync(out).sort().filter((_, k) => k % every === 0).map((f) => {
-    const { extent, ...snap } = JSON.parse(readFileSync(join(out, f)));
-    return snap;
-  });
+  try {
+    execFileSync('uv', ['run', 'python', '-m', 'sim', '--ticks', String(ticks), '--seed', String(seed), '--out', out], { stdio: 'ignore' });
+    return readdirSync(out).sort().filter((_, k) => k % every === 0).map((f) => {
+      const { extent, ...snap } = JSON.parse(readFileSync(join(out, f)));
+      return snap;
+    });
+  } finally {
+    rmSync(out, { recursive: true, force: true }); // each run is ~0.1 GB, so never leave one in Temp
+  }
 }
 
 const still = (x, z, out) => {
