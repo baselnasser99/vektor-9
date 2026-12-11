@@ -4,8 +4,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { palette } from './palette.js';
 import { adTexture, concreteTexture, corpTexture, messageTexture, posterTexture, textTexture } from './textures.js';
 import { STYLES, facadeMaterial, facadeTime } from './facade.js';
+import { F } from './world.js';
 
 const TEXTURES = ['rusty_corrugated_iron', 'rusty_painted_metal', 'box_profile_metal_sheet', 'metal_grate_rusty', 'aerial_asphalt_01'];
+const RELIEF = ['blue_metal_plate', 'factory_wall']; // metal cladding: relief and roughness only (nor, arm), no colour map
 // Glowing parts are dimmed by this factor everywhere, so neon accents without blowing out the frame.
 const NEON = 0.65;
 
@@ -193,7 +195,11 @@ function conduitMaterial() {
 // Tiles in metres; blend: where on the side normal's share x / (x + z) the wall blend starts and ends.
 export const SURF_TILES = { fine: 14, mirror: 22.6, macro: 90, blend: [0.2, 0.8] }; // tests/js/surfaces.test.mjs
 const f1 = (v) => v.toFixed(1);
-function worldSurface(m, facade = false) {
+// Metal panel walls (every non-glass facade but the old town's): metalness and roughness (per panel, from-to), and how
+// much more of the environment the panels take than the concrete did, so walls read no darker than it at night.
+export const PANEL = { metal: 0.45, rough: [0.3, 0.45], env: 3.5 };
+export function worldSurface(m, facade = false) {
+  const panels = facade && m.userData.facade !== 'old', g = (v) => v.toFixed(2); // the old town keeps its brick and concrete
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey();
   m.onBeforeCompile = (shader, renderer) => {
     prev.call(m, shader, renderer);
@@ -214,6 +220,7 @@ function worldSurface(m, facade = false) {
           return mix(mix(sHash(i), sHash(i + vec2(1, 0)), f.x), mix(sHash(i + vec2(0, 1)), sHash(i + vec2(1, 1)), f.x), f.y);
         }
         float sLum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+        float sJoint = 0.0, sPanel = 0.5;
         // The surface on one projection plane p (metres), with its screen derivatives: explicit, so it may be called
         // where neighbouring pixels take different branches.
         vec3 sShade(sampler2D tex, vec2 p, vec2 dx, vec2 dy, float mean) { // tex: the map, declared only after this
@@ -239,9 +246,27 @@ function worldSurface(m, facade = false) {
           else sTex = mix(sShade(map, sZ, sZdx, sZdy, sMean), sShade(map, sX, sXdx, sXdy, sMean), sW);
         }
         sTex *= 0.9 + 0.2 * ${facade ? 'sHash(vec2(vFB, 3.1))' : 'sNoise(vSW.xz / 40.0)'};
+        ${panels ? `// metal panels 3 m wide and a storey tall, a dark joint between (faded out far away), each panel its own
+        // sheen; their colour the concrete's average (its last mip), so with the wall's tone the wall keeps today's colour
+        vec2 sPanelUv = vec2(vFU / 3.0, vSW.y / ${f1(F)}), sCell = floor(sPanelUv);
+        vec2 sOff = (0.5 - abs(fract(sPanelUv) - 0.5)) * vec2(3.0, ${f1(F)}); // metres to the nearest joint
+        float sFw = max(fwidth(vFU), fwidth(vSW.y));
+        sJoint = (1.0 - smoothstep(0.04, 0.04 + sFw, min(sOff.x, sOff.y))) * (1.0 - smoothstep(0.08, 0.3, sFw));
+        sPanel = sHash(sCell + vec2(vFB * 7.0, 0.0));
+        sTex = textureLod(map, vec2(0.5), 12.0).rgb * (0.92 + 0.16 * sHash(vec2(vFB, 3.1))) * (0.94 + 0.12 * sPanel) * (1.0 - 0.4 * sJoint);` : ''}
         diffuseColor.rgb *= sTex;`);
+    if (panels) shader.fragmentShader = shader.fragmentShader // before facade()'s glass mix, which keeps the panes as they are
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(${g(PANEL.rough[0])} + ${g(PANEL.rough[1] - PANEL.rough[0])} * sPanel, 0.8, sJoint);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = mix(${g(PANEL.metal)}, 0.2, sJoint);`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        iblIrradiance *= ${g(PANEL.env)};
+        #if defined( RE_IndirectSpecular )
+          radiance *= mix(${g(PANEL.env)}, 1.0, fShine);
+        #endif`);
   };
-  m.customProgramCacheKey = () => `${prevKey}:world`;
+  m.customProgramCacheKey = () => `${prevKey}:world${panels ? ':panels' : ''}`;
   return m;
 }
 
@@ -259,12 +284,15 @@ export async function loadKit(renderer, models = [], base = './assets') {
     return t;
   });
   const maps = {};
-  await Promise.all(TEXTURES.map(async (name) => {
+  await Promise.all([...TEXTURES.map(async (name) => {
     const [map, normalMap, arm] = await Promise.all([
       tex(`${base}/textures/${name}/diff.jpg`, true), tex(`${base}/textures/${name}/nor.jpg`), tex(`${base}/textures/${name}/arm.jpg`)]);
     // arm packs AO, roughness and metalness into R, G and B, which is what three.js reads from each map.
     maps[name] = { map, normalMap, aoMap: arm, roughnessMap: arm, metalnessMap: arm };
-  }));
+  }), ...RELIEF.map(async (name) => {
+    const [normalMap, arm] = await Promise.all([tex(`${base}/textures/${name}/nor.jpg`), tex(`${base}/textures/${name}/arm.jpg`)]);
+    maps[name] = { normalMap, roughnessMap: arm };
+  })]);
   const gltf = new GLTFLoader(), scenes = {};
   const url = (name) => `${base}/models/${name.includes('/') ? name : `${name}/${name}`}.gltf`; // a kit's parts share a folder
   await Promise.all(models.map(async (name) => (scenes[name] = (await gltf.loadAsync(url(name))).scene)));
@@ -282,6 +310,18 @@ export async function loadKit(renderer, models = [], base = './assets') {
     // Smooth painted steel: flat color with only the worn metal's surface relief and roughness.
     steel: (color, roughness = 0.5) => once(`steel:${color}:${roughness}`, () => new THREE.MeshStandardMaterial({
       color, metalness: 0.25, roughness: Math.max(roughness, 0.6), normalMap: maps.rusty_painted_metal.normalMap, normalScale: new THREE.Vector2(0.35, 0.35) })),
+    // Bright metal for trims (caps, frames, roof edges, crowns, the plant's bands), asked for by name: its tone lifted
+    // halfway to the crowns' cool grey so it has something to reflect with.
+    trim: (color) => once(`trim:${color}`, () => new THREE.MeshStandardMaterial({
+      color: new THREE.Color(color).lerp(new THREE.Color(palette.crownWhite), 0.5), metalness: 1, roughness: 0.2 })),
+    // Metal cladding, flat panels or ribbed sheet: one of the two relief sets' surface and roughness, the colour given.
+    panel: (color, ribbed = false) => once(`panel:${color}:${ribbed}`, () => {
+      const set = maps[ribbed ? 'factory_wall' : 'blue_metal_plate'];
+      return new THREE.MeshStandardMaterial({ color, metalness: 0.7, roughness: 1, roughnessMap: set.roughnessMap,
+        normalMap: set.normalMap, normalScale: new THREE.Vector2(0.8, 0.8), envMapIntensity: 1.6 });
+    }),
+    // A clean, light composite shell (the plant's cooling towers and stacks): smooth, barely metallic.
+    composite: (color) => once(`composite:${color}`, () => new THREE.MeshStandardMaterial({ color, metalness: 0.15, roughness: 0.32 })),
     glass: (color = palette.glassBand) => once(`glass:${color}`, () =>
       new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.4 })),
     // See-through tinted glass, e.g. over the reactor core; glow tints it as if lit from behind (a booth's interior).

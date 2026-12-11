@@ -63,8 +63,17 @@ const details = (kit) => ({ steel: kit.steel(palette.charcoal, 0.4), slab: kit.c
 function vol(c, w, d, y0, y1, wall, x = 0, z = 0, lip = 0.4, cap = palette.charcoal) {
   const r = soft(c, w, d);
   part(c.g, r ? prism(w, y1 - y0, d, r) : box(w, y1 - y0, d, 1), wall, x, (y0 + y1) / 2, z);
-  part(c.g, r ? prism(w + lip, 0.6, d + lip, r + lip / 2) : box(w + lip, 0.6, d + lip, 1), c.kit.steel(cap), x, y1 + 0.3, z);
+  part(c.g, r ? prism(w + lip, 0.6, d + lip, r + lip / 2) : box(w + lip, 0.6, d + lip, 1), c.kit.trim(cap), x, y1 + 0.3, z);
+  bands(c, w, d, y0, y1, wall, x, z, r);
   return y1 + 0.6;
+}
+
+// Spandrel bands on a glass body (office and luxury curtain walls), every four floors in bright metal, following its
+// radius r; near the camera only (detail).
+function bands(c, w, d, y0, y1, wall, x, z, r) {
+  if (!['office', 'luxury'].includes(wall.userData.facade) || y1 - y0 < 2 * F) return;
+  const trim = c.kit.trim(palette.gunmetal);
+  for (let y = y0 + 4 * F; y < y1 - F; y += 4 * F) part(c.d, r ? prism(w + 0.5, 0.35, d + 0.5, r + 0.25) : box(w + 0.5, 0.35, d + 0.5, 0), trim, x, y, z);
 }
 
 // Fewer corners: the corner radius of a tower's body (0: a box). Office, luxury and mega towers and apartment towers of
@@ -92,6 +101,7 @@ function body(c, w, d, y0, y1, wall, every = 0, x = 0, z = 0) {
   while (y + (every + 1) * F < y1) {
     const r = soft(c, w, d);
     part(c.g, r ? prism(w, every * F, d, r) : box(w, every * F, d, 1), wall, x, y + (every * F) / 2, z);
+    bands(c, w, d, y, y + every * F, wall, x, z, r);
     mech(c, w, d, y + every * F, x, z);
     y += (every + 1) * F;
   }
@@ -133,7 +143,7 @@ function rooms(c, rects, y0, y1, wall, cap = palette.charcoal) {
   for (const [w, d, x, z, proud] of rects) {
     const m = part(c.g, box(w, y1 - y0, d, 1), wall, x, (y0 + y1) / 2, z);
     if (proud) m.userData.proud = true;
-    part(c.g, box(w, 0.6, d, 1), c.kit.steel(cap), x, y1 + 0.3, z);
+    part(c.g, box(w, 0.6, d, 1), c.kit.trim(cap), x, y1 + 0.3, z);
   }
   return y1 + 0.6;
 }
@@ -181,7 +191,7 @@ function apartment(c) {
 // a rectangular slab, a square with notched corners, a square with a solid service core on one face, or twin slabs
 // on a shared podium. Each keeps within today's footprint and about today's glass area.
 function office(c) {
-  const { kit, fw, f, H, seed, lit } = c, glass = kit.windows(seed, lit, false), frame = kit.steel(palette.gunmetal, 0.5);
+  const { kit, fw, f, H, seed, lit } = c, glass = kit.windows(seed, lit, false), frame = kit.trim(palette.gunmetal);
   const lobby = 2 * F, w = fw * (seed % 2 ? 0.82 : 0.76), kind = MASSINGS.office[c.mass % MASSINGS.office.length];
   const columns = (cw, y0, y1, cd = cw, x = 0) => {
     if (soft(c, cw, cd)) return; // a rounded body has no corners to stand on
@@ -351,7 +361,7 @@ function industrial(c) {
 // one face, mixed homes and offices, the family's roofs and billboards; the city links neighbouring ones with
 // skybridges.
 function mega(c) {
-  const { kit, fw, f, H, seed, lit } = c, frame = kit.steel(palette.gunmetal, 0.4), seam = kit.glow(seed % 2 ? palette.neonCyan : c.warm, 1.6);
+  const { kit, fw, f, H, seed, lit } = c, frame = kit.trim(palette.gunmetal), seam = kit.glow(seed % 2 ? palette.neonCyan : c.warm, 1.6);
   podium(kit, c.g, c.rand, lit, c.warm, fw);
   const layers = 3 + (seed % 2), base = 2 * F, per = Math.max(2, Math.floor((f - 2) / layers));
   let y = base, top, from = base;

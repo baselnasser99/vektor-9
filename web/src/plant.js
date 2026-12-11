@@ -10,9 +10,9 @@ import { OPERATORS, pick } from './world.js';
 // placement) stay as they were before plants were built in code.
 export const plantOn = (kit, t) => powerPlant(kit, rng(t.s * 19 + 11), t.on);
 
-// An aging grid plant on the 12 m lot, one of three layouts by the tile's own generator (rand), mirrored or not:
+// A grid plant on the 12 m lot, one of three layouts by the tile's own generator (rand), mirrored or not:
 // a single hyperboloid cooling tower with one tall stack, twin smaller towers behind a long hall, or a squat reactor
-// drum with two stacks. In front of each a turbine hall with a low gable roof, a ridge vent and a clerestory, a
+// drum with two stacks. In front of each a turbine hall with a low vaulted roof, a ridge vent and a clerestory, a
 // roll-shutter gate in a hazard frame with a door beside it, the operator's name over it; a transformer yard under a
 // gantry; a low wall round the back. Silhouette first, light last: a dim amber clerestory and gate lamp, a faint warm
 // glow deep inside each tower's throat, cold-white indicators, steady red lamps on the stacks and tower rims; all
@@ -23,10 +23,12 @@ export function powerPlant(kit, rand, lit) {
   d.name = 'detail';
   g.add(d);
   const off = (m) => (lit ? m : kit.steel(palette.charcoal, 0.6));
+  // A clean, current plant (2026-12-11): hall, back wall and drum clad in ribbed panels under a lighter ribbed roof, light
+  // composite shells and stacks, bright metal bands and heads; no soot or rust. Lights and blackouts as before.
   const m = {
-    soot: kit.concrete(palette.blackenedConcrete), shell: kit.concrete(palette.weatheredConcrete), apron: kit.concrete(palette.slate),
-    steel: kit.mat('rusty_painted_metal', palette.gunmetal, 0.7), ti: kit.mat('rusty_painted_metal', palette.weatheredTitanium, 0.6),
-    scorch: kit.mat('rusty_painted_metal', palette.scorched, 0.85), sheet: kit.mat('box_profile_metal_sheet', palette.gunmetal),
+    soot: kit.panel(palette.gunmetal, true), shell: kit.composite(palette.weatheredTitanium), apron: kit.concrete(palette.slate),
+    steel: kit.composite(palette.weatheredTitanium), ti: kit.trim(palette.weatheredTitanium),
+    scorch: kit.trim(palette.gunmetal), sheet: kit.panel(palette.slate, true),
     dark: kit.steel(palette.charcoal, 0.6), mech: kit.steel(palette.slate, 0.6), hazard: kit.steel(palette.hazardPaint, 0.7),
     amber: off(kit.glow(palette.dirtyAmber, 0.6)), lamp: off(kit.glow(palette.dirtyAmber, 1.2)), ice: off(kit.glow(palette.coldWhite, 0.8)),
     throat: off(kit.glow(palette.dirtyAmber, 0.25)), sign: off(kit.sign(pick(rand, OPERATORS), palette.coldWhite)),

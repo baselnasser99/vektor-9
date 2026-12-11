@@ -144,9 +144,13 @@ export function createStage({ span, fog, camera: [cx, cy, cz], target: [tx, ty, 
       });
     },
     // Reflections are captured from the finished scene once, so glass and the wet street pick up the lights.
-    captureReflections(at) {
-      const pmrem = new THREE.PMREMGenerator(renderer);
+    // bright: for the capture only, a sky of the palette's horizon red and city glow that many times as strong, inside
+    // the sky dome and outside the city, so metal and glass have something bright to reflect; removed after.
+    captureReflections(at, bright = 0) {
+      const pmrem = new THREE.PMREMGenerator(renderer), sky = bright ? brightSky(far * 0.5, bright) : null;
+      if (sky) scene.add(sky);
       scene.environment = pmrem.fromScene(scene, 0.02, 0.5, far, { position: new THREE.Vector3(...at) }).texture;
+      if (sky) scene.remove(sky), sky.geometry.dispose(), sky.material.dispose();
       scene.environmentIntensity = LOOK.env;
     },
     bench: () => bench(renderer, scene, render, updates, resize),
@@ -245,6 +249,22 @@ function createRenderer() {
 // fill (cool above, a mauve bounce from the lit streets below) and a soft glow opposite the moon (no shadows) are
 // all low (LOOK), so towers stay dark silhouettes with lit and unlit sides still apart. Windows, lamps, neon and
 // the lit mist do the rest.
+// The reflection capture's sky: city glow below the horizon, the horizon's red at it, red then deep red up to the
+// zenith; vertex colours on a dome, times gain. Exported for the tests.
+export function brightSky(radius, gain) {
+  const geo = new THREE.SphereGeometry(radius, 32, 24), p = geo.attributes.position, col = [];
+  const stops = [[-1, palette.pollution], [-0.05, palette.hazeGlow], [0.03, palette.skyHorizon], [0.2, palette.skyRed], [0.6, palette.skyDeep], [1, palette.skyDeep]];
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i) / radius, k = stops.findIndex(([t]) => t >= y), [t1, c1] = stops[k], [t0, c0] = stops[Math.max(0, k - 1)];
+    const c = new THREE.Color(c0).lerp(new THREE.Color(c1), k ? (y - t0) / (t1 - t0) : 0).multiplyScalar(gain);
+    col.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  sky.name = 'captureSky';
+  return sky;
+}
+
 function nightScene(span, fog, far) {
   const scene = new THREE.Scene();
   scene.add(skyDome(SKY, far * 0.8));

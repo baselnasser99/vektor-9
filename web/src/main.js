@@ -82,6 +82,6 @@ const wet = params.has('rain') ? Number(params.get('rain')) : rainAmount(snap);
 if (wet) scene.add(rain(wet, layout.span, city, stage.still)); // over the whole map, fixed in the world
 wetRoads(kit, wet); // the asphalt's faint sheen in rain, none dry
 console.info(`weather: ${wet ? `rain ${wet.toFixed(2)}` : 'dry'}`);
-stage.captureReflections([0, 60, 0]);
+stage.captureReflections([0, 60, 0], 1.0); // with a bright sky for the capture (stage.js)
 stage.start();
 stage.bench();
