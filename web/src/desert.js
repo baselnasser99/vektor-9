@@ -22,6 +22,7 @@ import { parapetGeometry } from './parapets.js';
 import { MESAS, SEA, gate, heightmap, heights } from './landform.js';
 import { asphalt, openGround } from './streets.js';
 import { interchangeSite } from './interchangeSite.js';
+import { buildEdge } from './edge.js';
 
 export const REACH = 1900; // metres from the centre to the end of the dunes; fog hides everything past ~1.5 km
 const SPRAWL = 420; // depth of the flat ring of packed dirt around the city, before the dunes rise
@@ -29,7 +30,7 @@ const ROAD = 40; // half-width of the corridor kept clear round the +x road
 
 // edge: distance from the centre to the outer side of the city's ring road. lines: street centre lines. layout:
 // the city's (city.js cityLayout); with an expressway, the +x highway runs out level with it.
-export function buildDesert(kit, edge, lines, onFrame, layout, warp = (x, z, out) => ((out[0] = out[1] = 0), out)) {
+export function buildDesert(kit, edge, lines, onFrame, layout, warp = (x, z, out) => ((out[0] = out[1] = 0), out), edgeInfo = null) {
   const root = new THREE.Group(), rand = rng(9001);
   const height = duneHeight(edge);
   const water = bay(kit, edge);
@@ -48,6 +49,7 @@ export function buildDesert(kit, edge, lines, onFrame, layout, warp = (x, z, out
   pylons(kit, root, edge, height);
   outposts(kit, root, height);
   if (layout) root.add(interchangeSite(kit, layout, height)); // the interchange's land, a building site until it carries cars
+  if (edgeInfo && layout) root.add(buildEdge(kit, layout, height, edgeInfo)); // the growing edge and the outskirts (city.js buildCity's edgeInfo)
   const merged = mergeByMaterial(root);
   merged.add(water); // its own shader: never merged
   merged.userData.checkpoints = ['east']; // the one checkpoint, on the bridge (the tests)
