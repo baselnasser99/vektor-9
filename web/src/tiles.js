@@ -289,14 +289,11 @@ export function emptyLot(kit, lot, rand, lit) {
   }
   if (kind === 'park') { // one of four layouts (lot.layout), so neighbouring parks differ; lamps only on the grid
     const path = kit.concrete(palette.roseGrey), planter = kit.concrete(palette.gunmetal), toy = [palette.hazardPaint, palette.warningYellow].map((c) => kit.steel(c, 0.7));
-    const plant = (x, z, tall, raised) => { // a tree, on the ground or in a planter
+    const plant = (x, z, tall, raised) => { // a tree bare in the grass, or in its own planter on the paving (its top at 0.2)
       const holder = new THREE.Group();
       face.add(holder);
-      if (raised) {
-        part(face, box(1.5, 0.55, 1.5, 1), planter, x, 0.335, z);
-        holder.position.y = 0.6;
-      }
-      tree(kit, holder, x, z, tall);
+      if (raised) holder.position.y = 0.2;
+      tree(kit, holder, x, z, tall, undefined, 'broad', raised, lit);
     };
     const bench = (x, z, turn, y = 0.06) => (part(face, box(1.8, 0.45, 0.5, 1), seat, x, y + 0.225, z).rotation.y = turn); // y: what it stands on
     const light = (x, z, turn, r = 2.2) => {
@@ -618,12 +615,10 @@ function dressCourt(kit, tile, rand, lit, { axes = [], street = {}, things = [],
     const room = sparse ? k * 0.15 : 0; // the outer half's spacing, uneven: room kept round each of its trees
     if (trees < (sparse ? 3 : 4) && k < 0.8 && fits(x, z, Math.max(1, crown) + room)) { // a planter with a tree, now and then a bench beside it
       used.push([x, z, Math.max(1, crown) + room, 'planter']);
-      part(g, box(1.5, 0.55, 1.5, 1), kit.concrete(palette.gunmetal), x, 0.475, z);
-      part(g, box(1.2, 0.04, 1.2, 0), kit.concrete(palette.charcoal), x, 0.76, z);
-      const raised = new THREE.Group();
-      raised.position.y = 0.7;
+      const raised = new THREE.Group(); // in its own planter (the tree kit's) on the court's paving
+      raised.position.y = 0.2;
       g.add(raised);
-      tree(kit, raised, x, z, tall);
+      tree(kit, raised, x, z, tall, undefined, 'umbrella', true, lit);
       trees++;
       const bx = x + (k < 0.4 ? -1 : 1) * 1.65;
       if (rand() < 0.45 && fits(bx, z, 0.95, used.at(-1))) {

@@ -387,6 +387,53 @@ export async function loadKit(renderer, models = [], base = './assets') {
       m.customProgramCacheKey = () => 'cladding';
       return m;
     }),
+    // The tree kit's one material (trees.js): every part of a tree in one draw, told apart by the vertex attribute
+    // aPart: 0 trunk (charcoal steel), 1 leaves (the tree's own palette tint, an instance colour, matte, with a fine
+    // two-scale speckle in the model's space that fades out where it would shimmer), 2 the planter's light line (dim
+    // crimson, as on the plant kit; dark where the instance's aLit is 0, a blackout), 3 the planter's body (charcoal).
+    // The planter keeps its own size: its vertices undo the instance's scale (a tree's height). depth: the same for
+    // the shadow map.
+    trees: (depth = false) => once(`trees:${depth}`, () => {
+      const m = depth ? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking })
+        : new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0, roughness: 1, envMapIntensity: 0.25 });
+      const u = { tBody: { value: new THREE.Color(palette.charcoal) }, tGlow: { value: new THREE.Color(palette.winCrimson).multiplyScalar(1.2 * NEON) },
+        tDark: { value: new THREE.Color(palette.deepNavy) } };
+      m.onBeforeCompile = (s) => {
+        Object.assign(s.uniforms, u);
+        s.vertexShader = s.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute float aPart;\nattribute float aLit;\nvarying float vPart;\nvarying float vLit;\nvarying vec3 vLeaf;')
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            vPart = aPart;
+            vLit = aLit;
+            vLeaf = position;
+            #ifdef USE_INSTANCING
+              transformed /= mix(1.0, length(instanceMatrix[0].xyz), step(1.5, aPart));
+            #endif`);
+        if (depth) return;
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+          uniform vec3 tBody, tGlow, tDark;
+          varying float vPart;
+          varying float vLit;
+          varying vec3 vLeaf;
+          float lh(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+          float lnoise(vec3 p) {
+            vec3 i = floor(p), f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(mix(lh(i), lh(i + vec3(1, 0, 0)), f.x), mix(lh(i + vec3(0, 1, 0)), lh(i + vec3(1, 1, 0)), f.x), f.y),
+              mix(mix(lh(i + vec3(0, 0, 1)), lh(i + vec3(1, 0, 1)), f.x), mix(lh(i + vec3(0, 1, 1)), lh(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+          }`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            float isLeaf = step(0.5, vPart) * step(vPart, 1.5), isGlow = step(1.5, vPart) * step(vPart, 2.5);
+            float lw = length(fwidth(vLeaf * 14.0)), leafy = 0.6 * lnoise(vLeaf * 5.0) + 0.4 * lnoise(vLeaf * 14.0);
+            diffuseColor.rgb *= mix(1.0, 0.45 + 1.1 * leafy, 1.0 - smoothstep(0.4, 1.4, lw));
+            diffuseColor.rgb = mix(mix(tBody, tDark, isGlow), diffuseColor.rgb, isLeaf);`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.8, 1.0, isLeaf);')
+          .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(0.25, 0.0, isLeaf);')
+          .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += tGlow * isGlow * vLit;');
+      };
+      m.customProgramCacheKey = () => `trees:${depth}`;
+      return m;
+    }),
     glass: (color = palette.glassBand) => once(`glass:${color}`, () =>
       new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.4 })),
     // See-through tinted glass, e.g. over the reactor core; glow tints it as if lit from behind (a booth's interior).

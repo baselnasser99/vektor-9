@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { palette } from './palette.js';
 import { box, cyl, part, ring } from './geometry.js';
+import { treeMarker } from './trees.js';
 
 // The detail kit (tools/blender/detail_*.py, web/assets/models/kit-detail): parts plant.js and market.js place on
 // every plant and hall, and tiles.js on the HQ's court, drawn for the whole city as one instanced mesh per part and material (merge.js).
@@ -129,14 +130,11 @@ export function streetLamp(kit, parent, x, z, facing = 0, lit = true) {
   return new THREE.Vector3(...LAMP_HEAD).applyAxisAngle(new THREE.Vector3(0, 1, 0), facing).add(g.position);
 }
 
-// Tree: a slim trunk and a low-poly crown, `h` metres tall, its leaves `leaf`.
-export function tree(kit, parent, x, z, h = 6, leaf = palette.teal) {
-  const g = new THREE.Group(); // one piece, so the old town's warp moves it whole (city.js settleProps)
-  g.position.set(x, 0, z);
-  part(g, cyl(0.12, 0.18, h * 0.55, 6), kit.steel(palette.charcoal, 0.8), 0, h * 0.275, 0);
-  const crown = part(g, new THREE.IcosahedronGeometry(h * 0.28, 0), kit.concrete(leaf), 0, h * 0.7, 0);
-  crown.scale.set(1, 0.8, 1);
-  parent.add(g);
+// Tree from the tree kit (trees.js), `h` metres tall: a marker treeField draws. leaf: its leaves' tone (palette.teal
+// for a bright one); kind: broad, columnar or umbrella; planter: in its own planter (paved places) or bare (grass);
+// lit false: the planter's light line dark (a blackout).
+export function tree(kit, parent, x, z, h = 6, leaf = palette.teal, kind = 'broad', planter = true, lit = true) {
+  treeMarker(parent, x, z, h, leaf, kind, planter, lit);
 }
 
 export function dronePad(kit, parent, r, x, y, z) {
