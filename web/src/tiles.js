@@ -10,15 +10,27 @@ import { lampPool } from './streets.js';
 import { ENTRANCE, HQ, siteFrame } from './headquarters.js';
 import { ADS, BLOCK, CAR_COLORS, F, HALF, SHOPS, TILE, WARM, WORDS, pick } from './world.js';
 
-// Shop podium: concrete base with rounded corners, a lit shopfront and an awning along the front's straight run, a
-// sign and an LED strip round the top. Dark during a blackout.
+// Shop podium: metal panel walls with rounded corners and a dark base course; along the front's straight run a lit
+// shopfront set 0.2 m back (PODIUM_GLASS) in a dark steel frame (head, sill, jambs, a mullion about every 1.6 m), and a
+// ribbed awning with a fascia and side cheeks; a sign and an LED strip round the top. Dark during a blackout.
+// Frames are dark steel, never a trim (facade_materials.test.mjs: street-level builders never ask for one).
 export const PODIUM_ROUND = 0.18; // corner radius, of the podium's side
+export const PODIUM_GLASS = 0.2; // how far the shop glass sits behind the front
 export function podium(kit, g, rand, lit, warm, fw) {
   const front = fw / 2, r = fw * PODIUM_ROUND, flat = fw - 2 * r; // the front's straight run
-  part(g, prism(fw, 2 * F, fw, r), kit.concrete(palette.slate), 0, F, 0);
-  part(g, box(flat, 2.6, 0.1, 1), lit ? kit.glow(palette.sodium, 1.28) : kit.glass(palette.charcoal), 0, 1.6, front + 0.01);
+  const frame = kit.steel(palette.graphite, 0.4), n = Math.round(flat / 1.6);
+  part(g, prism(fw, 2 * F, fw, r), kit.panel(palette.slate), 0, F, 0);
+  part(g, box(flat, 2.6, 0.1, 1), lit ? kit.glow(palette.sodium, 1.28) : kit.glass(palette.charcoal), 0, 1.6, front - PODIUM_GLASS);
+  part(g, box(flat + 0.3, 0.18, 0.32, 1), frame, 0, 3.0, front - 0.05); // head
+  part(g, box(flat + 0.3, 0.14, 0.42, 1), frame, 0, 0.32, front); // sill
+  for (const sx of [-1, 1]) part(g, box(0.16, 2.7, 0.32, 1), frame, sx * (flat / 2 + 0.07), 1.65, front - 0.05); // jambs
+  for (let k = 1; k < n; k++) part(g, box(0.06, 2.55, 0.08, 0), frame, -flat / 2 + (k * flat) / n, 1.6, front - 0.13); // mullions
+  part(g, box(fw * 1.002, 0.45, 0.06, 0), kit.steel(palette.charcoal, 0.6), 0, 0.22, front); // the base course
   if (lit) part(g, new THREE.CircleGeometry(1, 20).scale(fw * 0.45, 2.6, 1), lampPool(), 0, 0.22, front + 1.6).rotation.x = -Math.PI / 2; // its light on the pavement (the lamp pools' material: one draw call)
-  part(g, box(flat + 0.4, 0.25, 1.8, 1), kit.mat('box_profile_metal_sheet', warm), 0, 3.2, front + 0.9).rotation.x = 0.12;
+  part(g, box(flat + 0.4, 0.32, 1.8, 1), kit.mat('box_profile_metal_sheet', warm), 0, 3.2, front + 0.9).rotation.x = 0.12;
+  const cheek = kit.steel(palette.graphite, 0.5); // the awning's fascia and side cheeks
+  part(g, box(flat + 0.5, 0.42, 0.08, 1), cheek, 0, 3.0, front + 1.82);
+  for (const sx of [-1, 1]) part(g, box(0.06, 0.4, 1.8, 0), cheek, sx * (flat / 2 + 0.22), 3.12, front + 0.9);
   if (!lit) { // what a lit podium draws, so a blackout never moves or turns the building (city.js places it after)
     if (rand() < 0.6) rand();
     rand();

@@ -1,0 +1,10 @@
+{
+ "blender": "5.2.5 LTS",
+ "made_by": "tools/blender/street_lamp.py (tools/blender/detail.py)",
+ "sha256": {
+  "lamp_blade.bin": "c93177383bf2a9a6837fe56c491d629a0ec0057ea4e1ee8f4e45f4b957087977",
+  "lamp_blade.gltf": "aba64aaab4a2813a783f25e4eaa15279fd8d5e55898aa33372e57944fc7d298e",
+  "lamp_ring.bin": "687bd02360eea66e01b4a860d2a09fdd0ba37dce3f07453ccb8634548fdd253e",
+  "lamp_ring.gltf": "2f10b47b9f1fac66360b07e05f53525b8a6ea861249c872a0aca0a8fdb24c918"
+ }
+}

@@ -113,18 +113,20 @@ export function edgeLights(kit, parent, w, h, d, x, y0, z, color = palette.sodiu
   for (const sx of [-1, 1]) part(parent, box(0.1, 0.1, d, 1), led, x + (sx * w) / 2, y0 + h, z);
 }
 
-// Sodium street lamp: curved pole with a warm head; returns the head position for an optional real light.
+// The street lamp kit (tools/blender/street_lamp.py, web/assets/models/kit-lamps): a blade head and a ring head.
+export const KIT_LAMPS = ['lamp_blade', 'lamp_ring'].map((n) => `kit-lamps/${n}`);
+// Street lamp from the lamp kit, the blade or the ring by place, its body in charcoal steel and its LED in sodium (dark
+// in a blackout: lit false); returns the head position for an optional real light and its pool. Instanced (merge.js);
+// the group itself is not rigid, so the old town's warp settles it whole with the street (city.js settleProps).
+export const lampVariant = (x, z) => KIT_LAMPS[(Math.round(x) * 7 + Math.round(z) * 13) & 1];
+export const LAMP_HEAD = [1.7, 6.4, 0]; // the light's point, in the lamp's own frame (x along its arm)
 export function streetLamp(kit, parent, x, z, facing = 0, lit = true) {
   const g = new THREE.Group(), pole = kit.steel(palette.charcoal, 0.6);
-  part(g, cyl(0.09, 0.12, 6, 6), pole, 0, 3, 0);
-  part(g, new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 6, 0), new THREE.Vector3(0, 6.9, 0),
-    new THREE.Vector3(1.6, 6.7, 0)), 6, 0.07, 4), pole);
-  part(g, box(0.7, 0.18, 0.35, 1), pole, 1.7, 6.65, 0);
-  part(g, box(0.55, 0.06, 0.25, 1), lit ? kit.glow(palette.sodium, 8) : pole, 1.7, 6.54, 0).castShadow = false; // lit false: a blackout
+  kitPart(kit, g, lampVariant(x, z), { graphite: pole, lamp: lit ? kit.glow(palette.sodium, 8) : pole }, 0, 0, 0).userData.rigid = true;
   g.position.set(x, 0, z);
   g.rotation.y = facing;
   parent.add(g);
-  return new THREE.Vector3(1.7, 6.4, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), facing).add(g.position);
+  return new THREE.Vector3(...LAMP_HEAD).applyAxisAngle(new THREE.Vector3(0, 1, 0), facing).add(g.position);
 }
 
 // Tree: a slim trunk and a low-poly crown, `h` metres tall, its leaves `leaf`.
