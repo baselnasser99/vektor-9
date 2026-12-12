@@ -10,6 +10,20 @@ import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 import { css, palette, ui } from './palette.js';
 import { MOON, glslColor, skyDome, skyGlsl } from './atmosphere.js';
 
+// Contact shading (N8AO, web/vendor/n8ao): screen-space ambient occlusion from the depth buffer at half resolution, so
+// objects sit on the ground and corners darken; on unless ?ao=0. Radius in metres; falloff relative to the radius, so far
+// towers do not halo. ?aor=, ?aoi=, ?aof= tune radius, intensity and falloff. Its passes load only when it is on.
+export const AO = { radius: 3, intensity: 3.5, falloff: 1, samples: 16, denoise: 8 };
+const query = new URLSearchParams(globalThis.location?.search ?? '');
+const aoLibs = globalThis.document && query.get('ao') !== '0'
+  ? await Promise.all([import('n8ao'), import('three/addons/postprocessing/SMAAPass.js')]) : null;
+// The composer's passes in order and the scene target's multisampling, with and without AO (createComposer builds from it).
+// AO needs a single-sample depth buffer, so with it the multisampling goes and SMAA antialiases after tone mapping.
+export function composerPlan(ao) {
+  return ao ? { samples: 0, passes: ['N8AOPass', 'UnrealBloomPass', 'OutputPass', 'SMAAPass'] }
+    : { samples: 4, passes: ['RenderPass', 'ShaderPass', 'UnrealBloomPass', 'OutputPass'] };
+}
+
 // The look, in one place: exposure, key (moon), fill (sky) and bounce (city glow) light, the reflections' strength
 // (env), bloom [strength, radius, threshold], and the haze's thinning with height (density at `aloft` times the
 // street's, from `low` to `high` metres) and `mid`, how much it softens mid-distance contrast on top of the squared
@@ -309,24 +323,37 @@ export function governor(renderer, composer, step = 0.15, floor = 0.7) {
 
 // Bloom gives lamps and neon soft halos; only the brightest light blooms (threshold), so facades keep their detail.
 // The grade runs at the end of the output pass (tone mapping and colour space), so it costs no extra full-screen pass.
-// shortcut: GTAOPass washed the frame out, so contact shading comes from shadows, texture AO and the facades'
-// street-canyon darkening (facade.js); revisit with a tuned half-resolution AO pass if it is still missing.
+// Contact shading: N8AO (AO above), which also renders the scene; three's GTAOPass drew the whole scene a second time
+// for normals (about +18 ms, exchange item 033).
 function createComposer(renderer, scene, camera) {
-  // The scene draws into a multisampled target (antialiased edges), then is copied once into a plain one, where
-  // bloom adds its glow: adding it to every one of four samples cost several times as much for the same picture.
-  // The copy swaps the two targets and so does the output pass, so the scene always lands in the multisampled one
-  // (renderTarget2, the first read buffer); keep the swaps per frame even when adding passes.
+  // Without AO (?ao=0): the scene draws into a multisampled target (antialiased edges), then is copied once into a plain
+  // one, where bloom adds its glow: adding it to every one of four samples cost several times as much for the same
+  // picture. The copy swaps the two targets and so does the output pass, so the scene always lands in the multisampled
+  // one (renderTarget2, the first read buffer); keep the swaps per frame even when adding passes. With AO: N8AO draws
+  // the scene into its own target and writes the shaded frame on; SMAA, last, antialiases (no multisampled target).
   const size = renderer.getDrawingBufferSize(new THREE.Vector2());
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType }));
-  composer.renderTarget2.samples = 4;
-  composer.addPass(new RenderPass(scene, camera));
-  composer.addPass(new ShaderPass(CopyShader));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), ...LOOK.bloom));
-  const output = new OutputPass(), shader = output.material.fragmentShader, end = shader.lastIndexOf('}');
+  const plan = composerPlan(!!aoLibs), output = new OutputPass(), shader = output.material.fragmentShader, end = shader.lastIndexOf('}');
   output.material.fragmentShader = `${shader.slice(0, end).replace('void main() {', `${GRADE}\nvoid main() {`)}
   gl_FragColor.rgb = grade(gl_FragColor.rgb, vUv);
 }`;
-  composer.addPass(output);
+  const make = {
+    RenderPass: () => new RenderPass(scene, camera),
+    ShaderPass: () => new ShaderPass(CopyShader),
+    // N8AO renders the scene itself (its own target with a depth texture) and shades it from depth alone: no normal pass.
+    N8AOPass: () => {
+      const ao = new aoLibs[0].N8AOPass(scene, camera, size.x, size.y), c = ao.configuration, q = (k, v) => Number(query.get(k) ?? v);
+      Object.assign(c, { halfRes: true, aoRadius: q('aor', AO.radius), distanceFalloff: q('aof', AO.falloff), intensity: q('aoi', AO.intensity),
+        aoSamples: AO.samples, denoiseSamples: AO.denoise, denoiseRadius: 12, gammaCorrection: false, screenSpaceRadius: false }); // the output pass grades and tone maps
+      c.color.set(0x000000);
+      return ao;
+    },
+    UnrealBloomPass: () => new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), ...LOOK.bloom),
+    OutputPass: () => output,
+    SMAAPass: () => new aoLibs[1].SMAAPass(size.x, size.y),
+  };
+  composer.renderTarget2.samples = plan.samples;
+  for (const pass of plan.passes) composer.addPass(make[pass]());
   return composer;
 }
 
