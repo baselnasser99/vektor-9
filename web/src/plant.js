@@ -5,6 +5,15 @@ import { palette } from './palette.js';
 import { box, cyl, metric, part, rng, signBoard } from './geometry.js';
 import { kitPart, pipe, warningLamp } from './parts.js';
 import { OPERATORS, pick } from './world.js';
+// A copy of a round part (centred on its axis, u running once round, from 0 to its largest value) with UVs in its own
+// metres, round (at each point's radius) and up, for the cladding's panels (materials.js kit.cladding).
+export const clad = (geo) => {
+  const g = geo.clone(), p = g.attributes.position, uv = g.attributes.uv;
+  let top = 0;
+  for (let i = 0; i < uv.count; i++) top = Math.max(top, uv.getX(i));
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) / top) * 2 * Math.PI * Math.hypot(p.getX(i), p.getZ(i)), p.getY(i));
+  return g;
+};
 
 // A plant tile's plant (city.js buildCity): its own generator from the tile's seed, so the tile's other draws (its
 // placement) stay as they were before plants were built in code.
@@ -26,8 +35,8 @@ export function powerPlant(kit, rand, lit) {
   // A clean, current plant (2026-12-11): hall, back wall and drum clad in ribbed panels under a lighter ribbed roof, light
   // composite shells and stacks, bright metal bands and heads; no soot or rust. Lights and blackouts as before.
   const m = {
-    soot: kit.panel(palette.gunmetal, true), shell: kit.composite(palette.weatheredTitanium), apron: kit.concrete(palette.slate),
-    steel: kit.composite(palette.weatheredTitanium), ti: kit.trim(palette.weatheredTitanium),
+    soot: kit.panel(palette.gunmetal, true), shell: kit.cladding(palette.weatheredTitanium), apron: kit.concrete(palette.slate),
+    steel: kit.cladding(palette.weatheredTitanium), ti: kit.trim(palette.weatheredTitanium),
     scorch: kit.trim(palette.gunmetal), sheet: kit.panel(palette.slate, true),
     dark: kit.steel(palette.charcoal, 0.6), mech: kit.steel(palette.slate, 0.6), hazard: kit.steel(palette.hazardPaint, 0.7),
     amber: off(kit.glow(palette.dirtyAmber, 0.6)), lamp: off(kit.glow(palette.dirtyAmber, 1.2)), ice: off(kit.glow(palette.coldWhite, 0.8)),
@@ -51,7 +60,7 @@ export function powerPlant(kit, rand, lit) {
     const lathe = (pts, mat) => {
       const geo = new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), 20);
       geo.normalizeNormals(); // three leaves the end rings' normals unnormalized
-      part(g, metric(geo, () => [2 * Math.PI * r, h]), mat, X(x), y0, z);
+      part(g, mat === m.shell ? clad(geo) : metric(geo, () => [2 * Math.PI * r, h]), mat, X(x), y0, z);
     };
     lathe(prof.slice(0, 4), m.shell);
     lathe(prof.slice(3), m.scorch);
@@ -63,7 +72,18 @@ export function powerPlant(kit, rand, lit) {
   // Stack: tapered steel, two hazard bands, a sooted head, the kit's platform under it with a caged ladder to the
   // back, a plain ladder on below the cage, a red lamp.
   const stack = (x, z, h, r = 0.75) => {
-    part(g, cyl(r * 0.7, r, h, 12), m.steel, X(x), h / 2 + 0.25, z);
+    part(g, clad(cyl(r * 0.7, r, h, 20)), m.steel, X(x), h / 2 + 0.25, z);
+    { // ring bands every 4 m, a railed platform halfway up, a caged ladder from 3 m to the head
+      const at = (y) => r - (0.3 * r * y) / h; // the taper
+      for (let y = 4; y < h - 3; y += 4) part(g, cyl(at(y) + 0.05, at(y) + 0.05, 0.18, 20), m.ti, X(x), y + 0.25, z);
+      const py = Math.round(h * 0.45), pr = at(py) + 0.85;
+      part(g, cyl(pr, pr, 0.1, 20), m.dark, X(x), py + 0.25, z);
+      part(g, new THREE.TorusGeometry(pr, 0.035, 4, 24).rotateX(Math.PI / 2), m.ti, X(x), py + 1.25, z);
+      for (let k = 0; k < 8; k++) part(g, box(0.05, 1, 0.05, 0), m.ti, X(x) + Math.cos(k * Math.PI / 4) * pr, py + 0.75, z + Math.sin(k * Math.PI / 4) * pr);
+      const lz = z - at(3) - 0.35;
+      for (let y = 3; y < h - 8.5; y += 0.9) part(g, new THREE.TorusGeometry(0.38, 0.025, 3, 8, Math.PI).rotateX(Math.PI / 2).rotateY(Math.PI), m.dark, X(x), y + 0.25, lz);
+      for (const dx of [-0.3, 0.3]) part(g, box(0.04, h - 11.5, 0.04, 0), m.dark, X(x) + dx, (h - 11.5) / 2 + 3.25, lz - 0.32);
+    }
     for (const f of [0.62, 0.84]) part(g, cyl(r * (1 - 0.3 * f) + 0.06, r * (1 - 0.3 * f) + 0.06, 0.9, 12), m.hazard, X(x), h * f + 0.25, z);
     part(g, cyl(r * 0.72, r * 0.72, 1.4, 12), m.scorch, X(x), h - 0.4, z);
     const s = r / 0.75, deck = h - 2.15; // the platform is modelled for r 0.75, its cage 6 m long

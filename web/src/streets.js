@@ -38,7 +38,7 @@ export function carriesInterchange(layout) {
 
 export function buildStreets(kit, layout, root) {
   const { lines, cross, lo, hi } = layout, rand = rng(31);
-  ground(root, layout, asphalt(kit), kit.concrete(palette.roseGrey));
+  ground(root, layout, asphalt(kit), kit.kerb(palette.roseGrey));
   const hub = lines[lines.length >> 1];
   const ctx = { kit, root, layout, lines, cross, lo, hi, rand, hub: hub.c, paint: kit.glow(palette.cream, 0.35), lampsAt: [], benches: [], food: [], bays: [], slots: [] }; // road paint glows faintly
   blocks(ctx, hub);
@@ -54,7 +54,7 @@ export function buildStreets(kit, layout, root) {
       if (g.kind === 'walk') walk(ctx, s, g);
       else if (g.kind === 'none') { // paved over, kerb to kerb of the streets at its ends
         const [a, b] = [g.a + kerbOf(g.l0), g.b - kerbOf(g.l1)];
-        lay(ctx, s, b - a, 0.18, 2 * kerbOf(s), kit.concrete(palette.slate), (a + b) / 2, 0, 0.09);
+        lay(ctx, s, b - a, 0.18, 2 * kerbOf(s), kit.paving(palette.slate), (a + b) / 2, 0, 0.09);
         if (!layout.cut(s.line, s.axis, (a + b) / 2)) for (const f of [0.3, 0.7]) tree(kit, root, ...spot(s, a + f * (b - a), 0), 5.5); // a built-over stretch (T-junctions): a pocket square
       }
       else if (stub(ctx, s, g)) closure(ctx, s, g);
@@ -241,6 +241,20 @@ function road(ctx, s, g) {
   if (s.kind === 'street') for (const off of [-0.3, 0.3]) lay(ctx, s, len, 0.02, 0.12, paint, mid, off, 0.01);
   if (inner) medianStrip(ctx, s, inner, g.l0, g.l1);
   block(ctx, s, a, b, g.l0, g.l1);
+  drains(ctx, s, a, b);
+}
+
+// Drain grates in the gutter by each kerb every 30 m and a manhole cover in the kerbside lane every 60 m, along a car
+// segment from a to b, none in a crossing, a T-junction's mouth or the roundabout or where a ramp comes down. userData.drain for the tests.
+function drains(ctx, s, a, b) {
+  const { kit, root, layout } = ctx, grate = kit.mat('metal_grate_rusty', palette.gunmetal), cover = kit.steel(palette.graphite, 0.7);
+  const gut = kerbOf(s) - 0.35, lane = Math.max(...STREETS[s.kind].lanes.map(Math.abs)), x = s.axis === 'x';
+  const clear = (v, off) => !ctx.cross.some((l) => Math.abs(v - l.c) < l.w / 2 + 1) // out of every crossing and T-junction's mouth
+    && !inRing(ctx, s, v, 4) && !(layout.expressway && onRamp(layout, ...spot(s, v, off)));
+  for (let v = a + 7, k = 0; v < b - 3; v += 30, k++) {
+    for (const side of [-1, 1]) if (clear(v, side * gut)) part(root, box(x ? 0.9 : 0.45, 0.03, x ? 0.45 : 0.9, 0), grate, ...lift(spot(s, v, side * gut), 0.06)).userData.drain = 'grate';
+    if (k % 2 === 0 && v + 11 < b - 3 && clear(v + 11, lane)) part(root, cyl(0.38, 0.38, 0.03, 14), cover, ...lift(spot(s, v + 11, lane), 0.06)).userData.drain = 'manhole';
+  }
 }
 
 // At each crossing along street s: a stop line across the incoming lanes of every segment cars drive on (traffic
@@ -285,7 +299,7 @@ function block(ctx, s, a, b, l0, l1) {
     });
   }
   if (s.kind === 'ring') {
-    const curb = kit.concrete(palette.roseGrey), paving = kit.concrete(palette.slate), mid = (edge + R) / 2;
+    const curb = kit.kerb(palette.roseGrey), paving = kit.paving(palette.slate), mid = (edge + R) / 2;
     for (const side of [-1, 1]) {
       let v = a + 4;
       while (v + 3 * BAY + 5 < b - 4) {
@@ -464,7 +478,7 @@ function kerbside(ctx, s) {
 // expressway's median ramps run in the avenue's median (interchange.js), no trees under them; it stays narrow
 // (medianHalf) between them until they lift off its level, and runs on unbroken across the crossing under them.
 function medianStrip(ctx, s, inner, l0, l1) {
-  const { kit, root, layout } = ctx, curb = kit.concrete(palette.roseGrey), bed = kit.concrete(palette.oliveGrey), steel = kit.steel(palette.charcoal, 0.6);
+  const { kit, root, layout } = ctx, curb = kit.kerb(palette.roseGrey), bed = kit.concrete(palette.oliveGrey), steel = kit.steel(palette.charcoal, 0.6);
   const ix = layout.expressway && s.kind === 'avenue' && medianHalf(ctx, s, s.kind, l0) !== inner, shut = (l) => layout.expressway && underRamps(layout, s, l);
   const end = (l) => (shut(l) ? 0 : round(ctx, s, l) ? RING_OUT + 2 : zebraAt(l) + ZEBRA_W / 2 + 0.3);
   const strip = (a, b, r, roundA, roundB) => { // from a to b, r either side, rounded at either end
@@ -507,7 +521,7 @@ function medianHalf(ctx, s, kind, l) {
 // (a walk) people sit and buy there (people.js); the old town's market lanes are scenery for now.
 function walk(ctx, s, g, pave) {
   const { kit, rand } = ctx, roadway = 2 * kerbOf(s), own = !s.line.mid;
-  const paving = kit.concrete(palette.roseGrey), planter = kit.concrete(palette.gunmetal), bench = kit.steel(palette.charcoal, 0.8);
+  const paving = kit.paving(palette.roseGrey), planter = kit.concrete(palette.gunmetal), bench = kit.steel(palette.charcoal, 0.8);
   const a = g.a + g.l0.w / 2, b = g.b - g.l1.w / 2, [p0, p1] = pave ?? [a, b]; // pave: the paving's own extent (a stub's, closure)
   lay(ctx, s, p1 - p0, 0.18, roadway, paving, (p0 + p1) / 2, 0, 0.09);
   const [f0, f1] = food(ctx, s, a, b, own);
@@ -532,13 +546,13 @@ function walk(ctx, s, g, pave) {
 function closure(ctx, s, g) {
   const { kit, root, layout } = ctx, R = kerbOf(s), across = s.axis === 'x' ? 'z' : 'x';
   const [lw, lc, d] = carries(g.l0.kind[across]) ? [g.l1, g.l0, 1] : [g.l0, g.l1, -1]; // the walk's end, the car end; d: toward the walk
-  const vw = lw.c - d * kerbOf(lw), vc = lc.c + d * kerbOf(lc), paving = kit.concrete(palette.roseGrey); // the walk's near kerb line; the car street's
+  const vw = lw.c - d * kerbOf(lw), vc = lc.c + d * kerbOf(lc), paving = kit.paving(palette.roseGrey); // the walk's near kerb line; the car street's
   walk({ ...ctx, rand: rng((Math.round(s.c * 3 + g.a * 7) >>> 0) + (s.axis === 'x' ? 1 : 2)) }, s, g, [Math.min(vw, vc), Math.max(vw, vc)]);
   lay(ctx, s, 2 * kerbOf(lw), 0.18, s.w, paving, lw.c, 0, 0.09); // the crossing with the walk, out to the walk's own paving either side
   const far = lw.c + d * kerbOf(lw), beyond = layout.kindAt(s.line, s.axis, lw.c + d * (lw.w / 2 + 1)) === 'walk' ? lw.c + d * (lw.w / 2) : far;
   if (beyond !== far) lay(ctx, s, lw.w / 2 - kerbOf(lw), 0.18, 2 * R, paving, (far + beyond) / 2, 0, 0.09); // on to a walk beyond (a market lane's paving)
   const steel = kit.steel(palette.charcoal, 0.6);
-  lay(ctx, s, 0.35, 0.22, 2 * R, paving, vc + d * 0.175, 0, 0.11); // the kerb across the mouth, in line with the blocks'
+  lay(ctx, s, 0.35, 0.22, 2 * R, kit.kerb(palette.roseGrey), vc + d * 0.175, 0, 0.11); // the kerb across the mouth, in line with the blocks'
   for (let off = -R + 0.65; off < R - 0.3; off += 1.3) {
     part(root, cyl(0.1, 0.1, 0.9, 8), steel, ...lift(spot(s, vc + d * 1.1, off), 0.63));
     part(root, cyl(0.105, 0.105, 0.08, 8), ctx.paint, ...lift(spot(s, vc + d * 1.1, off), 1)); // a reflective band
@@ -712,7 +726,7 @@ function plaza({ kit, root, paint, layout }, hub) {
       part(root, box(0.15, 0.02, 1.5, 0), paint, c + Math.cos(a) * r, 0.01, c + Math.sin(a) * r).rotation.y = -a;
     }
   }
-  const paving = kit.concrete(palette.slate), curb = kit.concrete(palette.roseGrey);
+  const paving = kit.paving(palette.slate), curb = kit.kerb(palette.roseGrey);
   part(root, cyl(ISLAND, ISLAND + 0.3, 0.4, 64), paving, c, 0.2, c);
   // One corner square outside the ring: x and z from `near` (the sectors' paving edge) to `far`, less the ring's disc.
   const knee = Math.sqrt(R * R - near * near), t0 = Math.atan2(knee, near), t1 = Math.atan2(near, knee);
@@ -742,7 +756,7 @@ function plaza({ kit, root, paint, layout }, hub) {
 // The four blocks at the central crossing give up a corner to the tower's plaza (plaza() paves it). The outline
 // is cut into short edges so the old town's warp bends it with the streets.
 function blocks(ctx, hub) {
-  const { kit, root, cross } = ctx, paving = kit.concrete(palette.slate), curb = kit.concrete(palette.roseGrey);
+  const { kit, root, cross } = ctx, paving = kit.paving(palette.slate), curb = kit.kerb(palette.roseGrey);
   const reach = hub.w / 2 + HUB * TILE;
   const radius = (x, z) => Math.min(STREETS[x.kind.z].r, STREETS[z.kind.x].r); // x runs along z, z along x
   for (let j = 0; j + 1 < cross.length; j++) for (let k = 0; k + 1 < cross.length; k++) {
@@ -853,7 +867,7 @@ function alley(ctx, s) {
 // The city's outer edge: the ring road's outer sidewalk, raised and kerbed like the blocks', open only where a
 // main street carries on out of town (as a dirt track or a highway). The outer lamps of the ring road stand on it.
 function perimeter(ctx) {
-  const { kit, lo, hi } = ctx, paving = kit.concrete(palette.slate), curb = kit.concrete(palette.roseGrey);
+  const { kit, lo, hi } = ctx, paving = kit.paving(palette.slate), curb = kit.kerb(palette.roseGrey);
   for (const axis of ['x', 'z']) {
     const W = ctx.lines[0].side, runs = stretches(ctx, (l) => -l.side), last = runs.length - 1; // gaps the width of each crossing roadway
     runs[0][0] = lo + W; // out to the corners, where the kerbs meet
