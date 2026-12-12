@@ -23,3 +23,8 @@ Everything in this folder except `models/telecom_tower/` comes from [Poly Haven]
 
 - `models/telecom_tower`: the city's telecom tower, an original design built by `tools/blender/telecom_tower.py`.
 - `models/kit-detail`: the detail kit for plants and market halls (stall, shutter, transformer, tower base, dock, stack head), original designs built by `tools/blender/detail_*.py`.
+
+## Code (`web/vendor/`)
+
+- `three/`: three.js r170, MIT (`three/LICENSE`). `addons/postprocessing/SMAAPass.js` and `addons/shaders/SMAAShader.js` added 2026-12-12 from the same release, unmodified.
+- `n8ao/`: N8AO 2.1.1, CC0 1.0 (`n8ao/LICENSE`; notes in `n8ao/NOTES.md`). `n8ao/postprocessing-stub.js` is our own.
