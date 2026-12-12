@@ -5,12 +5,17 @@ import { box, cyl, part, ring } from './geometry.js';
 
 // The detail kit (tools/blender/detail_*.py, web/assets/models/kit-detail): parts plant.js and market.js place on
 // every plant and hall, and tiles.js on the HQ's court, drawn for the whole city as one instanced mesh per part and material (merge.js).
-export const KIT_DETAIL = ['stall', 'shutter', 'transformer', 'tower_base', 'dock', 'stack_head', 'kiosk'].map((n) => `kit-detail/${n}`);
+// (tower_base and stack_head stay in the folder, no longer placed: the plant kit replaced them, ADR-0023.)
+export const KIT_DETAIL = ['stall', 'shutter', 'transformer', 'dock', 'kiosk'].map((n) => `kit-detail/${n}`);
 // The works kit (tools/blender/works_*.py, web/assets/models/kit-works): what building sites, the HQ's and the telecom
 // tower's construction stages are dressed with (and later the city's growing edge and outskirts): the crane, scaffold,
 // formwork, hoarding, cabins, fences, containers, work lights and clutter. Instanced like the detail kit.
 export const KIT_WORKS = ['crane_mast', 'crane_head', 'scaffold_bay', 'scaffold_net', 'formwork', 'hoarding', 'cabin', 'cabin_stair', 'fence',
   'fence_gate', 'container', 'light_mast', 'pallets', 'rebar', 'rubble'].map((n) => `kit-works/${n}`);
+// The plant kit (tools/blender/plant_kit.py, web/assets/models/kit-plant; ADR-0023): each large part and its near piece,
+// placed by plant.js and baked with the lot (not instanced).
+export const KIT_PLANT = ['cooling_tower', 'cooling_cells', 'stack_flanged', 'stack_twin', 'turbine_hall', 'storage_tank', 'containment']
+  .flatMap((n) => [n, `${n}_near`]).concat(['switchgear', 'pipe_rack']).map((n) => `kit-plant/${n}`);
 // The works kit's slots in palette materials (the parts' lit slots are their own: lamps, windows, the hoarding's band);
 // lit false (a blackout) darkens every light.
 export const worksRoles = (kit, lit = true) => ({

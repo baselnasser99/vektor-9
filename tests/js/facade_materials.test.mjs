@@ -90,9 +90,9 @@ test('trims only where a builder asks: buildings and plants, never signals, stre
   assert.deepEqual(askers.sort(), ['families.js', 'plant.js', 'roofs.js']);
 });
 
-// Every plant light (glow, sign and red lamp) by material and world position, over every plant on the fixture: the
-// same as on main before the reskin (d0cea36).
-const LIGHTS = 'b6f04654b21987c48649ff93ad591f6ccd70da68d61e6d42aaf114a919695b5a';
+// Every plant light (glow, sign and red lamp) by material and world position, over every plant on the fixture: as the
+// plant kit places them (ADR-0023; before it, the reskin kept main's lights of d0cea36).
+const LIGHTS = 'be38837143850ddf82e2d8655a53de64453d008fc28fd7e7e3abfbbd653b94cd';
 test('a clean plant: no soot, rust or scorch, and its lights where they were', () => {
   const h = createHash('sha256');
   for (const t of fixture('sim-v4-seed7-t4032.json.gz').tiles.filter((t) => t.k === 'plant')) {
