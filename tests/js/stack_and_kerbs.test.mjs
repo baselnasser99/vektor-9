@@ -45,7 +45,7 @@ test('the plant kit\'s round shells: UVs 2 pi r round at the foot', () => {
 });
 
 test('every layout: shells and stacks in the cladding', () => {
-  const clad = `cladding:${palette.weatheredTitanium}`, seen = new Set();
+  const clad = `cladding:${palette.gunmetal}`, seen = new Set();
   for (let s = 0; seen.size < 3 && s < 200; s++) {
     const g = powerPlant(kit, rng(s), true), { layout } = g.userData;
     if (seen.has(layout)) continue;

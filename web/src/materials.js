@@ -368,7 +368,7 @@ export async function loadKit(renderer, models = [], base = './assets') {
       return new THREE.MeshStandardMaterial({ color, metalness: 0.7, roughness: 1, roughnessMap: set.roughnessMap,
         normalMap: set.normalMap, normalScale: new THREE.Vector2(0.8, 0.8), envMapIntensity: 1.6 });
     }),
-    // A clean, light composite clad in panels (the plant's cooling shells, stacks and pipes): UVs in metres round and up
+    // Panel cladding in the colour given (the plant's shells, stacks, dome, pipes and hall): UVs in metres round and up
     // (plant.js clad), a seam every 1.6 m round and a joint every 2.4 m up, each panel its own shade and sheen, a
     // darker course every fourth; seams fade out far away.
     cladding: (color) => once(`cladding:${color}`, () => {
@@ -398,6 +398,23 @@ export async function loadKit(renderer, models = [], base = './assets') {
     // lines): deep crimson, steady, bright enough to cut through the red haze and bloom; one material so every lamp
     // in the city merges into a single draw call.
     warning() { return this.glow(palette.crimson, 8); },
+    // The plant's red light (plant.js: a tower's throat, the rim and ring lines, the hall's windows and lamps): a glow
+    // breathing with the telecom tower's reactor (REACTOR_PULSE on the shared clock, as its rim light does), its reds
+    // kept deep under AgX. One material per colour and strength, so every plant's merges into one draw call; with
+    // reduced motion the clock stands still and so does the light.
+    breathe: (color, intensity) => once(`breathe:${color}:${intensity}`, () => {
+      const m = new THREE.MeshStandardMaterial({ color: palette.deepNavy, emissive: color, emissiveIntensity: intensity * NEON });
+      m.onBeforeCompile = (s) => {
+        s.uniforms.bTime = facadeTime;
+        s.fragmentShader = s.fragmentShader
+          .replace('#include <common>', `#include <common>\nuniform float bTime;\n${REACTOR_PULSE}`)
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            totalEmissiveRadiance *= reactorPulse(bTime) / 0.875;
+            totalEmissiveRadiance -= vec3(0.0, 0.13, 0.07) * totalEmissiveRadiance.r * 0.8;`);
+      };
+      m.customProgramCacheKey = () => 'breathe';
+      return m;
+    }),
     // Sidewalk paving (the concrete in its tone with concrete_tiles' slab relief) and kerb stones (paved above).
     paving: (color) => once(`paving:${color}`, () => paved(worldSurface(new THREE.MeshStandardMaterial({
       map: once('concreteMap', concreteTexture), color, roughness: 0.9, metalness: 0 })), maps.concrete_tiles, 4.8)),

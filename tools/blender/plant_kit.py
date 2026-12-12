@@ -10,12 +10,14 @@ It writes web/assets/models/kit-plant/<part>.gltf + .bin through tools/blender/d
 slot names only, three.js coordinates (y up, front +z), origin at the part's foot on its axis.
 Two runs give byte-identical files; copy the printed hashes into the folder's manifest.json.
 
-Slots (plant.js plantRoles fills each from palette.js): shell (light composite cladding), wall
-(the hall's cladding), roof, trim (bright metal pipes and insulators), frame (painted steel:
-members, rails, bands), base (concrete), fill (the cooling fill and louvres), dark, mech, hazard,
-window (dark glass), and the lit slots amber (the hall's light), ice (indicators), throat (a
-tower's inner glow) and red (warning lamps), each dark in a blackout. Every face has UVs in metres
-(round parts: round at each point's own radius, and up), for kit.cladding's panels.
+Slots (plant.js plantRoles fills each from palette.js): shell (dark cladding), wall (the hall's
+cladding), roof, trim (pipes and insulators), frame (painted steel: members, rails, bands), base
+(concrete), fill (the cells' and the hall's louvres), dark, mech, hazard, window (dark glass), and
+the lit slots amber (the hall's light, small lamps), ice (indicators), throat (a tower's inner
+glow, at its waist and behind the inlet columns), rim (red light lines: the tower's rim, the
+containment's rings and springing line) and red (warning lamps), each dark in a blackout. Every
+face has UVs in metres (round parts: round at each point's own radius, and up), for kit.cladding's
+panels.
 Thin members are open four-sided rods and rails are two-sided ribbons, to keep the triangles low.
 """
 
@@ -33,7 +35,7 @@ TAU = 2 * math.pi
 kit.REPEAT = 1.0  # UVs in metres
 for slot, like in {
     "shell": "shell", "wall": "panel", "roof": "steel", "trim": "titanium", "frame": "graphite",
-    "base": "concrete", "fill": "dark", "window": "glass", "throat": "lamp",
+    "base": "concrete", "fill": "dark", "window": "glass", "throat": "lamp", "rim": "lamp",
 }.items():  # fmt: skip
     kit.ROLES.setdefault(slot, kit.ROLES[like])
 
@@ -154,6 +156,7 @@ def cooling_tower():
         "dark", [(r - 0.2, y) for r, y in reversed(PROFILE)], 12, smooth_angle=60
     )  # inner face
     ribbon("frame", TOP + 0.03, H + Y0 - 0.35, H + Y0, 20)  # a thin steel lip
+    ribbon("rim", TOP + 0.06, H + Y0 - 0.3, H + Y0 - 0.18, 20)  # its red light line
     for k in range(10):  # the air inlet: crossed diagonal columns
         a, b = k * TAU / 10, (k + 1) * TAU / 10
         for p, q in ((a, b), (b, a)):
@@ -164,8 +167,8 @@ def cooling_tower():
                 0.18,
             )
     kit.lathe(
-        "fill", [(R - 0.6, 0.35), (R - 0.6, Y0 - 0.05)], 16, smooth_angle=60
-    )  # the fill behind the columns
+        "throat", [(R - 0.6, 0.35), (R - 0.6, Y0 - 0.05)], 16, smooth_angle=60
+    )  # the lit fill behind the columns
     annulus("base", R - 0.3, R + 0.45, 0, 0.35, 12)  # the basin's kerb
     kit.lathe("throat", [(RT - 0.3, 0.5 * H + Y0), (0, 0.5 * H + Y0)], 16)
     annulus("dark", TOP - 0.25, TOP + 0.75, H + Y0 - 0.12, H + Y0, 16)  # the rim walkway
@@ -465,7 +468,8 @@ def containment():
         y = round(f * DH, 1)
         annulus("dark", DR, DR + 0.9, y - 0.12, y, 16)
         ribbon("frame", DR + 0.9, y - 0.3, y, 16)
-    ribbon("frame", DR + 0.03, DH - 0.25, DH, 20)  # a thin line where the dome springs
+        ribbon("rim", DR + 0.93, y - 0.2, y - 0.12, 16)  # its red light line
+    ribbon("rim", DR + 0.03, DH - 0.25, DH, 20)  # a red band where the dome springs
     annulus("base", DR, DR + 0.6, 0, 0.5, 16)
     for k in range(3):  # external pipes from the ground into the wall, each with a valve box
         a = math.pi * 0.6 + k * 0.45

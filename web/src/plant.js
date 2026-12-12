@@ -11,21 +11,24 @@ import { OPERATORS, pick } from './world.js';
 // placement) stay as they were.
 export const plantOn = (kit, t) => powerPlant(kit, rng(t.s * 19 + 11), t.on);
 
-// The plant kit's slots in palette materials by role, in the city's cool tones (slate and gunmetal cladding, slate steel;
-// bright metal only on pipes and insulators), and the few the code-built parts use (m); lit false darkens every light.
+// The plant kit's slots in palette materials by role, in the city's dark tones (gunmetal and charcoal cladding on the
+// shells, stacks and dome, slate cladding on the hall, slate steel members; no bright metal) and its red light: the
+// throat, the rim and ring lines, the hall's windows and lamps breathing with the reactor (kit.breathe), steady red
+// warning lamps. m: the few the code-built parts use; lit false darkens every light.
 export function plantRoles(kit, lit = true) {
   const off = (m) => (lit ? m : kit.steel(palette.charcoal, 0.6));
   const m = {
-    wall: kit.cladding(palette.slate), shell: kit.cladding(palette.weatheredTitanium), base: kit.concrete(palette.slate),
-    ti: kit.trim(palette.weatheredTitanium), frame: kit.steel(palette.slate, 0.6), roof: kit.cladding(palette.gunmetal),
+    wall: kit.cladding(palette.slate), shell: kit.cladding(palette.gunmetal), base: kit.concrete(palette.slate),
+    ti: kit.steel(palette.gunmetal, 0.6), frame: kit.steel(palette.slate, 0.6), roof: kit.cladding(palette.charcoal),
     dark: kit.steel(palette.charcoal, 0.6), mech: kit.steel(palette.slate, 0.6), hazard: kit.steel(palette.hazardPaint, 0.7),
-    amber: off(kit.glow(palette.dirtyAmber, 0.6)), lamp: off(kit.glow(palette.dirtyAmber, 1.2)), ice: off(kit.glow(palette.coldWhite, 0.8)),
+    amber: off(kit.breathe(palette.winCrimson, 0.8)), lamp: off(kit.breathe(palette.winCrimson, 1.2)), ice: off(kit.glow(palette.coldWhite, 0.8)),
   };
   const roles = {
     shell: m.shell, wall: m.wall, roof: m.roof, trim: m.ti, frame: m.frame, base: m.base,
     fill: m.dark, dark: m.dark, mech: m.mech, tank: m.mech, bushing: m.ti, hazard: m.hazard,
-    // the high windows in the glass the city's kiosks use (tiles.js), lit from within as theirs are
-    window: kit.veil(palette.glassBand, 0.35, ...(lit ? [palette.warmWindow, 0.5] : [])), amber: m.amber, ice: m.ice, throat: off(kit.glow(palette.dirtyAmber, 0.25)),
+    // the high windows in the glass the city's kiosks use (tiles.js), lit from within in the city's window red
+    window: kit.veil(palette.glassBand, 0.35, ...(lit ? [palette.winBlood, 0.6] : [])), amber: m.amber, ice: m.ice,
+    throat: off(kit.breathe(palette.coreCrimson, 0.9)), rim: off(kit.breathe(palette.relayRim, 1.6)),
     red: off(kit.warning()), lit: m.ice, concrete: m.shell, grate: m.dark, slats: m.roof, // the detail kit's slots
   };
   return { m, roles };

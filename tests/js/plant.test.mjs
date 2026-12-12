@@ -29,7 +29,7 @@ function hash(g) {
 }
 const lights = (g) => {
   const out = new Set();
-  g.traverse((m) => m.isMesh && /^(glow|sign|warning):/.test(m.material.name) && out.add(m.material.name.split(':')[0]));
+  g.traverse((m) => m.isMesh && /^(breathe|glow|sign|warning):/.test(m.material.name) && out.add(m.material.name.split(':')[0]));
   return out;
 };
 
@@ -62,7 +62,7 @@ const variants = () => {
 
 test('a blacked-out plant has no lit material; a lit one has its glows, sign and red lamps', () => {
   for (const [name, s] of variants()) {
-    assert.deepEqual([...lights(powerPlant(kit, rng(s), true))].sort(), ['glow', 'sign', 'warning'], name);
+    assert.deepEqual([...lights(powerPlant(kit, rng(s), true))].sort(), ['breathe', 'glow', 'sign', 'warning'], name);
     assert.deepEqual([...lights(powerPlant(kit, rng(s), false))], [], name);
   }
 });
@@ -74,7 +74,7 @@ test('no lamp or glow on any plant touches the operator\'s sign, at every hall h
     g.traverse((m) => { // each glow triangle on its own: a kit part's lit slot is one mesh spread over the part
       if (!m.isMesh) return;
       if (m.material.name.startsWith('sign:')) signs.push(new THREE.Box3().setFromObject(m));
-      if (!m.material.name.startsWith('glow:')) return;
+      if (!/^(breathe|glow):/.test(m.material.name)) return;
       const p = m.geometry.attributes.position, I = m.geometry.index;
       for (let t = 0; t < (I ? I.count : p.count); t += 3) {
         glows.push(new THREE.Box3().setFromPoints([0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(p, I ? I.getX(t + k) : t + k).applyMatrix4(m.matrixWorld))));
