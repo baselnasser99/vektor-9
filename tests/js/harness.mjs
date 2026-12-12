@@ -34,13 +34,13 @@ const model = () => {
 };
 const kit = new Proxy({}, { get: (_, k) => (k === 'model' ? model : k === 'foldDetail' ? (g) => g : () => mat) });
 
-// The detail, works and plant kits' parts (parts.js KIT_DETAIL, KIT_WORKS, KIT_PLANT), read from web/assets/models with three's own loader; each .bin is
+// The detail, works, plant and lamp kits' parts (parts.js KIT_DETAIL, KIT_WORKS, KIT_PLANT, KIT_LAMPS), read from web/assets/models with three's own loader; each .bin is
 // handed over as a data URL, since Node's fetch has no file URLs.
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-const { KIT_DETAIL, KIT_PLANT, KIT_WORKS } = await import('../../web/src/parts.js');
+const { KIT_DETAIL, KIT_LAMPS, KIT_PLANT, KIT_WORKS } = await import('../../web/src/parts.js');
 const models = new THREE.LoadingManager();
 models.setURLModifier((url) => (url.endsWith('.bin') ? `data:application/octet-stream;base64,${readFileSync(url).toString('base64')}` : url));
-export const KIT_SCENES = Object.fromEntries(await Promise.all([...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT].map(async (name) => {
+export const KIT_SCENES = Object.fromEntries(await Promise.all([...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS].map(async (name) => {
   const path = `web/assets/models/${name}.gltf`;
   const gltf = await new Promise((ok, fail) => new GLTFLoader(models).parse(readFileSync(path, 'utf8'), path.replace(/[^/]+$/, ''), ok, fail));
   return [name, gltf.scene];

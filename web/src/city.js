@@ -699,9 +699,11 @@ const frontage = (i) => (i % HALF === 0 ? -1 : i % HALF === HALF - 1 ? 1 : 0);
 // A one-storey strip of shops along each street side of the lot, the full lot wide, so neighbouring strips join
 // into a street wall even where the buildings above are narrow. Each side is one of the Blender strips
 // (tools/blender/shop_strips.py: shutter stalls, a food counter, a framed glass front, an arcade) or, four times in
-// ten, the plain lit strip with its awning light. Construction sites get a site hoarding instead.
+// ten, the plain lit strip: a canopy STRIP_CANOPY m deep with a fascia and its light under it, a dark base course and a
+// capped parapet, all dark steel. Construction sites get a site hoarding instead.
+export const STRIP_CANOPY = 1.7;
 const STRIPS = ['stalls', 'counter', 'frame', 'arcade'];
-function shopfronts(kit, root, t, rand, dx, dz) {
+export function shopfronts(kit, root, t, rand, dx, dz) {
   const site = t.k === 'build', [h, d] = site ? [2.4, 0.3] : [4.5, 3];
   const wall = site ? kit.steel(palette.gunmetal, 0.8) : kit.windows(3, t.on, true, 'shop');
   const awning = t.on && !site && kit.glow(pick(rand, WARM), 1.2);
@@ -717,9 +719,14 @@ function shopfronts(kit, root, t, rand, dx, dz) {
     const tall = axis === 'z' ? 0.1 : 0;
     if (axis === 'x') part(root, box(d, h, TILE, 0), wall, s * at, 0.18 + h / 2, 0);
     else part(root, box(TILE, h + tall, d, 0), wall, 0, 0.18 + (h + tall) / 2, s * at);
-    if (!awning) continue;
-    if (axis === 'x') part(root, box(0.15, 0.15, TILE - 1, 0), awning, s * (at + d / 2 + 0.1), h - 0.4, 0);
-    else part(root, box(TILE - 1, 0.15, 0.15, 0), awning, 0, h - 0.4, s * (at + d / 2 + 0.1));
+    if (site) continue;
+    const along = (w, hh, out, y, mat, o) => (axis === 'x' ? part(root, box(out, hh, w, 0), mat, s * o, y, 0) : part(root, box(w, hh, out, 0), mat, 0, y, s * o));
+    const dark = kit.steel(palette.graphite, 0.5), fore = at + d / 2;
+    along(TILE - 0.6, 0.26, STRIP_CANOPY, h - 0.75, dark, fore + STRIP_CANOPY / 2); // the canopy
+    along(TILE - 0.6, 0.4, 0.07, h - 0.82, dark, fore + STRIP_CANOPY); // its fascia
+    along(TILE, 0.5, 0.08, 0.43, kit.steel(palette.charcoal, 0.6), fore + 0.04); // the base course
+    along(TILE, 0.22, d + 0.14, 0.18 + h + tall + 0.11, kit.steel(palette.graphite, 0.4), at); // the parapet's cap
+    if (awning) along(TILE - 1, 0.06, 0.12, h - 0.9, awning, fore + STRIP_CANOPY - 0.1); // the light under the fascia
   }
 }
 
