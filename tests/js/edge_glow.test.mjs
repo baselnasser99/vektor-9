@@ -79,7 +79,7 @@ test('built ground has no colour past full strength (the overshoot), with an ext
     try { desert = buildDesert(kit, layout.hi, [], () => {}, layout); } finally { console.info = info; }
     let n = 0, most = 0;
     desert.traverse((m) => {
-      const col = m.isMesh && m.material.vertexColors && m.material.name === `concrete:${palette.glare}` && m.geometry.attributes.color; // the ground (ground)
+      const col = m.isMesh && m.material.vertexColors && m.material.name === `ground:${palette.glare}` && m.geometry.attributes.color; // the ground (desert.js ground)
       if (!col) return;
       for (let i = 0; i < col.array.length; i++) most = Math.max(most, col.array[i]);
       n += col.count;
