@@ -7,7 +7,7 @@ import { STYLES, facadeMaterial, facadeTime } from './facade.js';
 import { F } from './world.js';
 
 const TEXTURES = ['rusty_corrugated_iron', 'rusty_painted_metal', 'box_profile_metal_sheet', 'metal_grate_rusty', 'aerial_asphalt_01'];
-const RELIEF = ['blue_metal_plate', 'factory_wall']; // metal cladding: relief and roughness only (nor, arm), no colour map
+const RELIEF = ['blue_metal_plate', 'factory_wall', 'concrete_tiles']; // relief and roughness only (nor, arm), no colour map
 // Glowing parts are dimmed by this factor everywhere, so neon accents without blowing out the frame.
 const NEON = 0.65;
 
@@ -284,6 +284,40 @@ export function worldSurface(m, facade = false, { scale = 1, land = false } = {}
   return m;
 }
 
+// Paving on a worldSurface material's top faces: a relief and roughness set (nor, arm) sampled from above in world
+// space, `tile` metres a set (concrete_tiles: slabs of about 60 cm, their joints from its AO); kerb stones: a dark
+// joint every `joint` metres along x and z, faded out far away, and a lighter worn top.
+function paved(m, set, tile, joint = 0) {
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey();
+  m.onBeforeCompile = (shader, renderer) => {
+    prev.call(m, shader, renderer);
+    if (set) Object.assign(shader.uniforms, { pNor: { value: set.normalMap }, pArm: { value: set.roughnessMap } });
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${set ? 'uniform sampler2D pNor, pArm;' : ''}`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        float pTop = smoothstep(0.7, 0.9, abs(vSN.y));
+        ${set ? `vec2 pUv = vSW.xz / ${tile.toFixed(2)};
+        vec3 pArmV = texture2D(pArm, pUv).rgb;
+        roughnessFactor = mix(roughnessFactor, clamp(pArmV.g * 1.1, 0.3, 1.0), pTop);
+        diffuseColor.rgb *= mix(1.0, 0.45 + 0.55 * smoothstep(0.45, 0.88, pArmV.r), pTop); // the slab joints (its AO)` : ''}
+        ${joint ? `{
+          vec2 jq = vSW.xz / ${joint.toFixed(2)}, jw = fwidth(jq);
+          vec2 jd = (0.5 - abs(fract(jq) - 0.5)) / max(jw, vec2(1e-4));
+          float j = (1.0 - smoothstep(0.5, 1.5, min(jd.x, jd.y))) * (1.0 - smoothstep(0.15, 0.5, max(jw.x, jw.y)));
+          diffuseColor.rgb *= (1.0 - 0.55 * j) * (1.0 + 0.25 * smoothstep(0.85, 1.0, vSN.y));
+          roughnessFactor = mix(roughnessFactor, 1.0, j);
+        }` : ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        ${set ? `if (pTop > 0.01) { // the slabs' relief, from above (tangent +x, bitangent -z)
+          vec3 pt = texture2D(pNor, pUv).xyz * 2.0 - 1.0; pt.xy *= 1.6;
+          vec3 pw = normalize(vec3(pt.x, pt.z, -pt.y)) * sign(vSN.y);
+          normal = normalize(mix(normal, normalize((viewMatrix * vec4(pw, 0.0)).xyz), pTop));
+        }` : ''}`);
+  };
+  m.customProgramCacheKey = () => `${prevKey}:paved:${tile}:${joint}:${!!set}`;
+  return m;
+}
+
 const phaseOf = (key) => ([...key].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) % 997) * 0.37;
 
 // models: the glTF models (web/assets/models) this page uses; the city's are its own (telecom_tower,
@@ -334,8 +368,25 @@ export async function loadKit(renderer, models = [], base = './assets') {
       return new THREE.MeshStandardMaterial({ color, metalness: 0.7, roughness: 1, roughnessMap: set.roughnessMap,
         normalMap: set.normalMap, normalScale: new THREE.Vector2(0.8, 0.8), envMapIntensity: 1.6 });
     }),
-    // A clean, light composite shell (the plant's cooling towers and stacks): smooth, barely metallic.
-    composite: (color) => once(`composite:${color}`, () => new THREE.MeshStandardMaterial({ color, metalness: 0.15, roughness: 0.32 })),
+    // A clean, light composite clad in panels (the plant's cooling shells, stacks and pipes): UVs in metres round and up
+    // (plant.js clad), a seam every 1.6 m round and a joint every 2.4 m up, each panel its own shade and sheen, a
+    // darker course every fourth; seams fade out far away.
+    cladding: (color) => once(`cladding:${color}`, () => {
+      const m = new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.36, map: once('white', () => Object.assign(new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1), { needsUpdate: true })) });
+      m.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+          vec2 cq = vMapUv / vec2(1.6, 2.4), cw = fwidth(cq), cell = floor(cq);
+          vec2 cd = (0.5 - abs(fract(cq) - 0.5)) / max(cw, vec2(1e-4));
+          float seam = (1.0 - smoothstep(0.6, 1.8, min(cd.x, cd.y))) * (1.0 - smoothstep(0.2, 0.6, max(cw.x, cw.y)));
+          float ch = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+          float course = step(3.0, mod(cell.y, 4.0));
+          diffuseColor.rgb *= (0.88 + 0.2 * ch) * (1.0 - 0.14 * course) * (1.0 - 0.28 * seam);`)
+          .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          roughnessFactor = mix(0.26 + 0.2 * ch, 0.8, seam);`);
+      };
+      m.customProgramCacheKey = () => 'cladding';
+      return m;
+    }),
     glass: (color = palette.glassBand) => once(`glass:${color}`, () =>
       new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.4 })),
     // See-through tinted glass, e.g. over the reactor core; glow tints it as if lit from behind (a booth's interior).
@@ -347,6 +398,11 @@ export async function loadKit(renderer, models = [], base = './assets') {
     // lines): deep crimson, steady, bright enough to cut through the red haze and bloom; one material so every lamp
     // in the city merges into a single draw call.
     warning() { return this.glow(palette.crimson, 8); },
+    // Sidewalk paving (the concrete in its tone with concrete_tiles' slab relief) and kerb stones (paved above).
+    paving: (color) => once(`paving:${color}`, () => paved(worldSurface(new THREE.MeshStandardMaterial({
+      map: once('concreteMap', concreteTexture), color, roughness: 0.9, metalness: 0 })), maps.concrete_tiles, 4.8)),
+    kerb: (color) => once(`kerb:${color}`, () => paved(worldSurface(new THREE.MeshStandardMaterial({
+      map: once('concreteMap', concreteTexture), color, roughness: 0.85, metalness: 0 })), null, 0, 1.0)),
     // Cast concrete drawn in code (soft blotches, rain streaks), sampled in world space (worldSurface above).
     concrete: (color) => once(`concrete:${color}`, () => worldSurface(new THREE.MeshStandardMaterial({
       map: once('concreteMap', concreteTexture), color, roughness: 0.9, metalness: 0 }))),

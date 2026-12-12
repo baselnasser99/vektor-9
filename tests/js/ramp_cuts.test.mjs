@@ -21,7 +21,7 @@ const mats = new Map();
 const tag = (name) => mats.get(name) ?? mats.set(name, Object.assign(new THREE.MeshStandardMaterial(), { name, emissiveMap: new THREE.Texture() })).get(name);
 const model = () => { const g = new THREE.Group(), d = new THREE.Group(); d.name = 'detail'; g.add(d); return g; };
 const kit = new Proxy({}, { get: (_, k) => (k === 'model' ? model : k === 'foldDetail' ? (g) => g : (...a) => tag(`${String(k)}:${a[0]}`)) });
-const GROUND = [`concrete:${palette.slate}`, `concrete:${palette.roseGrey}`, `concrete:${palette.oliveGrey}`]; // block paving, kerbs, verge
+const KERB = `kerb:${palette.roseGrey}`, GROUND = [`paving:${palette.slate}`, `paving:${palette.roseGrey}`, KERB, `concrete:${palette.oliveGrey}`]; // block and walk paving, kerbs, verge
 // The distance from [x, z] to polygon P's outline.
 const edge = (P, x, z) => Math.min(...P.map((a, i) => {
   const b = P[(i + 1) % P.length], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1)));
@@ -150,7 +150,7 @@ for (const name of ['sim-v3-seed7-t288.json.gz', 'sim-v3-seed3-t288.json.gz']) {
   root.traverse((m) => {
     if (!m.isMesh || !GROUND.includes(m.material.name)) return;
     ground.push(m);
-    if (m.material.name === `concrete:${palette.roseGrey}`) kerbs.push(m);
+    if (m.material.name === KERB) kerbs.push(m);
   });
   const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0);
   const top = (x, z) => { ray.set(new THREE.Vector3(x, 5, z), down); return ray.intersectObjects(ground, false)[0]; }; // the highest kerb, paving or verge there
@@ -185,7 +185,7 @@ for (const name of ['sim-v3-seed7-t288.json.gz', 'sim-v3-seed3-t288.json.gz']) {
         if (!vs.some(([x, , z]) => Math.abs(x - kerb) < 8 && z > u0 - 6 && z < u1 + 6)) continue;
         const inApron = vs.find(([x, , z]) => insideRing(apron, x, z) && edge(apron, x, z) > 0.01 && !(insideRing(notch, x, z)));
         if (inApron) wrong.push(`${m.material.name} at ${inApron.map((c) => c.toFixed(2))}`);
-        if (m.material.name === `concrete:${palette.roseGrey}` && m.rotation.y && vs.every(([x]) => band(x)) && !vs.every(([x, , z]) => Math.abs(fromWall(x, z)) < 0.5)) {
+        if (m.material.name === KERB && m.rotation.y && vs.every(([x]) => band(x)) && !vs.every(([x, , z]) => Math.abs(fromWall(x, z)) < 0.5)) {
           const turn = ((m.rotation.y % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2);
           if (Math.min(turn, Math.PI / 2 - turn) > 0.01) wrong.push(`kerb at a slant at ${m.position.toArray().map((c) => c.toFixed(2))}`);
         }
@@ -198,7 +198,7 @@ for (const name of ['sim-v3-seed7-t288.json.gz', 'sim-v3-seed3-t288.json.gz']) {
       const wrong = [];
       for (const [u, out] of [end]) for (let x = Math.min(kerb, back) + 0.05; x < Math.max(kerb, back) - 0.05; x += 0.25) {
         const end = top(x, u + out * 0.17), past = top(x, u + out * 1);
-        if (end?.object.material.name !== `concrete:${palette.roseGrey}` || Math.abs(end.point.y - 0.22) > 0.01) wrong.push(`no kerb across the end at ${x.toFixed(2)}, ${(u + out * 0.17).toFixed(2)}`);
+        if (end?.object.material.name !== KERB || Math.abs(end.point.y - 0.22) > 0.01) wrong.push(`no kerb across the end at ${x.toFixed(2)}, ${(u + out * 0.17).toFixed(2)}`);
         if (!past || past.point.y < 0.17) wrong.push(`no paving past the end at ${x.toFixed(2)}, ${(u + out).toFixed(2)}`);
       }
       assert.deepEqual(wrong.slice(0, 8), []);

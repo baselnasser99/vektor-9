@@ -23,7 +23,7 @@ const tag = (name) => mats.get(name) ?? mats.set(name, Object.assign(new THREE.M
 const model = () => { const g = new THREE.Group(), d = new THREE.Group(); d.name = 'detail'; g.add(d); return g; };
 const kit = new Proxy({}, { get: (_, k) => (k === 'model' ? model : k === 'foldDetail' ? (g) => g : (...a) => tag(`${String(k)}:${a[0]}`)) });
 
-const EPS = 0.05, CURB = `concrete:${palette.roseGrey}`, PAVED = new Set([CURB, `concrete:${palette.slate}`]);
+const EPS = 0.05, CURB = `kerb:${palette.roseGrey}`, PAVED = new Set([CURB, `paving:${palette.slate}`, `paving:${palette.roseGrey}`]);
 
 // Every stub: its corridor L, the axis it runs along, the walk W it meets, the car street C at its other end, d (from
 // W toward C along the axis), and its roadway as [v0, v1] along (W's far kerb line to C's kerb line) and L.c +- R.
