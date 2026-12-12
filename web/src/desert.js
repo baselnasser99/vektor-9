@@ -17,6 +17,7 @@ import { radialTexture } from './textures.js';
 import { glslColor } from './atmosphere.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HIGH, interchangeLanes } from './interchange.js';
+import { worldSurface } from './materials.js';
 import { ARM, BOOTHS, HALF, STOP, eastGate, gateMats, lanePaint, reflectors } from './gateway.js';
 import { parapetGeometry } from './parapets.js';
 import { MESAS, SEA, gate, heightmap, heights } from './landform.js';
@@ -42,15 +43,23 @@ export function buildDesert(kit, edge, lines, onFrame, layout, warp = (x, z, out
   // it only then), the young link down from it to the open city (streets.js roadNet sets layout.gateRoad when it
   // opens the link's lanes).
   const ramp = layout?.gateRoad && linkRamp(edge, layout.gateRoad.from);
+  const built = root.children.length, stones = new THREE.Group(); // rocks and scrub, kept clear of everything built (clearStones)
   highways(kit, root, edge, height, ramp);
   if (ramp) youngLink(kit, root, layout.gateRoad, ramp);
-  wastes(kit, root, edge, height, rand);
-  if (extent) closedScrub(kit, root, layout);
+  const roads = root.children.slice(built);
+  wastes(kit, root, stones, edge, height, rand);
+  if (extent) closedScrub(kit, stones, layout);
   pylons(kit, root, edge, height);
+  const posts = root.children.length;
   outposts(kit, root, height);
-  if (layout) root.add(interchangeSite(kit, layout, height)); // the interchange's land, a building site until it carries cars
-  if (edgeInfo && layout) root.add(buildEdge(kit, layout, height, edgeInfo)); // the growing edge and the outskirts (city.js buildCity's edgeInfo)
+  const clear = [...roads, ...root.children.slice(posts)];
+  if (layout) clear.push(root.add(interchangeSite(kit, layout, height)).children.at(-1)); // the interchange's land, a building site until it carries cars
+  if (edgeInfo && layout) clear.push(root.add(buildEdge(kit, layout, height, edgeInfo)).children.at(-1)); // the growing edge and the outskirts (city.js buildCity's edgeInfo)
+  const kept = clearStones(stones, clear);
+  root.add(stones);
   const merged = mergeByMaterial(root);
+  merged.userData.stones = kept; // for the tests
+  merged.userData.keepClear = footprints(clear);
   merged.add(water); // its own shader: never merged
   merged.userData.checkpoints = ['east']; // the one checkpoint, on the bridge (the tests)
   return merged;
@@ -194,8 +203,12 @@ function ground(kit, root, edge, height, city = null) {
     c.lerp(glow, glowShare(d, fall));
     return c.lerp(warm, 0.45 * steep * ease(edge + 900, edge + 250, r)).multiplyScalar(LAND); // rock faces the city's glow reaches: the rim reads from afar
   };
-  const mat = kit.concrete(palette.glare).clone();
+  // Its own world-space material, 5 times the concrete's tiles, with bands and washes (materials.js worldSurface). Not a
+  // clone of kit.concrete: a clone keeps no onBeforeCompile, so the map fell back to the plane's 20 m UVs and repeated.
+  const mat = worldSurface(new THREE.MeshStandardMaterial({ map: kit.concrete(palette.glare).map, color: palette.glare, roughness: 0.95, metalness: 0 }),
+    false, { scale: 5, land: true });
   mat.vertexColors = true;
+  mat.name = `ground:${palette.glare}`; // the tests find it by name
   const H = Math.ceil(edge / RINGS[0][0] + 1) * RINGS[0][0]; // the first ring's inner edge, just past the ring road
   RINGS.forEach(([step, R], k) => part(root, ring(step, R, k ? RINGS[k - 1][1] : H, RINGS[k + 1]?.[0], height, colour), mat));
   if (city) part(root, patch(city, H, height, colour), mat);
@@ -341,26 +354,29 @@ function sandDrifts(root, edge, rand, open) {
 // from its own generator, so a block's stones stay put until it opens and take nothing from the others'. None on the
 // young link (gateRoad): those are left out after they are drawn, so the rest stay where they were.
 function closedScrub(kit, root, { cross, openBlock, gateRoad }) {
-  const rock = kit.concrete(palette.charcoal), dust = kit.concrete(palette.nightSand), stone = mergeVertices(new THREE.DodecahedronGeometry(1, 0), 1e-6);
+  const [rock, dust] = [kit.concrete(palette.slate), kit.concrete(palette.roseGrey)], scrub = kit.concrete(palette.wornGunmetal);
+  const stone = mergeVertices(new THREE.DodecahedronGeometry(1, 0), 1e-6);
   const nb = cross.length - 1, y = -0.12; // the desert's ground (ground)
   const off = (m) => gateRoad && m.position.x > gateRoad.from - 8 && Math.abs(m.position.z) < LINK + 8 && m.removeFromParent(); // a boulder's 5 m across at most
   for (let a = 0; a < nb; a++) for (let b = 0; b < nb; b++) {
     if (openBlock(a, b)) continue;
     const rand = rng(9100 + a * 97 + b * 13), [x0, x1, z0, z1] = [cross[a].c, cross[a + 1].c, cross[b].c, cross[b + 1].c];
     const at = () => [x0 + 4 + rand() * (x1 - x0 - 8), z0 + 4 + rand() * (z1 - z0 - 8)];
-    for (let k = 0; k < 3; k++) { // boulders, in twos and threes
+    for (let k = 0; k < 3; k++) { // boulders, in twos to fours
       const [x, z] = at();
-      for (let j = 0; j < 1 + Math.floor(rand() * 3); j++) {
+      for (let j = 0; j < 2 + Math.floor(rand() * 3); j++) {
         const r = 0.5 + rand() ** 3 * 2.5, m = part(root, stone, rand() < 0.6 ? rock : dust, x + j * r * 1.4, y + r * 0.25, z + (rand() - 0.5) * r * 2);
         m.scale.set(r, r * (0.45 + rand() * 0.4), r * (0.7 + rand() * 0.6));
         m.rotation.set(rand(), rand() * Math.PI, rand());
+        m.userData.stone = { kind: 'rock', outcrop: `c${a},${b},${k}` };
         off(m);
       }
     }
     for (let k = 0; k < 10; k++) { // dry scrub, low and flat
-      const [x, z] = at(), m = part(root, stone, rock, x, y + 0.15, z);
+      const [x, z] = at(), m = part(root, stone, scrub, x, y + 0.15, z);
       m.scale.set(0.8 + rand(), 0.35, 0.8 + rand());
       m.castShadow = false;
+      m.userData.stone = { kind: 'scrub' };
       off(m);
     }
   }
@@ -444,8 +460,8 @@ function youngLink(kit, root, { from, stop }, ramp) {
 // few scrapyards on the plateau, tyre piles, drums, half-buried containers (some washed up on the bay's shore), and
 // the odd barrel fire. Placed by slope: never on a cliff face or in the water, boulders gathering where the ground
 // tilts (the talus under the rim, the badlands' risers). Everything sits low and a little sunk into the ground.
-function wastes(kit, root, edge, height, rand) {
-  const rock = kit.concrete(palette.charcoal), dust = kit.concrete(palette.nightSand), rust = kit.mat('rusty_painted_metal', palette.slate);
+function wastes(kit, root, stones, edge, height, rand) {
+  const rust = kit.mat('rusty_painted_metal', palette.slate);
   const hulls = [palette.gunmetal, palette.brick, palette.slate, palette.roseGrey].map((c) => kit.mat('rusty_painted_metal', c));
   const tyre = kit.steel(palette.charcoal, 0.9), container = kit.mat('rusty_corrugated_iron', palette.brick);
   // The stone with its corners shared (61 vertices, not 108): the same stone for less vertex work, thousands of times.
@@ -480,18 +496,13 @@ function wastes(kit, root, edge, height, rand) {
     return g;
   };
 
-  for (let k = 0; k < 1100; k++) { // boulders, often in clusters of two or three
-    const [x, y, z] = spot(rand() ** 1.6 * 1250, 1);
-    for (let j = 0; j < 1 + Math.floor(rand() * 3); j++) {
-      const r = 0.6 + rand() ** 3 * 5, m = part(root, stone, rand() < 0.6 ? rock : dust, x + j * r * 1.4, y + r * 0.25, z + (rand() - 0.5) * r * 2);
-      m.scale.set(r, r * (0.45 + rand() * 0.4), r * (0.7 + rand() * 0.6));
-      m.rotation.set(rand(), rand() * Math.PI, rand());
-    }
-  }
-  for (let k = 0; k < 1600; k++) { // dry scrub, low and flat
-    const [x, y, z] = spot(rand() ** 1.5 * 700), m = part(root, stone, rock, x, y + 0.15, z);
+  outcrops(kit, stones, stone, spot, height, rand);
+  const scrub = kit.concrete(palette.wornGunmetal);
+  for (let k = 0; k < 600; k++) { // dry scrub, low and flat
+    const [x, y, z] = spot(rand() ** 1.5 * 700), m = part(stones, stone, scrub, x, y + 0.15, z);
     m.scale.set(0.8 + rand(), 0.35, 0.8 + rand());
     m.castShadow = false;
+    m.userData.stone = { kind: 'scrub' };
   }
   for (let k = 0; k < 220; k++) { // abandoned cars, strewn over the plateau
     const at = spot(rand() ** 1.5 * 480), g = new THREE.Group();
@@ -523,6 +534,64 @@ function wastes(kit, root, edge, height, rand) {
     glow.scale.setScalar(5);
     root.add(glow);
   }
+}
+
+// Rocks in outcrops and scree, not single dots: about 320 clusters, more where the ground tilts, each two to four big
+// stones half sunk into the ground with smaller ones spilling downhill, in the land's rock tones (lit faces readable),
+// thinning outward; none on the +x road's corridor.
+export const ROCK_TONES = ['slate', 'roseGrey', 'weatheredTitanium'];
+function outcrops(kit, root, stone, spot, height, rand) {
+  const tones = ROCK_TONES.map((c) => kit.concrete(palette[c]));
+  for (let k = 0; k < 320; k++) {
+    const [x, , z] = spot(rand() ** 1.7 * 1250, 1), tone = pick(rand, tones), big = 1.5 + rand() * 4.5;
+    const down = Math.atan2(height(x, z - 4) - height(x, z + 4), height(x - 4, z) - height(x + 4, z)); // downhill
+    const n = 4 + Math.floor(rand() * 10);
+    for (let j = 0; j < n; j++) {
+      const lead = j < 2 + rand() * 2, a = down + (rand() - 0.5) * (lead ? 6 : 1.6), d = lead ? rand() * big : big + rand() ** 0.7 * big * 4;
+      const r = lead ? big * (0.6 + rand() * 0.5) : 0.25 + rand() ** 2 * big * 0.45, [px, pz] = [x + Math.cos(a) * d, z + Math.sin(a) * d];
+      const tilt = [rand(), rand() * Math.PI, rand()], shape = [0.5 + rand() * 0.45, 0.7 + rand() * 0.6], m2 = lead ? tone : pick(rand, tones);
+      if (px > 0 && Math.abs(pz) < ROAD) continue; // the +x road's corridor (its draws made, so the rest stay put)
+      const m = part(root, stone, m2, px, height(px, pz) - r * 0.25, pz);
+      m.scale.set(r, r * shape[0], r * shape[1]);
+      m.rotation.set(...tilt);
+      m.userData.stone = { kind: 'rock', outcrop: `w${k}` };
+    }
+  }
+}
+
+// Every rock and scrub over the footprint of something built round it (the bridge and its roads, the young link, the
+// outposts, the interchange site, the edge's yards and tracks: their meshes' ground plans on a 2 m grid, `pad` m
+// wider) is taken out, and so is any outcrop left with a single rock. Returns what stays: { x, z, r, kind, outcrop,
+// material } (for the tests).
+const CELL = 2;
+export function footprints(groups, pad = 1) {
+  const cells = new Set(), box = new THREE.Box3();
+  for (const g of groups) {
+    g.updateMatrixWorld(true);
+    g.traverse((m) => {
+      if (!m.isMesh && !m.isInstancedMesh) return;
+      box.setFromObject(m);
+      if (box.isEmpty() || box.max.x - box.min.x > 3000) return; // the bay's sheet, never a footprint
+      for (let i = Math.floor((box.min.x - pad) / CELL); i <= Math.floor((box.max.x + pad) / CELL); i++)
+        for (let j = Math.floor((box.min.z - pad) / CELL); j <= Math.floor((box.max.z + pad) / CELL); j++) cells.add(`${i},${j}`);
+    });
+  }
+  return cells;
+}
+export const onFootprint = (cells, x, z, r) => {
+  for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++)
+    for (let j = Math.floor((z - r) / CELL); j <= Math.floor((z + r) / CELL); j++) if (cells.has(`${i},${j}`)) return true;
+  return false;
+};
+function clearStones(stones, groups) {
+  const cells = footprints(groups), rocks = new Map();
+  for (const m of [...stones.children]) {
+    const r = Math.max(m.scale.x, m.scale.z);
+    if (onFootprint(cells, m.position.x, m.position.z, r)) m.removeFromParent();
+    else if (m.userData.stone.outcrop) (rocks.get(m.userData.stone.outcrop) ?? rocks.set(m.userData.stone.outcrop, []).get(m.userData.stone.outcrop)).push(m);
+  }
+  for (const list of rocks.values()) if (list.length < 2) list.forEach((m) => m.removeFromParent());
+  return stones.children.map((m) => ({ x: m.position.x, z: m.position.z, r: Math.max(m.scale.x, m.scale.z), ...m.userData.stone, material: m.material.name }));
 }
 
 // A line of dead power pylons walking off across the badlands below the rim (+x, +z), cables sagging between them.

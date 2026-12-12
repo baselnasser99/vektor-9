@@ -198,7 +198,11 @@ const f1 = (v) => v.toFixed(1);
 // Metal panel walls (every non-glass facade but the old town's): metalness and roughness (per panel, from-to), and how
 // much more of the environment the panels take than the concrete did, so walls read no darker than it at night.
 export const PANEL = { metal: 0.45, rough: [0.3, 0.45], env: 3.5 };
-export function worldSurface(m, facade = false) {
+// scale multiplies every tile (the desert's ground: 5); land adds, as brightness on the ground's own tones, dune bands
+// about 240 m apart bent by a slow noise, darker gravel washes, lighter sand drifts, near wind ripples and a second
+// sample 31 m across turned 65 degrees.
+export function worldSurface(m, facade = false, { scale = 1, land = false } = {}) {
+  const T = { fine: SURF_TILES.fine * scale, mirror: SURF_TILES.mirror * scale, macro: SURF_TILES.macro * scale };
   const panels = facade && m.userData.facade !== 'old', g = (v) => v.toFixed(2); // the old town keeps its brick and concrete
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey();
   m.onBeforeCompile = (shader, renderer) => {
@@ -226,10 +230,10 @@ export function worldSurface(m, facade = false) {
         vec3 sShade(sampler2D tex, vec2 p, vec2 dx, vec2 dy, float mean) { // tex: the map, declared only after this
           const mat2 turn = mat2(0.8, -0.6, 0.6, 0.8); // 37 degrees
           vec2 m = vec2(-1.0, 1.0); // mirrored: the canvas's streaks stay upright
-          vec3 fine = 0.5 * (textureGrad(tex, p / ${f1(SURF_TILES.fine)}, dx / ${f1(SURF_TILES.fine)}, dy / ${f1(SURF_TILES.fine)}).rgb
-            + textureGrad(tex, m * p / ${f1(SURF_TILES.mirror)} + 0.5, m * dx / ${f1(SURF_TILES.mirror)}, m * dy / ${f1(SURF_TILES.mirror)}).rgb);
+          vec3 fine = 0.5 * (textureGrad(tex, p / ${f1(T.fine)}, dx / ${f1(T.fine)}, dy / ${f1(T.fine)}).rgb
+            + textureGrad(tex, m * p / ${f1(T.mirror)} + 0.5, m * dx / ${f1(T.mirror)}, m * dy / ${f1(T.mirror)}).rgb);
           // blurred (lod 3): sharp, its streaks would draw slanted lines
-          float macro = sLum(textureLod(tex, turn * p / ${f1(SURF_TILES.macro)} + 0.31, 3.0).rgb) / mean;
+          float macro = sLum(textureLod(tex, turn * p / ${f1(T.macro)} + 0.31, 3.0).rgb) / mean;
           return fine * clamp(1.0 + (macro - 1.0) * 2.5, 0.6, 1.4);
         }`)
       .replace('#include <map_fragment>', `
@@ -245,7 +249,17 @@ export function worldSurface(m, facade = false) {
           else if (sW < 0.001) sTex = sShade(map, sZ, sZdx, sZdy, sMean);
           else sTex = mix(sShade(map, sZ, sZdx, sZdy, sMean), sShade(map, sX, sXdx, sXdy, sMean), sW);
         }
-        sTex *= 0.9 + 0.2 * ${facade ? 'sHash(vec2(vFB, 3.1))' : 'sNoise(vSW.xz / 40.0)'};
+        sTex *= 0.9 + 0.2 * ${facade ? 'sHash(vec2(vFB, 3.1))' : `sNoise(vSW.xz / ${f1(40 * scale)})`};
+        ${land ? `{
+          vec2 q = vSW.xz;
+          const mat2 turn2 = mat2(0.42, -0.91, 0.91, 0.42);
+          vec2 q2 = turn2 * q / 31.0;
+          float second = sLum(textureGrad(map, q2, dFdx(q2), dFdy(q2)).rgb) / sMean;
+          float dune = sin(dot(q, vec2(0.6, 0.8)) / 38.0 + 6.0 * sNoise(q / 260.0));
+          float wash = smoothstep(0.58, 0.78, sNoise(q / 420.0 + 7.3)), drift = smoothstep(0.6, 0.82, sNoise(q / 180.0 + 3.1));
+          float rip = sin(dot(q, vec2(0.6, 0.8)) / 0.35 + 3.0 * sNoise(q / 9.0)) * (1.0 - smoothstep(0.05, 0.4, length(fwidth(q))));
+          sTex *= mix(1.0, second, 0.55) * (1.0 + 0.2 * dune) * (1.0 - 0.38 * wash) * (1.0 + 0.28 * drift) * (1.0 + 0.07 * rip);
+        }` : ''}
         ${panels ? `// metal panels 3 m wide and a storey tall, a dark joint between (faded out far away), each panel its own
         // sheen; their colour the concrete's average (its last mip), so with the wall's tone the wall keeps today's colour
         vec2 sPanelUv = vec2(vFU / 3.0, vSW.y / ${f1(F)}), sCell = floor(sPanelUv);
@@ -266,7 +280,7 @@ export function worldSurface(m, facade = false) {
           radiance *= mix(${g(PANEL.env)}, 1.0, fShine);
         #endif`);
   };
-  m.customProgramCacheKey = () => `${prevKey}:world${panels ? ':panels' : ''}`;
+  m.customProgramCacheKey = () => `${prevKey}:world${panels ? ':panels' : ''}${scale !== 1 ? `:s${scale}` : ''}${land ? ':land' : ''}`;
   return m;
 }
 
