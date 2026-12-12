@@ -1018,7 +1018,7 @@ function park(kit, root, layout, snap) {
       const x = cx + (rand() - 0.5) * 12, z = cz + (rand() - 0.5) * 12, tall = 3 + rand() * 6, bright = rand() < 0.2;
       for (const h of [tall, tall * 0.6, 2.4]) { // as tall as it fits, down to a shrub
         if (!room(x, z, h)) continue;
-        tree(kit, root, x, z, h, bright ? palette.teal : palette.mistTeal);
+        tree(kit, root, x, z, h, bright ? palette.teal : palette.mistTeal, 'broad', false); // bare in the grass
         break;
       }
     }

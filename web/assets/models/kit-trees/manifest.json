@@ -1,0 +1,24 @@
+{
+ "blender": "5.2.5 LTS",
+ "made_by": "tools/blender/street_trees.py (tools/blender/detail.py)",
+ "sha256": {
+  "broad.bin": "2e839d36dd386da36d38adea9268fb401901073ca4f769dff69905cab581f092",
+  "broad.gltf": "1d23f8e7d4799e5ec268de71197385810e22345dc7d5ca77ac7d4005ceefa808",
+  "broad_far.bin": "b764dfbd89da920edc4c010d01aa93440ee061df502d9c20a78ec9d2515d1e14",
+  "broad_far.gltf": "3000f31b28bcc14243fb9128ea1510f45de5f17ed09261ddb88f11e6f41f62c8",
+  "columnar.bin": "12df46f685a503090a600323d5828197a8fb06a2b97ed99aa6cab250e0016878",
+  "columnar.gltf": "c6dd012694519369abc6091eb950a31a7f7ed47229f5020b5ebbd83b95cab000",
+  "columnar_far.bin": "c25c93a97079af455b287c58da9da1744bf2616f40ffbf75f15888389d072cec",
+  "columnar_far.gltf": "929f2aa97f4b34d0a31fcec99106868d9c034b82c2d43b936c96ac39c2733477",
+  "planter_box.bin": "14692016280f18813ae66a4a387ce90922b9a902945c2b02ad68f0bd78f922d4",
+  "planter_box.gltf": "eb060d7958cc29d140a70dafa6e9e655cebda550bacea05f0944858ac9ec9882",
+  "planter_ring.bin": "b1738f55926dd1d74f8e5eacfd6438653a64da8111f66301927308c26cd8297d",
+  "planter_ring.gltf": "21f5530317d22eeb51bbf98e71e0b681c437affbe315908b223328de74322ae1",
+  "planter_round.bin": "e43750bfbed91d3e9ab89bca05f74a43673b857b01deced1a0e4567c3c53e91c",
+  "planter_round.gltf": "afa8f9393cf621c7baec2c6191b6f6dd84a39ebf4bf3845790c5c412a72df1f9",
+  "umbrella.bin": "e438c4d402f97d65e3d165bfe2352bf319b9c8fff60549956ae3600e331a8fc6",
+  "umbrella.gltf": "a1cb680ae7215689b729cf75fcb973409000e2d1437d68363af25a2ee01cdfb1",
+  "umbrella_far.bin": "b65fa525ce71232ba819dd57caa1759c1d709cb4dc72b7839c136e96f98f60fd",
+  "umbrella_far.gltf": "a1702ab812670f03f43840f46f252872b27ba4235e5053a0d5d57312540bd180"
+ }
+}

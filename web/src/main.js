@@ -6,6 +6,7 @@ import { loadKit } from './materials.js';
 import { facadeClock, facadePop, popTexture } from './facade.js';
 import { ROOFTECH } from './rooftech.js';
 import { KIT_DETAIL, KIT_LAMPS, KIT_PLANT, KIT_WORKS } from './parts.js';
+import { KIT_TREES } from './trees.js';
 import { HQ_MODELS } from './headquarters.js';
 import { towerModel } from './landmarks.js';
 import { landmarkStage } from './stages.js';
@@ -55,7 +56,7 @@ const kit = await loadKit(renderer, [...ROOFTECH, ...HQ_MODELS, towerModel(landm
   'corp_pylon', 'corp_band', 'corp_crown', 'holo_roof', 'holo_wall', 'flagship_extension', 'flagship_lift', 'flagship_lift_top',
   'flagship_armor', 'flagship_crown', 'flagship_ad', 'flagship_conduit', 'flagship_vent',
   'prop_vending', 'prop_sign', 'prop_cabinet', 'prop_camera', 'prop_locker', 'prop_utility', 'ix_gantry', 'ix_wall', 'ix_depot', 'ix_stock', 'ix_monument',
-  ...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS]);
+  ...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS, ...KIT_TREES]);
 facadeClock(((snap.tick * 5) / 60) % 24, onFrame); // ticks are 5 minutes; room lights follow the hour
 facadePop(popTexture(snap, layout)); // and each block's residents
 const { edgeInfo, city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors, stages, gateRoad, expressway } = buildCity(kit, snap);
@@ -63,6 +64,11 @@ console.info(`landmarks: tower stage ${stages.tower}, headquarters stage ${stage
 // Small building parts (balconies, rooftop plant, pipes) only near the camera: one group per sector.
 const DETAIL = 400; // metres from a sector's centre
 scene.add(...details.map((d) => d.group));
+if (city.userData.trees) { // each tree near or far, from the first frame on (?bench renders before any frame hook)
+  const lod = () => city.userData.trees.userData.lod(camera.position);
+  lod();
+  onFrame(lod);
+}
 onFrame(() => {
   const { x, y, z } = camera.position;
   for (const { group, at } of details) group.visible = (x - at[0]) ** 2 + y * y * 0.5 + (z - at[1]) ** 2 < DETAIL * DETAIL;

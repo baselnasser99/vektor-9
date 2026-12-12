@@ -7,6 +7,7 @@ import { construction, court, courtPlan, emptyLot, lotPlan, lotSeed, storefront 
 import { market } from './market.js';
 import { building, familyOf, massingVariant } from './families.js';
 import { mergeByMaterial } from './merge.js';
+import { treeField } from './trees.js';
 import { LOOK_STEP, VARIANT_STEP, facadeVariant, lightingIdentity } from './facade.js';
 import { buildStreets, carriesInterchange } from './streets.js';
 import { exoframe, flagship, retrofit, roofworks } from './landmarks.js';
@@ -365,6 +366,9 @@ export function buildCity(kit, snap) {
     first.renderOrder = -1;
     city.add(first);
   }
+  const trees = treeField(kit, root); // every street, plaza and park tree (trees.js), instanced
+  if (trees) city.add(trees);
+  city.userData.trees = trees;
   const details = city.userData.lods.map((g) => ({ group: g, at: detail.get(g.userData.lod) }));
   return { edgeInfo, city, details, warp, rail, hub: streets.hub, roads: streets.roads, parked, lines: streets.lines, edge: streets.hi,
     benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, crowns: crowned, stages,

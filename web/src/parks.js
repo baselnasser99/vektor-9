@@ -292,7 +292,7 @@ export function parks(kit, root, plan) {
       if (on) part(root, new THREE.CircleGeometry(3.5, 20), pools, head.x, LAWN + 0.09, head.z).rotation.x = -Math.PI / 2; // its pool on the path
     }
     for (const [x, z, tall, leaf] of a.trees) {
-      tree(kit, root, x, z, tall, leaf);
+      tree(kit, root, x, z, tall, leaf, (Math.round(x) * 7 + Math.round(z) * 13) % 5 === 0 ? 'umbrella' : 'broad', false); // bare in the grass
       root.children.at(-1).position.y = LAWN;
     }
     for (const { axis, c, v, R, table: raised } of a.crossings) {

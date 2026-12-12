@@ -55,7 +55,7 @@ export function buildStreets(kit, layout, root) {
       else if (g.kind === 'none') { // paved over, kerb to kerb of the streets at its ends
         const [a, b] = [g.a + kerbOf(g.l0), g.b - kerbOf(g.l1)];
         lay(ctx, s, b - a, 0.18, 2 * kerbOf(s), kit.paving(palette.slate), (a + b) / 2, 0, 0.09);
-        if (!layout.cut(s.line, s.axis, (a + b) / 2)) for (const f of [0.3, 0.7]) tree(kit, root, ...spot(s, a + f * (b - a), 0), 5.5); // a built-over stretch (T-junctions): a pocket square
+        if (!layout.cut(s.line, s.axis, (a + b) / 2)) for (const f of [0.3, 0.7]) tree(kit, root, ...spot(s, a + f * (b - a), 0), 5.5, undefined, 'broad'); // a built-over stretch (T-junctions): a pocket square
       }
       else if (stub(ctx, s, g)) closure(ctx, s, g);
       else road(ctx, g.kind === s.kind ? s : { ...s, kind: g.kind }, g); // the boulevard's avenue stretches
@@ -311,7 +311,7 @@ function block(ctx, s, a, b, l0, l1) {
         const bo = v + 3 * BAY + 2.5; // the build-out: paving out to the bays' edge, kerbed, with a tree
         lay(ctx, s, 5, 0.18, R - edge, paving, bo, side * mid, 0.09);
         lay(ctx, s, 5, 0.22, 0.35, curb, bo, side * (edge + 0.175), 0.11);
-        tree(kit, root, ...spot(s, bo, side * mid), 5.5);
+        tree(kit, root, ...spot(s, bo, side * mid), 5.5, undefined, 'broad');
         v += 3 * BAY + 5;
       }
     }
@@ -496,7 +496,7 @@ function medianStrip(ctx, s, inner, l0, l1) {
   if (ix) strip(a, lifted + 0.3, medianHalf(ctx, s, s.kind, l0), true, false); // into the wide strip's nose
   strip(lifted, b, inner, !shut(l0), !shut(l1));
   const bare = (v) => layout.expressway && Math.abs(s.c - plan(layout).z0) < 1 && v > plan(layout).west.c && v < plan(layout).x0; // under the median ramps
-  for (let v = a + 10; v < b - 8; v += s.kind === 'avenue' ? 14 : 28) if (!bare(v)) tree(kit, root, ...spot(s, v, 0), 6, palette.mistTeal); // the avenue's wide median: a closer row
+  for (let v = a + 10; v < b - 8; v += s.kind === 'avenue' ? 14 : 28) if (!bare(v)) tree(kit, root, ...spot(s, v, 0), 6, palette.mistTeal, 'broad'); // the avenue's wide median: a closer row
   for (const [l, dir] of [[l0, 1], [l1, -1]]) { // the zebras at this stretch's two ends
     if (round(ctx, s, l) || !hasZebra(ctx.layout, s.axis, s.line, l, dir)) continue;
     const r = medianHalf(ctx, s, s.kind, l);
@@ -529,7 +529,7 @@ function walk(ctx, s, g, pave) {
     // Every choice is drawn even where the food street is, so the rest of the planting stays as it was.
     const side = rand() < 0.5 ? -1 : 1, isTree = rand() < 0.6, h = isTree ? 5 + rand() * 2 : 0, seat = rand() < 0.5;
     if (v + 4 > f0 && v - 2 < f1) continue;
-    if (isTree) tree(kit, ctx.root, ...spot(s, v, side * 2), h);
+    if (isTree) tree(kit, ctx.root, ...spot(s, v, side * 2), h, undefined, 'columnar');
     else lay(ctx, s, 2.4, 0.6, 1.2, planter, v, side * 2, 0.48, 1);
     if (seat) {
       lay(ctx, s, 1.8, 0.45, 0.5, bench, v + 3, -side * 2.2, 0.4, 1);
@@ -745,7 +745,7 @@ function plaza({ kit, root, paint, layout }, hub) {
       const kerb = part(root, box(Math.hypot(x1 - x0, z1 - z0) + 0.1, 0.22, 0.35, 0), curb, c + (x0 + x1) / 2, 0.11, c + (z0 + z1) / 2);
       kerb.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
     }
-    for (const [x, z] of [[far - 6, far - 6], [far - 6, far - 16], [far - 16, far - 6]]) tree(kit, root, c + sx * x, c + sz * z, 7);
+    for (const [x, z] of [[far - 6, far - 6], [far - 6, far - 16], [far - 16, far - 6]]) tree(kit, root, c + sx * x, c + sz * z, 7, undefined, 'umbrella');
   }
   telecomTower(kit, root, c, 0.4, c, layout.towerStage); // its stage (city.js; none: complete)
 }
