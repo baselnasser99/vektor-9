@@ -4,6 +4,8 @@
 
 Detail parts for plants come from the Blender detail kit, see [ADR-0020](0020-blender-detail-kit.md).
 
+The plant's large parts come from a Blender kit since 2026-12-12, see [ADR-0023](0023-power-plants-from-a-blender-kit.md).
+
 ## Context
 Since 2026-11-05 every plant tile drew one Blender model, SECTOR 07 (`tools/blender/power_plant.py`, ADR-0005 update). Three things counted against it:
 

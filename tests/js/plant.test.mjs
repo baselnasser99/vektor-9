@@ -1,4 +1,4 @@
-// The power plants built in code (web/src/plant.js, ADR-0018): the same tile builds the same plant, the frozen v4
+// The power plants (web/src/plant.js, from the plant kit since ADR-0023; layouts from ADR-0018): the same tile builds the same plant, the frozen v4
 // seed-7 snapshot gets every layout, and a blacked-out plant has no lit material. Its geometry is checked in
 // mesh_geometry.test.mjs.
 import { test } from 'node:test';
@@ -29,7 +29,7 @@ function hash(g) {
 }
 const lights = (g) => {
   const out = new Set();
-  g.traverse((m) => m.isMesh && /^(glow|sign|warning):/.test(m.material.name) && out.add(m.material.name.split(':')[0]));
+  g.traverse((m) => m.isMesh && /^(breathe|glow|sign|warning):/.test(m.material.name) && out.add(m.material.name.split(':')[0]));
   return out;
 };
 
@@ -62,7 +62,7 @@ const variants = () => {
 
 test('a blacked-out plant has no lit material; a lit one has its glows, sign and red lamps', () => {
   for (const [name, s] of variants()) {
-    assert.deepEqual([...lights(powerPlant(kit, rng(s), true))].sort(), ['glow', 'sign', 'warning'], name);
+    assert.deepEqual([...lights(powerPlant(kit, rng(s), true))].sort(), ['breathe', 'glow', 'sign', 'warning'], name);
     assert.deepEqual([...lights(powerPlant(kit, rng(s), false))], [], name);
   }
 });
@@ -71,7 +71,15 @@ test('no lamp or glow on any plant touches the operator\'s sign, at every hall h
   for (let s = 0; s < 300; s++) {
     const g = powerPlant(kit, rng(s), true), glows = [], signs = [];
     g.updateMatrixWorld(true);
-    g.traverse((m) => m.isMesh && (m.material.name.startsWith('sign:') ? signs : m.material.name.startsWith('glow:') ? glows : []).push(new THREE.Box3().setFromObject(m)));
+    g.traverse((m) => { // each glow triangle on its own: a kit part's lit slot is one mesh spread over the part
+      if (!m.isMesh) return;
+      if (m.material.name.startsWith('sign:')) signs.push(new THREE.Box3().setFromObject(m));
+      if (!/^(breathe|glow):/.test(m.material.name)) return;
+      const p = m.geometry.attributes.position, I = m.geometry.index;
+      for (let t = 0; t < (I ? I.count : p.count); t += 3) {
+        glows.push(new THREE.Box3().setFromPoints([0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(p, I ? I.getX(t + k) : t + k).applyMatrix4(m.matrixWorld))));
+      }
+    });
     const board = signs[0].clone().expandByVector(new THREE.Vector3(0, 0, 0.25)); // the backing box behind the face, and a hand's width in front
     for (const b of glows) assert.ok(!b.intersectsBox(board), `seed ${s}: a glow at y ${b.min.y.toFixed(2)} to ${b.max.y.toFixed(2)} touches the sign`);
   }

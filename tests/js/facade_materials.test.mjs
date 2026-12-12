@@ -1,7 +1,7 @@
 // The facade materials (materials.js worldSurface, facade.js, plant.js, stage.js): metal panels on every non-glass
 // facade but the old town's, keeping the wall's tone; glass panes never metal; bright metal trims only where a builder
-// asks for one (never on signals, street furniture or the works kit); a clean power plant whose lights are where they
-// were; and the bright sky the reflection capture sees never left in the scene. Shaders are checked as text (Node has
+// asks for one (never on signals, street furniture, the works kit or a power plant); a clean power plant whose lights
+// are where the kit puts them; and the bright sky the reflection capture sees never left in the scene. Shaders are checked as text (Node has
 // no WebGL); the city and plants are built with a kit that names each material after its call.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -62,7 +62,7 @@ const empty = () => {
 };
 const kit = new Proxy({}, { get: (_, k) => (k === 'model' ? kitModel(empty) : k === 'foldDetail' ? (g) => g : (...a) => tag(`${String(k)}:${a[0]}`)) });
 
-test('trims only where a builder asks: buildings and plants, never signals, street furniture or the works kit', () => {
+test('trims only where a builder asks: buildings, never plants, signals, street furniture or the works kit', () => {
   const snap = fixture('sim-v4-seed7-t4032.json.gz'), info = console.info;
   console.info = () => {};
   let built;
@@ -82,17 +82,18 @@ test('trims only where a builder asks: buildings and plants, never signals, stre
   const plant = snap.tiles.find((t) => t.k === 'plant'), p = plantOn(kit, plant);
   let plantTrims = 0;
   p.traverse((m) => m.isMesh && m.material.name.startsWith('trim:') && plantTrims++);
-  assert.ok(trims > 1000 && plantTrims > 0, `${trims} trims in the city, ${plantTrims} on a plant`);
-  assert.deepEqual([...owners.keys()].filter((k) => k !== 'building' && k !== 'plant'), [], `trims outside buildings and plants: ${JSON.stringify([...owners])}`);
+  assert.ok(trims > 1000 && plantTrims === 0, `${trims} trims in the city, ${plantTrims} on a plant`);
+  assert.deepEqual([...owners.keys()].filter((k) => k !== 'building'), [], `trims outside buildings and plants: ${JSON.stringify([...owners])}`);
   // Signals and cars (life.js), street furniture and lots (tiles.js, streets.js, parts.js) and the works kit never ask:
-  // only the building, roof and plant builders do.
+  // only the building and roof builders do.
   const askers = readdirSync('web/src').filter((f) => f.endsWith('.js') && /\.trim\(/.test(readFileSync(`web/src/${f}`, 'utf8')));
-  assert.deepEqual(askers.sort(), ['families.js', 'plant.js', 'roofs.js']);
+  assert.deepEqual(askers.sort(), ['families.js', 'roofs.js']);
 });
 
-// Every plant light (glow, sign and red lamp) by material and world position, over every plant on the fixture: the
-// same as on main before the reskin (d0cea36).
-const LIGHTS = 'b6f04654b21987c48649ff93ad591f6ccd70da68d61e6d42aaf114a919695b5a';
+// Every plant light (breathing red, glow, sign and red lamp) by material and world position, over every plant on the
+// fixture: as the plant kit places them (ADR-0023, with its red throat, rim and ring lines; before it, the reskin kept
+// main's lights of d0cea36).
+const LIGHTS = 'a301099cb3da3689eb2f67f0633f743bedf4d39e79287b56f1d48126692f6f5a';
 test('a clean plant: no soot, rust or scorch, and its lights where they were', () => {
   const h = createHash('sha256');
   for (const t of fixture('sim-v4-seed7-t4032.json.gz').tiles.filter((t) => t.k === 'plant')) {
@@ -103,7 +104,7 @@ test('a clean plant: no soot, rust or scorch, and its lights where they were', (
       const name = m.material.name;
       assert.ok(!/rusty_|blackenedConcrete|scorched|weatheredConcrete/.test(name), `${name} on a plant`);
       assert.ok(![palette.blackenedConcrete, palette.scorched, palette.weatheredConcrete].some((c) => name.endsWith(`:${c}`)), `${name} on a plant`);
-      if (!/^(glow|sign|warning):/.test(name)) return;
+      if (!/^(breathe|glow|sign|warning):/.test(name)) return;
       const p = m.geometry.attributes.position.clone().applyMatrix4(m.matrixWorld);
       h.update(name).update(new Uint8Array(new Float32Array(p.array).buffer));
     });

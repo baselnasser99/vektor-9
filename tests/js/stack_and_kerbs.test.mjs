@@ -1,4 +1,4 @@
-// Panelled plant stacks and shells, sidewalk paving, kerb stones and drains (exchange item 033): the cladding's UVs are
+// Panelled plant stacks and shells (from the plant kit since ADR-0023), sidewalk paving, kerb stones and drains (exchange item 033): the cladding's UVs are
 // in metres (round and up), so its 1.6 m by 2.4 m panels keep their size on every stack and shell; paving and kerb
 // stones are only on the raised sidewalks and kerbs; drain grates and manholes lie on the road along car streets,
 // clear of every crossing, ramp and the bridge, and never under paving. The plant's lights in a blackout are
@@ -6,12 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { clad, powerPlant } from '../../web/src/plant.js';
+import { powerPlant } from '../../web/src/plant.js';
 import { buildStreets } from '../../web/src/streets.js';
 import { onRamp } from '../../web/src/interchange.js';
-import { cyl, rng } from '../../web/src/geometry.js';
+import { rng } from '../../web/src/geometry.js';
 import { palette } from '../../web/src/palette.js';
-import { city, fixture, kitModel } from './harness.mjs';
+import { KIT_SCENES, city, fixture, kitModel } from './harness.mjs';
 
 const mats = new Map();
 const tag = (name) => mats.get(name) ?? mats.set(name, Object.assign(new THREE.MeshStandardMaterial(), { name, emissiveMap: new THREE.Texture() })).get(name);
@@ -30,33 +30,29 @@ const span = (geo, y) => {
   return Math.max(...us) - Math.min(...us);
 };
 
-test('clad: a tapered stack\'s UVs run 2 pi r round at each end and its height up', () => {
-  const [r, h] = [0.9, 32], g = clad(cyl(r * 0.7, r, h, 20));
-  assert.ok(Math.abs(span(g, -h / 2) - 2 * Math.PI * r) < 1e-3, `bottom ${span(g, -h / 2)}`);
-  assert.ok(Math.abs(span(g, h / 2) - 2 * Math.PI * r * 0.7) < 1e-3, `top ${span(g, h / 2)}`);
-  const v = g.attributes.uv, p = g.attributes.position;
-  for (let i = 0; i < v.count; i++) assert.equal(v.getY(i), p.getY(i));
+// The plant's round shells come from the plant kit (ADR-0023): their UVs are in metres, round at each ring's own
+// radius, so the cladding's panels keep their size.
+test('the plant kit\'s round shells: UVs 2 pi r round at the foot', () => {
+  for (const name of ['cooling_tower', 'stack_flanged', 'storage_tank', 'containment']) {
+    let shell;
+    KIT_SCENES[`kit-plant/${name}`].traverse((m) => { if (m.isMesh && m.material.name === 'shell') shell = m.geometry; });
+    shell.computeBoundingBox();
+    const y = shell.boundingBox.min.y, p = shell.attributes.position;
+    let r0 = 0;
+    for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - y) < 1e-4) r0 = Math.max(r0, Math.hypot(p.getX(i), p.getZ(i)));
+    assert.ok(Math.abs(span(shell, y) - 2 * Math.PI * r0) < 0.01, `${name}: ${span(shell, y)} round, 2 pi r is ${2 * Math.PI * r0}`);
+  }
 });
 
-test('every layout: stacks and shells in the cladding, their UVs in metres', () => {
-  const clad = `cladding:${palette.weatheredTitanium}`, seen = new Set();
+test('every layout: shells and stacks in the cladding', () => {
+  const clad = `cladding:${palette.gunmetal}`, seen = new Set();
   for (let s = 0; seen.size < 3 && s < 200; s++) {
     const g = powerPlant(kit, rng(s), true), { layout } = g.userData;
     if (seen.has(layout)) continue;
     seen.add(layout);
-    let round = 0;
-    g.traverse((m) => {
-      if (!m.isMesh || m.material.name !== clad || m.parent.name === 'detail') return;
-      const geo = m.geometry, p = geo.attributes.position;
-      geo.computeBoundingBox();
-      const { min, max } = geo.boundingBox, R = Math.max(-min.x, max.x, -min.z, max.z);
-      if (max.y - min.y < 5 || R < 0.5) return; // the gantry's posts and beam
-      round++;
-      let r0 = 0; // the radius at the lowest ring
-      for (let i = 0; i < p.count; i++) if (Math.abs(p.getY(i) - min.y) < 1e-4) r0 = Math.max(r0, Math.hypot(p.getX(i), p.getZ(i)));
-      assert.ok(Math.abs(span(geo, min.y) - 2 * Math.PI * r0) < 0.01, `${layout}: ${span(geo, min.y)} round, 2 pi r is ${2 * Math.PI * r0}`);
-    });
-    assert.ok(round >= 2, `${layout}: ${round} clad stacks and shells`);
+    let n = 0;
+    g.traverse((m) => { if (m.isMesh && m.material.name === clad && m.parent.parent?.name !== 'detail') n++; });
+    assert.ok(n >= 2, `${layout}: ${n} clad parts`);
   }
   assert.equal(seen.size, 3);
 });
