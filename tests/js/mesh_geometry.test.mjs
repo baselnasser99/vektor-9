@@ -7,7 +7,7 @@
 // Blender models are empty groups but for the detail kit's real parts), the desert, the traffic with its signals and
 // the trains (instanced, their geometry as built), every detail kit part (web/assets/models/kit-detail) as exported,
 // the power plant in each of its layouts, mirrored and not, every office and luxury massing (families.js MASSINGS),
-// every skyline crown (crowns.js CROWNS) on every family that takes one,
+// every skyline crown (crowns.js CROWNS) on every family that takes one, the street ends at the built edge (ends.js),
 // and the market hall in each roof and open side, both lit and dark. Not covered, browser only or not meshes: the
 // other Blender models' own geometry, people and figures, the HQ's eye, the aircars, the sky (atmosphere.js) and
 // steam.
@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { buildCity, cityPlan } from '../../web/src/city.js';
 import { buildDesert } from '../../web/src/desert.js';
+import { buildEnds } from '../../web/src/ends.js';
 import { blockCuts, buildInterchange } from '../../web/src/interchange.js';
 import { rng } from '../../web/src/geometry.js';
 import { traffic, trains } from '../../web/src/life.js';
@@ -109,6 +110,16 @@ for (const name of ['sim-v3-seed7-t288.json.gz', 'sim-v3-seed3-t288.json.gz']) {
     });
   }
 }
+
+test('street ends (ends.js) on seed 11 at ticks 288, 864 and 1440, lit and dark: finite positions, unit normals and no zero-area triangle', () => {
+  for (const snap of fixture('sim-v8-seed11-edge.json.gz')) {
+    const { layout } = cityPlan(snap);
+    for (const on of [true, false]) {
+      const wrong = problems(mergeByMaterial(buildEnds(kit, layout, () => on)));
+      assert.deepEqual(wrong.slice(0, 20), [], `tick ${snap.tick}, ${on ? 'lit' : 'dark'}: ${wrong.length} problems`);
+    }
+  }
+});
 
 for (const [name, scene] of Object.entries(KIT_SCENES)) {
   test(`detail kit ${name}: finite positions, unit normals and no zero-area triangle`, () => {

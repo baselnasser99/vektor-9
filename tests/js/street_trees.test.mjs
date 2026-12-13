@@ -1,6 +1,6 @@
 // The tree kit (tools/blender/street_trees.py, web/assets/models/kit-trees; trees.js, parts.js tree): every tree stands
 // where main's cone tree stood (tests/fixtures/tree-positions-main.json.gz, recorded from main before the kit on four
-// frozen fixtures: x, z and height; the foot's height is not compared, since the court's and the pocket squares' trees
+// frozen fixtures: x, z and height, less the corner trees at the built edge, ends.js; the foot's height is not compared, since the court's and the pocket squares' trees
 // now stand in the kit's planter on the paving instead of on a concrete box), each species where it belongs, the
 // models within budget, every tree in exactly one of near and far, and planter light lines dark in a blackout.
 import { test } from 'node:test';
@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { buildCity, cityPlan } from '../../web/src/city.js';
+import { buildEnds } from '../../web/src/ends.js';
 import { courtPlan, court } from '../../web/src/tiles.js';
 import { rng } from '../../web/src/geometry.js';
 import { HALF } from '../../web/src/world.js';
@@ -50,7 +51,11 @@ const city = (name) => cities.get(name) ?? cities.set(name, quiet(() => {
 for (const name of Object.keys(CASES)) {
   test(`${name}: every tree where main's stood, as tall, none added or lost`, () => {
     const key = (x, z, h) => `${x.toFixed(2)} ${z.toFixed(2)} ${h.toFixed(3)}`;
-    const ours = city(name).trees.map((t) => key(t.where.x, t.where.z, t.h)).sort();
+    // The corner spots at the built edge (ends.js, after the fixture was recorded) add one tree each: left out here.
+    const ends = [];
+    buildEnds(kit, cityPlan(city(name).snap).layout).traverse((o) => o.userData.tree && ends.push(key(o.position.x, o.position.z, o.userData.tree.h)));
+    const ours = city(name).trees.map((t) => key(t.where.x, t.where.z, t.h)).filter((k) => !ends.includes(k)).sort();
+    assert.equal(city(name).trees.length - ours.length, ends.length, 'every corner tree drawn once');
     const main = MAIN[name].map(([x, , z, h]) => key(x, z, h)).sort();
     assert.equal(ours.length, main.length, 'count');
     assert.deepEqual(ours, main);

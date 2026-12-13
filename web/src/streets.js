@@ -14,6 +14,7 @@ import { CAFES, CARS, FOOD, HUB, STREETS, TILE, WARM, WIDE, pick } from './world
 import { blockCuts, groundHoles, interchangeLanes, landing, onRamp, plan, rampMarkings, underRamps } from './interchange.js';
 import { LINK, REACH, outOfTown } from './desert.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { endKerbs, innerNotches } from './ends.js';
 
 // The roads' asphalt, every driving surface (the streets, the interchange's decks, the bridge and the young link): rough,
 // not a mirror, and no metal (its texture's roughness, 0.74 to 0.80, times ROUGH: 0.87 to 0.95); main.js gives it a
@@ -91,7 +92,7 @@ function ground(root, layout, asphalt, kerbMat) {
   const open = layout.extent && openGround(layout);
   const base = open ? mergeGeometries(open.cells.map(([x0, x1, z0, z1]) => slab(x1 - x0, 0.1, z1 - z0, 8).clone().translate((x0 + x1) / 2, 0, (z0 + z1) / 2)), false)
     : slab(hi - lo, 0.1, hi - lo, 8);
-  if (open) for (const r of open.kerbs) part(root, slab(r[1] - r[0], 0.36, r[3] - r[2], 8), kerbMat, (r[0] + r[1]) / 2, 0.04, (r[2] + r[3]) / 2).userData.kerb = r; // -0.14 to 0.22
+  if (open) for (const r of endKerbs(layout, open.kerbs)) part(root, slab(r[1] - r[0], 0.36, r[3] - r[2], 8), kerbMat, (r[0] + r[1]) / 2, 0.04, (r[2] + r[3]) / 2).userData.kerb = r; // -0.14 to 0.22
   if (!holes.length) return part(root, base, asphalt, 0, -0.05, 0);
   const h = (hi - lo) / 2, cs = (hi - lo) / Math.ceil((hi - lo) / 8), snap = (v, f) => -h + f((v + h) / cs) * cs;
   let rects = holes.map((P) => ({ r: [snap(Math.min(...P.map((p) => p[0])), Math.floor), snap(Math.max(...P.map((p) => p[0])), Math.ceil), snap(Math.min(...P.map((p) => p[1])), Math.floor), snap(Math.max(...P.map((p) => p[1])), Math.ceil)], holes: [P] }));
@@ -157,7 +158,14 @@ export function openGround(layout) {
     }
     cells.push(r);
   }
-  return { cells, kerbs };
+  // An inner corner of the built area (ends.js): the crossing's square past both kerb lines in the closed block's
+  // quadrant is left out, so the closed block's corner is square at the kerb lines (and rounded by ends.js).
+  const notches = innerNotches(layout), less = (r, n) => { // rectangle r less the corner rectangle n inside it
+    if (!(n[0] < r[1] && n[1] > r[0] && n[2] < r[3] && n[3] > r[2])) return [r];
+    const zs = n[2] > r[2] + 1e-6 ? [r[0], r[1], r[2], n[2]] : [r[0], r[1], n[3], r[3]], xs = n[0] > r[0] + 1e-6 ? [r[0], n[0], n[2], n[3]] : [n[1], r[1], n[2], n[3]];
+    return [zs, xs].filter((q) => q[1] - q[0] > 1e-6 && q[3] - q[2] > 1e-6);
+  };
+  return { cells: cells.flatMap((r) => notches.reduce((rs, n) => rs.flatMap((q) => less(q, n)), [r])), kerbs };
 }
 
 // Stretches of a boundary street between the main streets crossing it, as [from, to] along it (the perimeter).
