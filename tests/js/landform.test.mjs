@@ -238,8 +238,8 @@ test('the rain: a fixed volume over the map, whatever the camera or its target',
 
 test('materials: the roads rough and not metal, a faint sheen only in rain; the water dull, not a mirror', () => {
   const made = new Map(), fake = { mat: (name, color, r) => made.get(name) ?? made.set(name, new THREE.MeshStandardMaterial({ metalness: 1, roughness: r })).get(name) };
-  // aerial_asphalt_01's roughness channel (arm.jpg, green), 5th and 95th percentiles and mean, measured.
-  const [p5, p95, mean] = [0.741, 0.804, 0.775], road = asphalt(fake);
+  // aerial_asphalt_01's roughness channel (arm.webp, green), 5th and 95th percentiles and mean, measured.
+  const [p5, p95, mean] = [0.745, 0.804, 0.776], road = asphalt(fake);
   assert.equal(road.metalness, 0, 'no metal');
   assert.ok(road.roughness * p5 >= 0.85 && road.roughness * p95 <= 0.95, `dry: ${(road.roughness * p5).toFixed(2)} to ${(road.roughness * p95).toFixed(2)}`);
   wet(fake, 0.9);

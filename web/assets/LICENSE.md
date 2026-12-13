@@ -1,8 +1,10 @@
 # Third-party assets
 
-Everything in this folder except `models/telecom_tower/` comes from [Poly Haven](https://polyhaven.com) and is released under **CC0** (public domain). Downloaded 2026-11-03 at 1k resolution, unmodified.
+Everything in this folder except `models/telecom_tower/` comes from [Poly Haven](https://polyhaven.com) and is released under **CC0** (public domain). Downloaded 2026-11-03 at 1k resolution, unmodified except as noted below.
 
 ## Textures (`textures/<name>/`: `diff` color, `nor` OpenGL normal, `arm` AO/roughness/metalness)
+
+Stored as WebP where `web/src/materials.js` `MAP_FORMAT` says so (every map except `aerial_asphalt_01` `diff` and `nor` and `metal_grate_rusty` `arm`): re-encoded from the Poly Haven 1k JPGs by `tools/assets/pack_textures.py` with gltfpack 1.3 (meshoptimizer, MIT; libwebp, BSD-3), same size and content; source JPG hashes in `textures/manifest.json`. The JPG maps are the downloads, unmodified.
 
 - `rusty_corrugated_iron`
 - `rusty_painted_metal`
