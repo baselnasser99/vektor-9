@@ -1,12 +1,14 @@
-// Street ends at the built edge (ends.js, 026 step 3), on seed 11's frozen snapshots at ticks 288, 864 and 1440
+// Street ends at the built edge (ends.js, 026 step 3: corners and turning heads; tracks and barriers), on seed 11's frozen snapshots at ticks 288, 864 and 1440
 // (sim v8, schema 7): which ends and corners there are; that no car's lane or move path comes near an outer corner's
 // curve or a turning head; which ground kerbs give way to them; that turning heads stand only on ordinary side streets;
 // that opening a block elsewhere moves none of them; and that a blackout darkens them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { HEAD, RADIUS, STEM, buildEnds, innerNotches, streetEnds } from '../../web/src/ends.js';
+import { FADE, HEAD, RADIUS, STEM, TRACK, buildEnds, buildTracks, innerNotches, streetEnds, trackPlan } from '../../web/src/ends.js';
+import { buildEdge, edgeTiles } from '../../web/src/edge.js';
 import { buildStreets, kerbOf, openGround } from '../../web/src/streets.js';
+import { palette } from '../../web/src/palette.js';
 import { city, fixture, kitModel } from './harness.mjs';
 
 const mats = new Map();
@@ -66,8 +68,7 @@ for (const snap of snaps) {
     const across = (e) => kerbs.filter((r) => (e.axis === 'x' ? r[1] - r[0] < 1 && Math.abs((r[0] + r[1]) / 2 - e.v) < 0.5 && r[2] < e.l.c + kerbOf(e.l) && r[3] > e.l.c - kerbOf(e.l)
       : r[3] - r[2] < 1 && Math.abs((r[2] + r[3]) / 2 - e.v) < 0.5 && r[0] < e.l.c + kerbOf(e.l) && r[1] > e.l.c - kerbOf(e.l)));
     for (const e of ends) {
-      if (e.type === 'side') assert.equal(across(e).length, 0, `a kerb across the head at ${e.l.c} -> ${e.v}`);
-      if (e.type === 'main') assert.ok(across(e).length > 0, `no kerb across the ${e.type} end at ${e.l.c} -> ${e.v}`);
+      if (e.type === 'side' || e.type === 'main') assert.equal(across(e).length, 0, `a kerb across the ${e.type} end at ${e.l.c} -> ${e.v}`);
     }
     for (const c of corners) {
       const [kx, kz] = [c.x + c.sx * kerbOf(c.X), c.z + c.sz * kerbOf(c.Z)], t = c.type === 'outer' ? -1 : 1;
@@ -98,6 +99,50 @@ for (const snap of snaps) {
       const [x, z] = e.axis === 'x' ? [e.v, e.l.c] : [e.l.c, e.v];
       assert.ok(!(x > 0 && Math.abs(z) < 60) && !layout.roadTiles.some(([u, v]) => Math.hypot(u - x, v - z) < 60), `an end at ${x}, ${z}`);
     }
+  });
+
+  test(`${name}: tracks only past main streets' mouths and across the ring's gaps, one lane wide, fading out 40 to 80 m on or reaching a yard beside`, () => {
+    const { ends, layout } = setup(), yards = buildEdge(kit, layout, () => 0, edgeTiles(snap, layout)).userData.yards, plan = trackPlan(layout, yards);
+    const mains = ends.filter((e) => e.type === 'main'), rings = ends.filter((e) => e.type === 'ring');
+    const id = (e) => `${e.axis} ${e.l.c} ${e.v} ${e.d}`;
+    assert.deepEqual(plan.flatMap((t) => t.ends).map(id).sort(), [...mains, ...rings].map(id).sort(), 'every main end and ring end barred once');
+    for (const t of plan) {
+      const len = Math.abs(t.to - t.from);
+      if (t.e.type === 'main' && !t.yard) assert.ok(len >= FADE[0] && len <= FADE[1], `main track ${len}`);
+      if (t.yard) assert.ok(len >= Math.abs(t.yard.gate - t.e.v) - 0.01, 'reaches the yard');
+      if (t.ends.length === 2) assert.ok(t.ends[0].type === 'ring' && t.ends[1].type === 'ring' && Math.abs(t.ends[1].v - t.to) < 1e-9, 'a ring gap end to end');
+    }
+    const g = buildTracks(kit, layout, () => 0, () => true, yards), slabs = [];
+    g.updateMatrixWorld(true);
+    g.traverse((o) => { if (o.isMesh && o.material.name === `concrete:${palette.nightSand}`) slabs.push(new THREE.Box3().setFromObject(o)); });
+    for (const b of slabs) {
+      const across = Math.min(b.max.x - b.min.x, b.max.z - b.min.z);
+      assert.ok(across <= TRACK[1] + 0.01, `a track ${across.toFixed(2)} m wide`);
+      const [x, z] = [(b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2];
+      assert.ok(!(x > 0 && Math.abs(z) < 60) && !layout.roadTiles.some(([u, v]) => Math.hypot(u - x, v - z) < 40), `a track at ${x}, ${z}`);
+      assert.ok(!layout.openAt(x, z) || Math.max(Math.abs(x), Math.abs(z)) > layout.hi, `a track on open land at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+    }
+    if (plan.length) assert.ok(slabs.length > 0);
+    for (const t of plan.filter((p) => p.yard)) { // a piece across to the yard's track, beside its gate
+      const u = t.e.v + t.e.d * (Math.abs(t.yard.gate - t.e.v) - 1.5), w = t.yard.off;
+      assert.ok(slabs.some((b) => (t.e.axis === 'x' ? [u, w] : [w, u]).every((c, i) => c > [b.min.x, b.min.z][i] - 2.5 && c < [b.max.x, b.max.z][i] + 2.5)), 'joins the yard track');
+    }
+  });
+
+  test(`${name}: a row of kit barriers at every main street's mouth and both ends of every ring gap, clear of every car path, lamps dark in a blackout`, () => {
+    const { ends, layout, roads } = setup(), rows = (on) => {
+      const g = buildTracks(kit, layout, () => 0, () => on), out = [];
+      g.traverse((o) => o.userData.barrier && out.push(o));
+      return out;
+    };
+    const id = (e) => `${e.axis} ${e.l.c} ${e.v} ${e.d}`, lit = rows(true), barred = new Set(lit.map((o) => id(o.userData.barrier)));
+    for (const e of ends.filter((k) => k.type === 'main' || k.type === 'ring')) assert.ok(barred.has(id(e)), `no barrier at ${e.l.c} -> ${e.v}`);
+    assert.equal(barred.size, ends.filter((k) => k.type === 'main' || k.type === 'ring').length);
+    const pts = roads.links.flatMap((L) => [L.edge, ...(L.moves ?? []).map((m) => m.edge)]).filter(Boolean).flatMap((E) => E.pts);
+    for (const o of lit) for (const [x, , z] of pts) assert.ok(Math.hypot(x - o.position.x, z - o.position.z) > 1 + HALFCAR, `a path at ${x.toFixed(1)}, ${z.toFixed(1)} by a barrier`);
+    const lamps = (list) => list.flatMap((o) => { const m = []; o.traverse((c) => c.isMesh && m.push(c.material.name)); return m; }).filter((n) => /^(glow|warning|sign)/.test(n) && n !== `glow:${palette.cream}`);
+    if (lit.length) assert.ok(lamps(lit).length > 0);
+    assert.deepEqual(lamps(rows(false)), []);
   });
 
   test(`${name}: a blackout darkens every lamp, reflector and sign`, () => {

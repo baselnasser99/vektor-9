@@ -2,6 +2,8 @@
  "blender": "5.2.5 LTS",
  "made_by": "tools/blender/works_<part>.py (tools/blender/detail.py)",
  "sha256": {
+  "barrier.bin": "d900ffe093551db5e6ac19d935b417e3e723b5f410d3ded27c0ed5a3b8116933",
+  "barrier.gltf": "fa3cd4863386ede98bee615227451a8ba8d491ef9aeddd03a7bda9d45cc6f58d",
   "cabin.bin": "2745cb51ab69bc81ddbb7cb2427d8455b1b59b86683567580aa5d04c983f8f20",
   "cabin.gltf": "6f4dcb1fcf0172419810ee5ae465f841398334864416df2767921f689c3b37e3",
   "cabin_stair.bin": "a7ff2f256377d1b8a58fb2ded81252c4bfaff81de02ad9016aa180d55b8c98ed",
