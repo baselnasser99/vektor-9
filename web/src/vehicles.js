@@ -1,16 +1,25 @@
-// Street cars from the vehicle kit (tools/blender/vehicles.py, web/assets/models/kit-vehicles): four types in one
-// design language (taxi, private, van, compact), all on the 1.9 x 4.4 m footprint, for life.js traffic (moving and
-// parked). fleet draws them instanced, one material for every part (materials.js vehicles), each type in a near and
-// a far mesh holding only the cars it draws. Ambient, browser-only (ADR-0002); no new palette entries.
+// Vehicles from the vehicle kit (tools/blender/vehicles.py, web/assets/models/kit-vehicles), one design language:
+// four street car types (taxi, private, van, compact), all on the 1.9 x 4.4 m footprint, for life.js traffic (moving
+// and parked); three flying car types (air taxi, flyer, hauler) for airTraffic below; the HQ's executive car
+// (aircars.js) and the airship (atmosphere.js) load their own. fleet draws cars instanced, one material for every
+// part (materials.js vehicles), each type in a near and a far mesh holding only the cars it draws. Ambient,
+// browser-only (ADR-0002); no new palette entries; steady lights, nothing flashes.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { palette } from './palette.js';
+import { HALF } from './world.js';
 
 export const STREET = ['taxi', 'private', 'van', 'compact'];
-export const KIT_VEHICLES = STREET.flatMap((n) => [n, `${n}_far`]).map((n) => `kit-vehicles/${n}`);
+export const AIR = ['air_taxi', 'flyer', 'hauler'];
+export const KIT_VEHICLES = [...STREET, ...AIR, 'exec', 'airship'].flatMap((n) => [n, `${n}_far`]).map((n) => `kit-vehicles/${n}`);
 // aPart, as materials.js vehicles reads it.
-export const SLOT = { body: 0, glass: 1, trim: 2, tyre: 3, head: 4, tail: 5, sign: 6 };
-export const NEAR = 140; // metres from the camera within which a car is drawn in full
+export const SLOT = { body: 0, glass: 1, trim: 2, tyre: 3, head: 4, tail: 5, sign: 6, hover: 7 };
+export const NEAR = 140; // metres from the camera within which a street car is drawn in full
+export const NEAR_AIR = 220; // and a flying car
+// The air loops (airTraffic): the turn's radius, the heights, one car per so many residents and the cap.
+export const AIR_LANES = Object.freeze({ turn: 14, low: 70, step: 20, per: 700, cap: 220, shortest: 120 });
+// The haulers' company mark (world.js BRANDS: ORVEX, drone freight) on both flanks of the pod, in the model's frame.
+export const MARK = Object.freeze({ text: 'ORVEX', w: 1.2, h: 0.24, x: 1.03, y: 1.35, z: -1.77 });
 export const EYE = new THREE.Vector3(1e9, 0, 0); // the camera, copied in by main.js each frame (and before the first)
 
 const hash = (a, b = 0) => {
@@ -100,4 +109,89 @@ export function fleet(kit, types, list, y = 0) {
     },
   };
 }
-export const isNear = (p) => p.distanceToSquared(EYE) < NEAR * NEAR;
+export const isNear = (p, near = NEAR) => p.distanceToSquared(EYE) < near * near;
+
+// Air traffic over the open city: a lane pair over each main street, along its longest unbroken run with open blocks
+// on both sides (the extent), 70 to 130 m up; each pair a closed loop, out along one side and back along the other,
+// turning on an arc inside the run's ends instead of wrapping over the desert. One car per AIR_LANES.per residents
+// up to the cap, mostly air taxis; the cars on a loop keep one speed and their spacing, so they never meet. Reduced
+// motion: held still. Returns a group; userData.loops (axis, c, from, to, y, len, v, cars) and userData.at(L, s)
+// for the tests.
+export function airLoops(layout) {
+  const { cross, n } = layout, nb = n / HALF, R = AIR_LANES.turn, loops = [];
+  cross.forEach((l, i) => {
+    if (!['boulevard', 'avenue', 'street'].includes(l.kind.x) || i === 0 || i === cross.length - 1) return;
+    for (const axis of ['x', 'z']) {
+      const open = (a) => (axis === 'x' ? layout.openBlock(a, i - 1) && layout.openBlock(a, i) : layout.openBlock(i - 1, a) && layout.openBlock(i, a));
+      let best = null;
+      for (let a = 0; a < nb; a++) {
+        if (!open(a)) continue;
+        let b = a;
+        while (b + 1 < nb && open(b + 1)) b++;
+        if (!best || b - a > best[1] - best[0]) best = [a, b];
+        a = b;
+      }
+      if (!best) continue;
+      const from = cross[best[0]].c + R, to = cross[best[1] + 1].c - R;
+      if (to - from < AIR_LANES.shortest) continue;
+      loops.push({ axis, c: l.c, from, to, y: AIR_LANES.low + AIR_LANES.step * ((i + (axis === 'x' ? 0 : 1)) % 4), len: 2 * (to - from) + 2 * Math.PI * R });
+    }
+  });
+  return loops;
+}
+// Where along its loop s puts a car: the outward run on the lane's +across side, the far turn, the run back, the near
+// turn; [along the axis, across it from the street's centre line, heading turned from +along].
+export function loopAt(L, s) {
+  const R = AIR_LANES.turn, run = L.to - L.from, half = Math.PI * R;
+  s = ((s % L.len) + L.len) % L.len;
+  if (s < run) return [L.from + s, R, 0];
+  if ((s -= run) < half) { const a = s / R; return [L.to + R * Math.sin(a), R * Math.cos(a), a]; }
+  if ((s -= half) < run) return [L.to - s, -R, Math.PI];
+  const a = (s - run) / R;
+  return [L.from - R * Math.sin(a), -R * Math.cos(a), Math.PI + a];
+}
+export const airCount = (snap, loops) => (loops.length ? Math.min(AIR_LANES.cap, Math.round(snap.tiles.reduce((s, t) => s + (t.p ?? 0), 0) / AIR_LANES.per)) : 0);
+
+export function airTraffic(kit, snap, layout, onFrame, still) {
+  const loops = airLoops(layout), count = airCount(snap, loops), cars = [];
+  loops.forEach((L, k) => { L.v = 20 + 10 * hash(k, 7); L.cars = []; });
+  for (let k = 0; k < count; k++) {
+    const L = loops[k % loops.length], h = hash(k, 11);
+    const v = { L, type: h < 0.6 ? 'air_taxi' : h < 0.85 ? 'flyer' : 'hauler', y: (hash(k, 13) - 0.5) * 6 };
+    // air taxis dark with their lit sodium sign; the rest charcoal, gunmetal or deep navy
+    v.color = v.type === 'air_taxi' ? palette.charcoal : [palette.charcoal, palette.gunmetal, palette.deepNavy][Math.floor(hash(k, 17) * 3)];
+    L.cars.push(v);
+    cars.push(v);
+  }
+  for (const L of loops) L.cars.forEach((v, j) => { v.s = ((j + hash(j, 19) * 0.3) / L.cars.length) * L.len; });
+  const markGeo = mergeGeometries([-1, 1].map((s) => new THREE.PlaneGeometry(MARK.w, MARK.h).rotateY((s * Math.PI) / 2).translate(s * MARK.x, MARK.y, MARK.z)));
+  const marks = new THREE.InstancedMesh(markGeo, kit.sign(MARK.text, palette.coldWhite), Math.max(1, cars.filter((v) => v.type === 'hauler').length));
+  marks.frustumCulled = false;
+  marks.count = 0;
+  marks.name = 'vehicle:mark';
+  const f = fleet(kit, AIR, cars), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  const place = () => {
+    let n = 0;
+    for (const v of cars) {
+      const [u, w, turn] = loopAt(v.L, v.s), L = v.L;
+      p.set(L.axis === 'x' ? u : L.c + w, L.y + v.y, L.axis === 'x' ? L.c + w : u);
+      q.setFromAxisAngle(up, L.axis === 'x' ? Math.PI / 2 + turn : -turn); // the model's +z along the way it goes
+      m.compose(p, q, one);
+      const near = isNear(p, NEAR_AIR);
+      f.put(v, m, near);
+      if (near && v.type === 'hauler') marks.setMatrixAt(n++, m);
+    }
+    marks.count = n;
+    marks.instanceMatrix.needsUpdate = true;
+    f.flush();
+  };
+  place();
+  if (!still) onFrame((dt) => {
+    for (const L of loops) for (const v of L.cars) v.s += L.v * dt;
+    place();
+  });
+  const g = new THREE.Group();
+  g.add(...f.meshes, marks);
+  g.userData.loops = loops;
+  return g;
+}
