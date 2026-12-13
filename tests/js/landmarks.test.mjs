@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import './harness.mjs';
+import { readGlb } from './harness.mjs';
 import { F } from '../../web/src/world.js';
 import { HQ } from '../../web/src/headquarters.js';
 
@@ -13,24 +13,9 @@ const root = new URL('../../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const rule = (name) => Number(read('sim/rules.py').match(new RegExp(`^${name} = (\\d+)`, 'm'))[1]);
 
-// The highest point of a model, in its own frame: every mesh's position bounds through its node transforms.
-function top(name) {
-  const g = JSON.parse(read(`web/assets/models/${name}/${name}.gltf`));
-  let y = -Infinity;
-  const walk = (i, parent) => {
-    const n = g.nodes[i], m = new THREE.Matrix4();
-    if (n.matrix) m.fromArray(n.matrix);
-    else m.compose(new THREE.Vector3(...(n.translation ?? [0, 0, 0])), new THREE.Quaternion(...(n.rotation ?? [0, 0, 0, 1])), new THREE.Vector3(...(n.scale ?? [1, 1, 1])));
-    const world = parent.clone().multiply(m);
-    for (const p of n.mesh === undefined ? [] : g.meshes[n.mesh].primitives) {
-      const a = g.accessors[p.attributes.POSITION];
-      y = Math.max(y, new THREE.Box3(new THREE.Vector3(...a.min), new THREE.Vector3(...a.max)).applyMatrix4(world).max.y);
-    }
-    for (const c of n.children ?? []) walk(c, world);
-  };
-  for (const r of g.scenes[g.scene ?? 0].nodes) walk(r, new THREE.Matrix4());
-  return y;
-}
+// The highest point of a model, in its own frame: every mesh's bounds through its node transforms (the .glb as the page reads it).
+const scenes = Object.fromEntries(await Promise.all(['telecom_tower', 'hq_roof_l', 'hq_roof_r'].map(async (n) => [n, (await readGlb(`web/assets/models/${n}/${n}.glb`)).scene])));
+const top = (name) => new THREE.Box3().setFromObject(scenes[name]).max.y;
 
 test('the floor height is the one the landmark floors were converted with', () => {
   assert.equal(F, 3.5);

@@ -37,18 +37,29 @@ const model = (name, roles) => {
 const kit = new Proxy({}, { get: (_, k) => (k === 'model' ? model : k === 'foldDetail' ? (g) => g : () => mat) });
 
 // The detail, works, plant, lamp, tree and vehicle kits' parts (parts.js KIT_DETAIL, KIT_WORKS, KIT_PLANT, KIT_LAMPS; trees.js KIT_TREES;
-// vehicles.js KIT_VEHICLES), read from web/assets/models with three's own loader; each .bin is
-// handed over as a data URL, since Node's fetch has no file URLs.
+// vehicles.js KIT_VEHICLES), read from web/assets/models (.glb, packed by gltfpack) with three's own loader and
+// meshopt decoder, as the page reads them.
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
 const { KIT_DETAIL, KIT_LAMPS, KIT_PLANT, KIT_WORKS } = await import('../../web/src/parts.js');
 const { KIT_TREES } = await import('../../web/src/trees.js');
 const { KIT_VEHICLES } = await import('../../web/src/vehicles.js');
-const models = new THREE.LoadingManager();
-models.setURLModifier((url) => (url.endsWith('.bin') ? `data:application/octet-stream;base64,${readFileSync(url).toString('base64')}` : url));
+// A .glb (tools/assets/gltfpack.py) through GLTFLoader with the meshopt decoder, as materials.js loadKit reads it. Texture
+// references are dropped first (Node decodes no images; the CC0 models' maps are external files): names, meshes and
+// materials stay as they are.
+export async function readGlb(path) {
+  const b = readFileSync(path), n = b.readUInt32LE(12), json = JSON.parse(b.subarray(20, 20 + n).toString('utf8'));
+  for (const m of json.materials ?? []) for (const o of [m, m.pbrMetallicRoughness ?? {}]) for (const k of Object.keys(o)) if (k.endsWith('Texture')) delete o[k];
+  delete json.textures; delete json.images; delete json.samplers;
+  const text = Buffer.from(JSON.stringify(json).padEnd(Math.ceil(JSON.stringify(json).length / 4) * 4, ' '));
+  const head = Buffer.alloc(20), rest = b.subarray(20 + n);
+  head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(20 + text.length + rest.length, 8);
+  head.writeUInt32LE(text.length, 12); head.writeUInt32LE(0x4e4f534a, 16);
+  const glb = Buffer.concat([head, text, rest]);
+  return new Promise((ok, fail) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parse(glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.length), '', ok, fail));
+}
 export const KIT_SCENES = Object.fromEntries(await Promise.all([...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS, ...KIT_TREES, ...KIT_VEHICLES].map(async (name) => {
-  const path = `web/assets/models/${name}.gltf`;
-  const gltf = await new Promise((ok, fail) => new GLTFLoader(models).parse(readFileSync(path, 'utf8'), path.replace(/[^/]+$/, ''), ok, fail));
-  return [name, gltf.scene];
+  return [name, (await readGlb(`web/assets/models/${name}.glb`)).scene];
 })));
 
 // kit.model (materials.js) for test kits: a detail kit part with roles[slot] on each mesh, throwing on a slot without a

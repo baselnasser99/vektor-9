@@ -1,42 +1,431 @@
 {
  "blender": "5.2.5 LTS",
  "made_by": "tools/blender/vehicles.py (tools/blender/detail.py)",
+ "gltfpack": {
+  "version": "1.3",
+  "sha256": "a082a0db2332908133100332caeeddaa304afcf5e8094adc755ebdea8c720984",
+  "flags": "-c -vpf -vtf -vnf -vp 16 -vt 16 -vn 16 -kn -km -ke -kv -tr"
+ },
  "sha256": {
-  "air_taxi.bin": "3097f30664be191389cd51962c12207c0994e87e830422ac4140e076ee00af34",
-  "air_taxi.gltf": "684e2d807f51b32a72d8fa3fb8a1ec1013ab8878b61ac96e7aad4269ddbc670b",
-  "air_taxi_far.bin": "f2bb421ab580c496cb8e833ec60abfc8b27b917c2028a4a9e479230ea78fbe4d",
-  "air_taxi_far.gltf": "ffedc33902a3b04f4165ab48be8d1165a9f81f1a8f8356051add21381465c70b",
-  "airship.bin": "b64cbacc4938d1ec73e318be3ce8026df5f0cd94e0fbf12c6d039eac3c162d53",
-  "airship.gltf": "48b22a5d9431362096d94c77c82976db069c9513d3a991fccd497265aea23749",
-  "airship_far.bin": "359f45a4fd4a933759e6a0767d9bf866007276617bbfa0c31481c876961dee55",
-  "airship_far.gltf": "b55bc93b82a076df31f0b16d96909ce2587352f58b3fb5b0805e530b3d9bb705",
-  "compact.bin": "b0b6c5cdd7fe6067057a8bb922972f26591946b36134857581ad0fab236f8f73",
-  "compact.gltf": "253ce1bc265f38ae2529b8ea38bd466c91989cdb8e428424df25158ccf20a56e",
-  "compact_far.bin": "c99a6ebc7fd2e5092d37ccc83bb0f4ed35a07240cf3d47d53060405bb112303d",
-  "compact_far.gltf": "6b974c808db8e5cf9ed39fd3d1ea57a6cde199ba943db845383eceacf89e8d9d",
-  "exec.bin": "159578ac819294a9204e36bc784daf40d952201e8c5e4404063790b8ea57c874",
-  "exec.gltf": "fcff7dce6a3b1773d3d397729e249a3292f0a409908cf9dfb7b4bc4f022adfc8",
-  "exec_far.bin": "590fe016d71fcf86c92c259af692a856c652e5a2970abe21ae245fb19edb72b2",
-  "exec_far.gltf": "a4779660ee7ef47883a2101544ce8ab8999ddb9b4dce9a6803f6bb0218cc1186",
-  "flyer.bin": "05d4a0d2a9a0d1fbd22928f613eed925cc4c174b4c4318fd499c346b92207251",
-  "flyer.gltf": "a8dc802387b1bd560b7b7f02a9c9082fd82be8dbb757507a1e63b89ab7f16618",
-  "flyer_far.bin": "b9f893ca3ccd5c0baed91e2536b0985b9f29caccd2df376e60806b0034c0c9d4",
-  "flyer_far.gltf": "f1cff347f2508d7239be5a89a12bd5b2ca9baf831dea60403ca532a2f17c6348",
-  "hauler.bin": "77a415037eef89f30edd7bacf4edceb5625ad57b6ce88630b048e29baea9f509",
-  "hauler.gltf": "2eb3b2c409db05562d43c5499d6774570f0bc71bfa955b6576282d3b317d1fbc",
-  "hauler_far.bin": "5c574cd18f8e86a4c5cbb64048790050c1942013615aa976509508ed56fdce25",
-  "hauler_far.gltf": "b282c32693a1ff61582b7a8225e0c6cbf2fa6a01d4f7ccabc877836d88114d90",
-  "private.bin": "fcb5b745a6413b901ca19d2f289a21d37338e7e744280f9b68140824f04b93f7",
-  "private.gltf": "72b752d80f6f997790382f896239d6ab15221daa4ec4e4be23b1467b54b59214",
-  "private_far.bin": "752d8bfa98a47bf7b77f52d9126f4291356cf7e3d5a41b13bbb6bb867bf98988",
-  "private_far.gltf": "1bb2fec7fc73a69afa51d35a2b64fe8cded53159a1ba6e0a3093388f9589bcd2",
-  "taxi.bin": "082e75976186888aeb26369dc8838057ac27b8ab3635a3e8dfa922861ba7237b",
-  "taxi.gltf": "cc9bb9a8fd30aa7434dfe22cc3c6874938a87bf218b36ea0e14374acb858b58f",
-  "taxi_far.bin": "38289505263034a6cc7cc3cfa9eb38a6e2c3fc28a643aa4f356999154d94cb4f",
-  "taxi_far.gltf": "6c42044cf05092748a424efe16e0bb63f35bc02ae15be4eddf8dc735f78f92f9",
-  "van.bin": "4692d90e6cf5d4fb53a00ff3fc894bd9ba2a8fac5912cfc9f4458741aac00cba",
-  "van.gltf": "495afed4c78a66121deea11eb8afd27544e8061d9b73de55b470881ca2882072",
-  "van_far.bin": "155395cc507721efe4a37138ec3f5c574f941f0cb971ec864337d5ee61a03288",
-  "van_far.gltf": "c38fb46822daf10a8ad40265dcb1e5fc6ad3952817c0555cb8f700bb9fa86454"
+  "air_taxi.glb": "ee9d0cb8db77923415d4a856ae76ba275827d67ef3df5844d4e29d4c02fec555",
+  "air_taxi_far.glb": "14272090ac58d39151e2a5c9f12926335924a297fd25d49e6044e42d0d6761d5",
+  "airship.glb": "17472947ee56b1f8a91eb3ea677e73011143ca7a08cc522fce2eb25bf69db7a5",
+  "airship_far.glb": "004d514a1df1fae5bea2c5f0ac9241d077d3cd6dce31b8bf1d4b18f899d6d7b3",
+  "compact.glb": "12b49b4a0d305b98300d14ca651c9b55937b6cb89d4b25a0eba442e890ebd768",
+  "compact_far.glb": "f81463274ec4998b1b34a7a58b7b294bbde381f96956ca63179c5efafdf0cb5c",
+  "exec.glb": "c0de9c3c7e94a9b430cd223de2886638135b27ef868ff590a3817ed75607a4a4",
+  "exec_far.glb": "4ecee91555a8074e2616a09b247f2b213931495a8169cdce192295585b9070ca",
+  "flyer.glb": "3dd522b17f14247e8446ccf1d7abcd1eac19bb8607cb7c60503c0e56447f84f9",
+  "flyer_far.glb": "109f6ed0374750db8868f2c0d41adcbdd129e363b9105a34c127a4ff5e5cc00e",
+  "hauler.glb": "db66f00ba4c58f6646299584d2d6429bc65f2ef2795bb28f0a35cfb28a6cef67",
+  "hauler_far.glb": "7b53f6bb595ece84b7549d48647504cbfa544e65fe0d0bcaa51e0495fee38667",
+  "private.glb": "aa1830bebca1b748ced1142ca5da33aa3b292fad62cd5c18037c7719da3931b8",
+  "private_far.glb": "b4fe2dff2556d0d341b6780f204b1622abc7c1e3f344f513a2fa12999f0ecfcf",
+  "taxi.glb": "bb86f8a44b0577de0c4849ed11302d0a3b4223c35423ebc45c62cce4742175bb",
+  "taxi_far.glb": "bfbb253fd10a634b82fbdb4be9859b32ae8a7a48a249a13c9978dfe5677f925e",
+  "van.glb": "73b191f396dda5275b76100d40269dadfd65ad9e6267e419a31086c8ee00babb",
+  "van_far.glb": "60755d30c8ffc9661c61071451468d53a694c136e0e49060f812d353a2a1b515"
+ },
+ "meshes": {
+  "air_taxi": {
+   "body": [
+    "body",
+    168
+   ],
+   "glass": [
+    "glass",
+    76
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "hover": [
+    "hover",
+    24
+   ],
+   "sign": [
+    "sign",
+    12
+   ],
+   "tail": [
+    "tail",
+    36
+   ],
+   "trim": [
+    "trim",
+    136
+   ]
+  },
+  "air_taxi_far": {
+   "body": [
+    "body",
+    20
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "hover": [
+    "hover",
+    12
+   ],
+   "sign": [
+    "sign",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ]
+  },
+  "airship": {
+   "body": [
+    "body",
+    1016
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "hover": [
+    "hover",
+    20
+   ],
+   "screen": [
+    "screen",
+    144
+   ],
+   "tail": [
+    "tail",
+    180
+   ],
+   "trim": [
+    "trim",
+    824
+   ],
+   "window": [
+    "window",
+    36
+   ]
+  },
+  "airship_far": {
+   "body": [
+    "body",
+    192
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "screen": [
+    "screen",
+    16
+   ],
+   "tail": [
+    "tail",
+    36
+   ],
+   "trim": [
+    "trim",
+    12
+   ],
+   "window": [
+    "window",
+    24
+   ]
+  },
+  "compact": {
+   "body": [
+    "body",
+    180
+   ],
+   "glass": [
+    "glass",
+    60
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ],
+   "tyre": [
+    "tyre",
+    64
+   ]
+  },
+  "compact_far": {
+   "body": [
+    "body",
+    20
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ]
+  },
+  "exec": {
+   "body": [
+    "body",
+    136
+   ],
+   "glass": [
+    "glass",
+    76
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "hover": [
+    "hover",
+    36
+   ],
+   "tail": [
+    "tail",
+    36
+   ],
+   "trim": [
+    "trim",
+    204
+   ]
+  },
+  "exec_far": {
+   "body": [
+    "body",
+    20
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "hover": [
+    "hover",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ]
+  },
+  "flyer": {
+   "body": [
+    "body",
+    136
+   ],
+   "glass": [
+    "glass",
+    76
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "hover": [
+    "hover",
+    24
+   ],
+   "tail": [
+    "tail",
+    36
+   ],
+   "trim": [
+    "trim",
+    136
+   ]
+  },
+  "flyer_far": {
+   "body": [
+    "body",
+    20
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "hover": [
+    "hover",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ]
+  },
+  "hauler": {
+   "body": [
+    "body",
+    120
+   ],
+   "glass": [
+    "glass",
+    44
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "hover": [
+    "hover",
+    64
+   ],
+   "tail": [
+    "tail",
+    36
+   ],
+   "trim": [
+    "trim",
+    304
+   ]
+  },
+  "hauler_far": {
+   "body": [
+    "body",
+    20
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "hover": [
+    "hover",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ]
+  },
+  "private": {
+   "body": [
+    "body",
+    180
+   ],
+   "glass": [
+    "glass",
+    60
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ],
+   "trim": [
+    "trim",
+    12
+   ],
+   "tyre": [
+    "tyre",
+    64
+   ]
+  },
+  "private_far": {
+   "body": [
+    "body",
+    20
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ]
+  },
+  "taxi": {
+   "body": [
+    "body",
+    180
+   ],
+   "glass": [
+    "glass",
+    60
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "sign": [
+    "sign",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ],
+   "tyre": [
+    "tyre",
+    64
+   ]
+  },
+  "taxi_far": {
+   "body": [
+    "body",
+    20
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "sign": [
+    "sign",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ]
+  },
+  "van": {
+   "body": [
+    "body",
+    156
+   ],
+   "glass": [
+    "glass",
+    56
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ],
+   "trim": [
+    "trim",
+    12
+   ],
+   "tyre": [
+    "tyre",
+    64
+   ]
+  },
+  "van_far": {
+   "body": [
+    "body",
+    20
+   ],
+   "head": [
+    "head",
+    12
+   ],
+   "tail": [
+    "tail",
+    12
+   ]
+  }
  }
 }

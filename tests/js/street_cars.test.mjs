@@ -47,7 +47,7 @@ test('every street car, near and far, fits the old car\'s 1.9 x 4.4 m footprint;
 
 test('the street cars stay small: at most 150 KB of the vehicle kit', () => {
   const dir = join('web', 'assets', 'models', 'kit-vehicles');
-  const bytes = readdirSync(dir).filter((f) => STREET.includes(f.replace(/(_far)?\.(gltf|bin)$/, ''))).reduce((s, f) => s + statSync(join(dir, f)).size, 0);
+  const bytes = readdirSync(dir).filter((f) => STREET.includes(f.replace(/(_far)?\.glb$/, ''))).reduce((s, f) => s + statSync(join(dir, f)).size, 0);
   assert.ok(bytes > 50_000, `${bytes} B: the street files were found`);
   assert.ok(bytes <= 150_000, `${bytes} B`);
 });

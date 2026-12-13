@@ -1,24 +1,108 @@
 {
  "blender": "5.2.5 LTS",
  "made_by": "tools/blender/street_trees.py (tools/blender/detail.py)",
+ "gltfpack": {
+  "version": "1.3",
+  "sha256": "a082a0db2332908133100332caeeddaa304afcf5e8094adc755ebdea8c720984",
+  "flags": "-c -vpf -vtf -vnf -vp 16 -vt 16 -vn 16 -kn -km -ke -kv -tr"
+ },
  "sha256": {
-  "broad.bin": "2e839d36dd386da36d38adea9268fb401901073ca4f769dff69905cab581f092",
-  "broad.gltf": "1d23f8e7d4799e5ec268de71197385810e22345dc7d5ca77ac7d4005ceefa808",
-  "broad_far.bin": "b764dfbd89da920edc4c010d01aa93440ee061df502d9c20a78ec9d2515d1e14",
-  "broad_far.gltf": "3000f31b28bcc14243fb9128ea1510f45de5f17ed09261ddb88f11e6f41f62c8",
-  "columnar.bin": "12df46f685a503090a600323d5828197a8fb06a2b97ed99aa6cab250e0016878",
-  "columnar.gltf": "c6dd012694519369abc6091eb950a31a7f7ed47229f5020b5ebbd83b95cab000",
-  "columnar_far.bin": "c25c93a97079af455b287c58da9da1744bf2616f40ffbf75f15888389d072cec",
-  "columnar_far.gltf": "929f2aa97f4b34d0a31fcec99106868d9c034b82c2d43b936c96ac39c2733477",
-  "planter_box.bin": "14692016280f18813ae66a4a387ce90922b9a902945c2b02ad68f0bd78f922d4",
-  "planter_box.gltf": "eb060d7958cc29d140a70dafa6e9e655cebda550bacea05f0944858ac9ec9882",
-  "planter_ring.bin": "b1738f55926dd1d74f8e5eacfd6438653a64da8111f66301927308c26cd8297d",
-  "planter_ring.gltf": "21f5530317d22eeb51bbf98e71e0b681c437affbe315908b223328de74322ae1",
-  "planter_round.bin": "e43750bfbed91d3e9ab89bca05f74a43673b857b01deced1a0e4567c3c53e91c",
-  "planter_round.gltf": "afa8f9393cf621c7baec2c6191b6f6dd84a39ebf4bf3845790c5c412a72df1f9",
-  "umbrella.bin": "e438c4d402f97d65e3d165bfe2352bf319b9c8fff60549956ae3600e331a8fc6",
-  "umbrella.gltf": "a1cb680ae7215689b729cf75fcb973409000e2d1437d68363af25a2ee01cdfb1",
-  "umbrella_far.bin": "b65fa525ce71232ba819dd57caa1759c1d709cb4dc72b7839c136e96f98f60fd",
-  "umbrella_far.gltf": "a1702ab812670f03f43840f46f252872b27ba4235e5053a0d5d57312540bd180"
+  "broad.glb": "064168bcc8416c0226c444598ae82e1985f8cefb25d28f9287103fb50227dbfb",
+  "broad_far.glb": "92cbcae7fd729c6221041d2cdbd7b71ac964ee34c476c2b62be44a7bf8e38000",
+  "columnar.glb": "887bae13b8d220c54d2c035471d86f9c76e6ef9e6dd85a606391e9103043f749",
+  "columnar_far.glb": "930b39cf3abd30b89d7979a14112f4bf00ec049079d43df142daec71ca02ebdd",
+  "planter_box.glb": "2cbe777649005578249c17fa1b885f2194934fe0129da245fded53d66d351946",
+  "planter_ring.glb": "ecd77fd2dab7b20eb0362f29d4d3453881989706e918acb507364cb7ebac98a0",
+  "planter_round.glb": "9fba8c95c2465841c68d0c735e7cfde7e6de2243f155325224c500e38b03a560",
+  "umbrella.glb": "ef33b6ca8c1f097bec8789b68f9a5e92a8db18de72ef1daaede0cab56cf7b253",
+  "umbrella_far.glb": "d32f4eae9b2f19277053dfba8181b23d46e90e3ee48a203a2ac689c74cad395b"
+ },
+ "meshes": {
+  "broad": {
+   "graphite": [
+    "graphite",
+    74
+   ],
+   "leaf": [
+    "leaf",
+    300
+   ]
+  },
+  "broad_far": {
+   "graphite": [
+    "graphite",
+    12
+   ],
+   "leaf": [
+    "leaf",
+    40
+   ]
+  },
+  "columnar": {
+   "graphite": [
+    "graphite",
+    24
+   ],
+   "leaf": [
+    "leaf",
+    280
+   ]
+  },
+  "columnar_far": {
+   "graphite": [
+    "graphite",
+    12
+   ],
+   "leaf": [
+    "leaf",
+    40
+   ]
+  },
+  "planter_box": {
+   "graphite": [
+    "graphite",
+    56
+   ],
+   "lamp": [
+    "lamp",
+    32
+   ]
+  },
+  "planter_ring": {
+   "graphite": [
+    "graphite",
+    76
+   ]
+  },
+  "planter_round": {
+   "graphite": [
+    "graphite",
+    28
+   ],
+   "lamp": [
+    "lamp",
+    28
+   ]
+  },
+  "umbrella": {
+   "graphite": [
+    "graphite",
+    86
+   ],
+   "leaf": [
+    "leaf",
+    290
+   ]
+  },
+  "umbrella_far": {
+   "graphite": [
+    "graphite",
+    12
+   ],
+   "leaf": [
+    "leaf",
+    32
+   ]
+  }
  }
 }

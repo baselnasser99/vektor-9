@@ -32,7 +32,8 @@ slab with half the observation glass, no control level, command armour, Reactor 
 Each exports as telecom_tower_s1 / _s2 next to the complete tower. Headless, from the repo root:
     "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup
         --python tools/blender/telecom_tower.py [-- 1 2 3]
-writes the stages asked for (all three by default) to web/assets/models/telecom_tower and prints
+writes the stages asked for (all three by default) to web/assets/models/telecom_tower, each packed
+by the pinned gltfpack (tools/assets/gltfpack.py) into the .glb the renderer loads, and prints
 each file's bytes and SHA-256 for that folder's manifest.json (tests/js/kit_manifest.test.mjs).
 
 Parts are built in three.js coordinates (y up) and turned to Blender's z up as they are added, so
@@ -1032,6 +1033,9 @@ def headless(stages):
     import hashlib
     import json
 
+    sys.path.insert(0, os.path.join(REPO, "tools", "assets"))
+    import gltfpack
+
     city = os.path.join(REPO, "web", "assets", "models", "telecom_tower")
     with open(os.path.join(city, "manifest.json"), encoding="utf-8") as f:
         want = json.load(f)["blender"]
@@ -1049,10 +1053,10 @@ def headless(stages):
             if o.type == "MESH"
             for p in o.data.polygons
         )
-        for p in (path, path[:-5] + ".bin"):
-            data = open(p, "rb").read()
-            digest = hashlib.sha256(data).hexdigest()
-            print(f"telecom_tower: {os.path.basename(p)} {len(data)} B sha256 {digest}")
+        glb = gltfpack.pack(path)
+        data = open(glb, "rb").read()
+        digest = hashlib.sha256(data).hexdigest()
+        print(f"telecom_tower: {os.path.basename(glb)} {len(data)} B sha256 {digest}")
         print(f"telecom_tower stage {stage}: {tris} triangles")
 
 

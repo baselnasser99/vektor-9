@@ -7,6 +7,7 @@ stops the step. Found on PATH, or at the path in the GLTFPACK environment variab
 """
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -35,3 +36,23 @@ def run(*args):
     done = subprocess.run([exe(), *args], capture_output=True, text=True)
     if done.returncode:
         raise SystemExit(f"gltfpack {' '.join(args)}: {done.stderr.strip() or done.stdout.strip()}")
+
+
+# Models: meshopt compression with float positions, UVs and normals (web/src/merge.js reads the
+# raw Float32 arrays; UVs are in metres), 16-bit mantissas; every node, material, extra and
+# attribute kept; textures stay external files.
+MODEL_FLAGS = "-c -vpf -vtf -vnf -vp 16 -vt 16 -vn 16 -kn -km -ke -kv -tr".split()
+
+
+def pack(gltf):
+    """Pack <name>.gltf into <name>.glb next to it and remove the .gltf and its buffer files
+    (texture files stay); returns the .glb's path."""
+    with open(gltf, encoding="utf-8") as f:
+        buffers = [b["uri"] for b in json.load(f).get("buffers", []) if "uri" in b]
+    glb = gltf[:-5] + ".glb"
+    run("-i", gltf, "-o", glb, *MODEL_FLAGS)
+    for uri in buffers:
+        if not uri.startswith("data:"):
+            os.remove(os.path.join(os.path.dirname(gltf), uri))
+    os.remove(gltf)
+    return glb

@@ -52,8 +52,7 @@ def cluster(c, r, k, subdiv=1, squash=(1, 0.78, 1), lump=0.26):
 def puff(c, r, k, seg=7, rings=4, squash=0.45, lump=0.08):
     """A soft, rounded lobe for the umbrella canopy: a low UV sphere (round in plan, no points),
     squashed and pushed in and out a little per vertex."""
-    bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=rings, radius=r)
+    bm = kit.uvsphere(seg, rings, r)  # faces in a fixed order, so exports repeat (ADR-0020)
     for i, v in enumerate(bm.verts):
         s = 1 + lump * jitter(i, k)
         v.co = Vector((v.co.x * s, v.co.y * s * squash, v.co.z * s))

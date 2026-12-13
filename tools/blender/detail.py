@@ -9,8 +9,10 @@ or beta builds and no Blender MCP add-on or server; run() stops on any other ver
 Run one headless from the repo root:
     "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup
         --python tools/blender/detail_stall.py
-It writes web/assets/models/kit-detail/<part>.gltf + .bin and prints the part's triangles and the
-files' bytes and SHA-256. Two runs give byte-identical files. The scripts never write the
+It exports web/assets/models/kit-detail/<part>.gltf + .bin, packs them with the pinned gltfpack
+(tools/assets/gltfpack.py, also named in the manifest) into <part>.glb, the file the renderer
+loads, and prints the part's triangles and the .glb's bytes and SHA-256. Two runs give
+byte-identical files. The scripts never write the
 manifest: after an intended change, copy the printed hashes into manifest.json (the test
 tests/js/kit_manifest.test.mjs fails until the files and the manifest agree).
 
@@ -33,6 +35,8 @@ from mathutils import Matrix, Vector
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, "tools", "blender"))
+sys.path.insert(0, os.path.join(REPO, "tools", "assets"))
+import gltfpack  # noqa: E402
 import kit  # noqa: E402
 
 ID = Matrix()
@@ -128,8 +132,8 @@ def strip(slot, profile, x0, x1, back=True):
 
 def run(name, build, folder="kit-detail"):
     """Build the part into its own scene, export it into web/assets/models/<folder> (kit-detail,
-    or kit-works for tools/blender/works_*.py), rewrite its materials to bare slot names, and print
-    what it costs."""
+    or kit-works for tools/blender/works_*.py), rewrite its materials to bare slot names, pack it
+    into <name>.glb with the pinned gltfpack, and print what it costs."""
     out = os.path.join(REPO, "web", "assets", "models", folder)
     with open(os.path.join(out, "manifest.json"), encoding="utf-8") as f:
         want = json.load(f)["blender"]
@@ -157,8 +161,8 @@ def run(name, build, folder="kit-detail"):
         for p in o.data.polygons
     )
     slots = sorted(m["name"] for m in doc["materials"])
-    for p in (path, path[:-5] + ".bin"):
-        data = open(p, "rb").read()
-        digest = hashlib.sha256(data).hexdigest()
-        print(f"{folder} {name}: {os.path.basename(p)} {len(data)} B sha256 {digest}")
+    glb = gltfpack.pack(path)
+    data = open(glb, "rb").read()
+    digest = hashlib.sha256(data).hexdigest()
+    print(f"{folder} {name}: {os.path.basename(glb)} {len(data)} B sha256 {digest}")
     print(f"{folder} {name}: {tris} triangles, slots {', '.join(slots)}")

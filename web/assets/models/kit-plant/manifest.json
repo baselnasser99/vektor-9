@@ -1,38 +1,309 @@
 {
  "blender": "5.2.5 LTS",
  "made_by": "tools/blender/plant_kit.py (tools/blender/detail.py)",
+ "gltfpack": {
+  "version": "1.3",
+  "sha256": "a082a0db2332908133100332caeeddaa304afcf5e8094adc755ebdea8c720984",
+  "flags": "-c -vpf -vtf -vnf -vp 16 -vt 16 -vn 16 -kn -km -ke -kv -tr"
+ },
  "sha256": {
-  "containment.bin": "dc9771e46b84d95ac055fcfe1fe4916a06222d76480b7d687416045eb795bc5e",
-  "containment.gltf": "c8a678551234c7ac64db73bb6f19571b68cb3aa76a45db7aa34583e31f3956e3",
-  "containment_near.bin": "c29fe29640a471d8aff741bb633e769775f50147aed29d7fc90bbc2533f58e22",
-  "containment_near.gltf": "c173b8ea736feddf244e24eb0ccddb2a5332d55c726732c7083e937a40c8a8fc",
-  "cooling_cells.bin": "b30a4839411c3781e8ffcaef96d32465aff36953f8a867912994d59b78f1f18f",
-  "cooling_cells.gltf": "f0e9c4148b942cfb8a47f04dda4c88e95a41083f9b4161776096c97995f58a2e",
-  "cooling_cells_near.bin": "d51a212ce31739c1bf78f0415cfa7fbd69f5c86ffa73068025275f99a2db28e0",
-  "cooling_cells_near.gltf": "4725b43f71fb2a45a2ee64bcfcb6bcbcaee3105c6d6f7076030532043a448f3c",
-  "cooling_tower.bin": "ce1c48aa3b7f3df24e0bf36f8288679326be09a6319e204a18fa2b4b69987a7f",
-  "cooling_tower.gltf": "3e9a7041e19c363445c6a935a43697b11f21a391b5cbc9fa4f9c1610a0e55ea5",
-  "cooling_tower_near.bin": "f4e953b6b001ef977d207a6790077eb422c52664ee58436b62fae514f1895d4d",
-  "cooling_tower_near.gltf": "b0cdd63538c07da955f6f1faa9cbcf885b4a7f3dcb0317972ed661f7ea352da6",
-  "pipe_rack.bin": "4f32d4e0684cac51d6792154bb16b6a25093731f3d773b96ab4d462e9ad7c358",
-  "pipe_rack.gltf": "7a605fd1766d80530c5f5f1e80635c89574ea3621704036bb167bee4e9decb0d",
-  "stack_flanged.bin": "d326e356df65e42958c1fa898f95e7f73834b267be4b1d7ce78fe4de964bf2e3",
-  "stack_flanged.gltf": "47d4af418fb39416781f3c1b84817b7eed1c6d11236efa696129c856e525993b",
-  "stack_flanged_near.bin": "05cd1ee4921d81bdd0c6028cd9e060ac19749146f623f5f8b0484e9b8b2830b9",
-  "stack_flanged_near.gltf": "b4124354c291471ce2166ee26109a04a49f9caf6b643efc56a04fd48e7f05b23",
-  "stack_twin.bin": "0678d5b1571924698925cf780e6de3405610bbaf81e89c3b29196ab05f6f6343",
-  "stack_twin.gltf": "c5a69f4a989b617509eb6cbf9cb99ee447bf7f77b3080359cb12c578d18de10e",
-  "stack_twin_near.bin": "4830f668cfead663024bbb292e3517ff529e16ca7d6fcb7104ba83780adb4bc5",
-  "stack_twin_near.gltf": "01bd019aae74aef442e9f8aedee38d483361727081ab6d4f70ba0048941aee3a",
-  "storage_tank.bin": "0f1e3f7bad748433ceaeda3de37c1f5070073db0002ffdc3f58517df9c6539b8",
-  "storage_tank.gltf": "e1905e799ce67645fced225f063b518aeaa06a7aa9b908945b4ff3c0eac57caa",
-  "storage_tank_near.bin": "2acbd537077e56b5d1aa05a206634790509c7786f0e8704fcf39f58a9962e203",
-  "storage_tank_near.gltf": "9c1df53d52c9d4dc340091081405917e4427ab3c9f29b4c6503c26d00fc6c22a",
-  "switchgear.bin": "bdc4972edf96d78a248a6842ef7c13a8b379481109d9c6e283863bc905eecb97",
-  "switchgear.gltf": "733b33a13136525419a2bef74c585fabcc910bdebc4c23c307ed67ab709f9bbd",
-  "turbine_hall.bin": "f57fc371ef62c61129bcfb8f84a0a1fa13a9efe94e958e6f66e9879fed4c780c",
-  "turbine_hall.gltf": "e7707ec0983cf2d8393f07af443632133092c6cfa5a42ded3562dbb616b64693",
-  "turbine_hall_near.bin": "a67182a662a72f275676491cd4be4d79e72f8e91d62f62db69f9dc162d94dc1e",
-  "turbine_hall_near.gltf": "926b28b0357cbd27f2c9bf7213350e377c90305f686dd0fe09e89d8ec22e7b2b"
+  "containment.glb": "3a5b8e0dcdad62191e1dd9e02287338d5b069060cfe97d718a5cf54741a05db8",
+  "containment_near.glb": "1e7c27cc66151deec9d5451cc928ed7d7d626862f55c0d92c019bb2709667fc2",
+  "cooling_cells.glb": "7fb735a9ddf905d09b8b1824a281df910062fc3fd47691a86a5c0ce2b93c0a41",
+  "cooling_cells_near.glb": "1eb9ae19c2aaa9035a065e7f1e4ff64d690a59434ee024cfbc2787cda68fbe6a",
+  "cooling_tower.glb": "e1efcf5d4f77ca1ba73655a6623cd68ac13db185c48e5c043bbd5204389c90ea",
+  "cooling_tower_near.glb": "de50a993dca2b8e8ea1925a641522d7b7164cd540a66602b26b854ad352f6599",
+  "pipe_rack.glb": "56931565b77511c50726c4a0efe3845366d88c16a30d100e751fc045f673d3f9",
+  "stack_flanged.glb": "ca81f7eac037f45f6660476c9ed23f74b9dc8b04a4ec3ef1823b200c64e72fda",
+  "stack_flanged_near.glb": "f4e9cc35b3dab527ff738f3e08342636a41dc0c7ec01244120b6c9c97ba7683d",
+  "stack_twin.glb": "f5a7f046e428628dde0832ac02fb95358ccc01e1ff340a1480d2435318b520a7",
+  "stack_twin_near.glb": "70cbabaf22700fd221a12b1552e1288eb02f109877e56bc02db4ece8ba6312df",
+  "storage_tank.glb": "1a3a77561eabddfdf086be2916c1cd8dc97cbfe0d086033da859768488419229",
+  "storage_tank_near.glb": "12bec9d09711317e167289a61e01093e8e7571741398fd5d34cbea0a6f8e7991",
+  "switchgear.glb": "a9ca517544c292340eafb3923f7fff046be4925aedc1d79d84589f4566cf71e2",
+  "turbine_hall.glb": "618f79cf3a061c63927400a83f86b50a0a9ffd1cc60db5d545714190a865a9c3",
+  "turbine_hall_near.glb": "d0d14d2f8eb811bda8ba6636753f16a67e66c0820acaef8e1674cb326bb4ee5a"
+ },
+ "meshes": {
+  "containment": {
+   "amber": [
+    "amber",
+    48
+   ],
+   "base": [
+    "base",
+    128
+   ],
+   "dark": [
+    "dark",
+    268
+   ],
+   "frame": [
+    "frame",
+    128
+   ],
+   "ice": [
+    "ice",
+    12
+   ],
+   "mech": [
+    "mech",
+    156
+   ],
+   "red": [
+    "red",
+    12
+   ],
+   "rim": [
+    "rim",
+    208
+   ],
+   "shell": [
+    "shell",
+    220
+   ]
+  },
+  "containment_near": {
+   "frame": [
+    "frame",
+    324
+   ]
+  },
+  "cooling_cells": {
+   "base": [
+    "base",
+    12
+   ],
+   "dark": [
+    "dark",
+    36
+   ],
+   "fill": [
+    "fill",
+    12
+   ],
+   "frame": [
+    "frame",
+    72
+   ],
+   "shell": [
+    "shell",
+    192
+   ],
+   "wall": [
+    "wall",
+    12
+   ]
+  },
+  "cooling_cells_near": {
+   "frame": [
+    "frame",
+    140
+   ]
+  },
+  "cooling_tower": {
+   "base": [
+    "base",
+    96
+   ],
+   "dark": [
+    "dark",
+    320
+   ],
+   "frame": [
+    "frame",
+    240
+   ],
+   "red": [
+    "red",
+    48
+   ],
+   "rim": [
+    "rim",
+    80
+   ],
+   "shell": [
+    "shell",
+    320
+   ],
+   "throat": [
+    "throat",
+    48
+   ]
+  },
+  "cooling_tower_near": {
+   "frame": [
+    "frame",
+    400
+   ]
+  },
+  "pipe_rack": {
+   "frame": [
+    "frame",
+    32
+   ],
+   "mech": [
+    "mech",
+    28
+   ],
+   "trim": [
+    "trim",
+    48
+   ]
+  },
+  "stack_flanged": {
+   "amber": [
+    "amber",
+    24
+   ],
+   "base": [
+    "base",
+    44
+   ],
+   "dark": [
+    "dark",
+    204
+   ],
+   "hazard": [
+    "hazard",
+    48
+   ],
+   "red": [
+    "red",
+    36
+   ],
+   "shell": [
+    "shell",
+    336
+   ],
+   "trim": [
+    "trim",
+    48
+   ]
+  },
+  "stack_flanged_near": {
+   "frame": [
+    "frame",
+    408
+   ]
+  },
+  "stack_twin": {
+   "base": [
+    "base",
+    12
+   ],
+   "dark": [
+    "dark",
+    32
+   ],
+   "frame": [
+    "frame",
+    376
+   ],
+   "red": [
+    "red",
+    24
+   ],
+   "shell": [
+    "shell",
+    160
+   ]
+  },
+  "stack_twin_near": {
+   "frame": [
+    "frame",
+    284
+   ]
+  },
+  "storage_tank": {
+   "base": [
+    "base",
+    52
+   ],
+   "frame": [
+    "frame",
+    112
+   ],
+   "shell": [
+    "shell",
+    70
+   ]
+  },
+  "storage_tank_near": {
+   "frame": [
+    "frame",
+    16
+   ]
+  },
+  "switchgear": {
+   "base": [
+    "base",
+    12
+   ],
+   "frame": [
+    "frame",
+    64
+   ],
+   "ice": [
+    "ice",
+    36
+   ],
+   "mech": [
+    "mech",
+    36
+   ],
+   "trim": [
+    "trim",
+    120
+   ]
+  },
+  "turbine_hall": {
+   "amber": [
+    "amber",
+    24
+   ],
+   "base": [
+    "base",
+    12
+   ],
+   "dark": [
+    "dark",
+    84
+   ],
+   "fill": [
+    "fill",
+    12
+   ],
+   "frame": [
+    "frame",
+    120
+   ],
+   "hazard": [
+    "hazard",
+    12
+   ],
+   "mech": [
+    "mech",
+    96
+   ],
+   "roof": [
+    "roof",
+    56
+   ],
+   "wall": [
+    "wall",
+    100
+   ],
+   "window": [
+    "window",
+    36
+   ]
+  },
+  "turbine_hall_near": {
+   "frame": [
+    "frame",
+    196
+   ]
+  }
  }
 }

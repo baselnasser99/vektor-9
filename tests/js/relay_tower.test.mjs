@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { RING, relayAt, telecomTower } from '../../web/src/landmarks.js';
 import { facadeTime } from '../../web/src/facade.js';
 import { CORPS, RELAY_ADS } from '../../web/src/world.js';
-import { kitModel } from './harness.mjs';
+import { kitModel, readGlb } from './harness.mjs';
 
 // A kit that records the roles the tower's model is given; its materials are named placeholders.
 const recording = () => {
@@ -108,19 +108,13 @@ test('no colour literal in the changed code (palette.js only)', () => {
 
 // The band is light, not an object: nothing of the tower may stand in it. Every triangle of the complete tower's model
 // (web/assets/models/telecom_tower) is cut at heights through the band; none may come within CLEAR m of its radius.
-test('the ring clears the tower: no part of the model within half a metre of the band', () => {
-  const CLEAR = 0.5, dir = 'web/assets/models/telecom_tower/', gltf = JSON.parse(readFileSync(`${dir}telecom_tower.gltf`, 'utf8'));
-  const bin = readFileSync(`${dir}telecom_tower.bin`), y0 = RING.y - RING.h / 2, y1 = RING.y + RING.h / 2;
-  const read = (i, n) => {
-    const a = gltf.accessors[i], v = gltf.bufferViews[a.bufferView], off = (v.byteOffset ?? 0) + (a.byteOffset ?? 0);
-    const size = { 5126: 4, 5125: 4, 5123: 2, 5121: 1 }[a.componentType], step = v.byteStride ?? size * n, out = new Array(a.count * n);
-    const get = { 5126: (o) => bin.readFloatLE(o), 5125: (o) => bin.readUInt32LE(o), 5123: (o) => bin.readUInt16LE(o), 5121: (o) => bin[o] }[a.componentType];
-    for (let k = 0; k < a.count; k++) for (let c = 0; c < n; c++) out[k * n + c] = get(off + k * step + c * size);
-    return out;
-  };
+test('the ring clears the tower: no part of the model within half a metre of the band', async () => {
+  const CLEAR = 0.5, y0 = RING.y - RING.h / 2, y1 = RING.y + RING.h / 2, meshes = [];
+  (await readGlb('web/assets/models/telecom_tower/telecom_tower.glb')).scene.traverse((m) => m.isMesh && meshes.push(m));
   let nearest = Infinity, where = '';
-  for (const mesh of gltf.meshes) for (const p of mesh.primitives) {
-    const P = read(p.attributes.POSITION, 3), I = p.indices === undefined ? [...Array(P.length / 3).keys()] : read(p.indices, 1);
+  for (const mesh of meshes) {
+    // Each mesh's own vertices, without node transforms, as the glTF stores them.
+    const P = mesh.geometry.attributes.position.array, I = mesh.geometry.index?.array ?? [...Array(P.length / 3).keys()];
     for (let t = 0; t < I.length; t += 3) {
       const v = [0, 1, 2].map((k) => P.slice(3 * I[t + k], 3 * I[t + k] + 3));
       for (let y = y0; y <= y1 + 1e-9; y += 0.1) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
