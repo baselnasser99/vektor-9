@@ -5,6 +5,10 @@
 //   bollards and a bench.
 // - Inner corners (three open blocks of four): the closed block's corner is rounded at RADIUS, the road's asphalt
 //   filling the curve (openGround leaves out the corner square a crossing used to keep there).
+// - A main street or the boulevard running into closed land goes on as a track of light gravel, one lane wide, broken
+//   and fading out 40 to 80 m on (or on to a #119 yard's track beside it), behind a row of kit barriers with steady red
+//   lamps at the kerb line; the ring road's gaps are closed by barriers at both ends with a track along the ring between
+//   (buildTracks, with the desert).
 // - A side street running into closed land (not the ring road; not a main street) ends in a turning head past its
 //   mouth: a stem, an asphalt circle, a curved kerb, a paved rim, reflector posts round its far side and an end sign.
 // Each is drawn from its corridor, crossing and side alone, so it stays put until its own land opens, and it moves
@@ -12,7 +16,7 @@
 import * as THREE from 'three';
 import { palette } from './palette.js';
 import { box, cyl, part, rng } from './geometry.js';
-import { streetLamp, tree } from './parts.js';
+import { kitPart, streetLamp, tree, worksRoles } from './parts.js';
 import { STREETS } from './world.js';
 
 const MAIN = new Set(['street', 'boulevard', 'avenue']);
@@ -66,11 +70,11 @@ const kerbLines = (c) => [c.x + c.sx * kerbOf(c.X), c.z + c.sz * kerbOf(c.Z)];
 // where the corridor's own kerb stopped short (a sidewalk wider than RADIUS). Returns the kerbs to draw, [x0, x1, z0, z1].
 export function endKerbs(layout, kerbs) {
   const { ends, corners } = streetEnds(layout), out = [];
-  const heads = ends.filter((e) => e.type === 'side');
+  const heads = ends.filter((e) => e.type === 'side' || e.type === 'main'); // a turning head's mouth, or a track's (buildTracks)
   for (const r of kerbs) {
     const e = heads.find((h) => (h.axis === 'x' ? r[1] - r[0] < 1 && Math.abs((r[0] + r[1]) / 2 - h.v - h.d * 0.175) < 0.3 && r[2] < h.l.c && r[3] > h.l.c
       : r[3] - r[2] < 1 && Math.abs((r[2] + r[3]) / 2 - h.v - h.d * 0.175) < 0.3 && r[0] < h.l.c && r[1] > h.l.c));
-    if (e) { // a turning head's mouth: keep the pieces past the carriageway
+    if (e) { // a turning head's or a track's mouth: keep the pieces past the carriageway
       const [a0, a1] = e.axis === 'x' ? [r[2], r[3]] : [r[0], r[1]], R = kerbOf(e.l);
       for (const [p, q] of [[a0, e.l.c - R], [e.l.c + R, a1]]) if (q - p > 0.05) out.push(e.axis === 'x' ? [r[0], r[1], p, q] : [p, q, r[2], r[3]]);
       continue;
@@ -194,6 +198,80 @@ export function buildEnds(kit, layout, on = () => true) {
     const sign = part(root, new THREE.PlaneGeometry(2.2, 0.7), lit ? kit.sign('GRID ENDS', palette.crimson) : steel, sx, 2.2, sz);
     sign.rotation.y = face;
     sign.translateZ(0.065);
+  }
+  return root;
+}
+
+export const TRACK = [3.5, 4]; // a track's width (m), before its ragged edges
+export const FADE = [40, 80]; // how far a main street's track runs on before it fades out (m), unless a yard's gate is further
+// Where tracks and barriers go: for each main-street end, its track out; for each ring-road gap, a track along the ring
+// from one end to the other (or fading out, where the ring runs on closed to the map's corner). Each:
+// { e, from, to (along e's axis, from its mouth), yard (the yard beside it, edge.js), ends: [the ends barred] }.
+export function trackPlan(layout, yards = []) {
+  const { ends } = streetEnds(layout), out = [];
+  for (const e of ends) {
+    const rand = rng(hash(e.l.c, e.m.c, e.d, e.axis === 'x' ? 1 : 2));
+    if (e.type === 'main') {
+      const yard = yards.find((y) => y.axis === e.axis && Math.abs(y.line - e.l.c) < 1 && y.d === e.d && Math.abs(y.from - e.v) < 30);
+      const len = FADE[0] + rand() * (FADE[1] - FADE[0]), reach = yard ? Math.min(Math.max(len, Math.abs(yard.gate - e.v) + 3), 160) : len;
+      out.push({ e, from: e.v, to: e.v + e.d * reach, yard, ends: [e], fade: true });
+    } else if (e.type === 'ring' && e.d > 0) {
+      const far = ends.filter((f) => f.type === 'ring' && f.d < 0 && f.axis === e.axis && Math.abs(f.l.c - e.l.c) < 1 && f.v > e.v).sort((p, q) => p.v - q.v)[0];
+      out.push(far ? { e, from: e.v, to: far.v, ends: [e, far], fade: false } : { e, from: e.v, to: e.v + FADE[1], ends: [e], fade: true });
+    } else if (e.type === 'ring' && !ends.some((f) => f.type === 'ring' && f.d > 0 && f.axis === e.axis && Math.abs(f.l.c - e.l.c) < 1 && f.v < e.v)) {
+      out.push({ e, from: e.v, to: e.v - FADE[1], ends: [e], fade: true }); // closed from the map's corner to here
+    }
+  }
+  return out;
+}
+
+// The tracks and their barriers, into a group for the desert (desert.js buildDesert; height: the land's). on(a, b):
+// block (a, b)'s power, for the barriers' lamps. yards: edge.js buildEdge's (root.userData.yards).
+export function buildTracks(kit, layout, height, on = () => true, yards = []) {
+  const root = new THREE.Group(), nb = layout.cross.length - 1;
+  const gravel = kit.concrete(palette.nightSand), clod = kit.concrete(palette.slate);
+  const works = worksRoles(kit), stones = { ...works, rubble: clod };
+  const barrier = (lit) => ({ body: kit.concrete(palette.blackenedConcrete), band: kit.glow(palette.cream, 0.35), frame: kit.steel(palette.charcoal, 0.6),
+    lamp: lit ? kit.warning() : kit.steel(palette.charcoal, 0.6) });
+  const land = (x, z) => height(x, z) - 0.12; // the desert's top (desert.js patch)
+  const power = (e) => { // the open block beside the end's approach
+    const a = e.d > 0 ? e.m.j - 1 : e.m.j, b = [e.l.j - 1, e.l.j].find((q) => (e.axis === 'x' ? layout.openBlock(a, q) : layout.openBlock(q, a)));
+    const [p, q] = e.axis === 'x' ? [a, b] : [b, a];
+    return p >= 0 && q >= 0 && p < nb && q < nb ? on(p, q) : true;
+  };
+  for (const t of trackPlan(layout, yards)) {
+    const { e } = t, rand = rng(hash(e.l.c, e.v, e.axis === 'x' ? 3 : 4)), dir = Math.sign(t.to - t.from), len = Math.abs(t.to - t.from);
+    const at = (u, w) => (e.axis === 'x' ? [u, e.l.c + w] : [e.l.c + w, u]);
+    const wide = TRACK[0] + rand() * (TRACK[1] - TRACK[0]);
+    for (let u = 1; u < len - 1; u += 5) { // pieces 5 m long, ragged and broken, thinning as it fades
+      const f = t.fade ? u / len : 0.3, gap = rand(), w = wide * (0.88 + rand() * 0.12) * (1 - 0.3 * f * f), shift = (rand() - 0.5) * 0.6, l = 4.2 + rand() * 1.4;
+      if (gap < 0.12 + 0.5 * f * f) continue;
+      const [x, z] = at(t.from + dir * (u + 2.5), shift);
+      part(root, box(...(e.axis === 'x' ? [l, 0.04, w] : [w, 0.04, l]), 0), gravel, x, land(x, z) + 0.02, z);
+      if (rand() < 0.45) { // a clod of darker ground bitten out of one edge
+        const s = rand() < 0.5 ? -1 : 1, [cx, cz] = at(t.from + dir * (u + 1 + rand() * 3), shift + s * (w / 2 - 0.2));
+        part(root, box(...(e.axis === 'x' ? [0.8 + rand(), 0.04, 0.7] : [0.7, 0.04, 0.8 + rand()]), 0), clod, cx, land(cx, cz) + 0.025, cz);
+      }
+      if (rand() < 0.35) { // a few stones by the track
+        const [sx, sz] = at(t.from + dir * (u + rand() * 5), (rand() < 0.5 ? -1 : 1) * (w / 2 + 0.4 + rand() * 1.5));
+        kitPart(kit, root, 'kit-works/rubble', stones, sx, land(sx, sz) + 0.02, sz, rand() * 6, 0.25 + rand() * 0.2, 0.25 + rand() * 0.2, 0.25 + rand() * 0.2);
+      }
+    }
+    if (t.yard) { // on to the yard's own track, across beside its gate
+      const u = Math.abs(t.yard.gate - e.v) - 1.5, w0 = 0, w1 = t.yard.off - e.l.c, span = Math.abs(w1 - w0);
+      for (let w = 1; w < span; w += 4) {
+        const [x, z] = at(e.v + e.d * u, Math.sign(w1) * (w + 1.5));
+        part(root, box(...(e.axis === 'x' ? [wide, 0.04, 3.6] : [3.6, 0.04, wide]), 0), gravel, x, land(x, z) + 0.02, z);
+      }
+    }
+    for (const b of t.ends) { // a row of barriers across the carriageway at the kerb line
+      const R = b.l.w / 2 - b.l.side, n = Math.max(2, Math.round((2 * R) / 2.1)), roles = barrier(power(b));
+      for (let k = 0; k < n; k++) {
+        const [x, z] = (b.axis === 'x' ? (u, w) => [u, b.l.c + w] : (u, w) => [b.l.c + w, u])(b.v + b.d * 0.8, -R + (k + 0.5) * ((2 * R) / n));
+        const y = b.type === 'ring' ? 0 : land(x, z); // on the crossing's asphalt (the ring's), or the land just past the kerb line
+        kitPart(kit, root, 'kit-works/barrier', roles, x, y, z, b.axis === 'x' ? Math.PI / 2 : 0).userData.barrier = b;
+      }
+    }
   }
   return root;
 }

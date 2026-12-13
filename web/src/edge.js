@@ -56,6 +56,7 @@ export function edgeTiles(snap, layout, flags = ALL) {
 // on: (a, b) => whether block (a, b) has power }.
 export function buildEdge(kit, layout, height, info, flags = ALL) {
   const root = new THREE.Group(), { cross } = layout, nb = cross.length - 1;
+  root.userData.yards = []; // each yard: { axis, line, d, from, gate, off } (ends.js trackPlan)
   const dark = { ...worksRoles(kit, false), rubble: kit.concrete(palette.blackenedConcrete) }, roles = { ...worksRoles(kit), rubble: dark.rubble };
   const lights = { ...roles, lit: kit.glow(palette.glare, 3) }, gravel = kit.concrete(palette.scorched);
   const put = (name, x, y, z, turn = 0, s = 1, r = roles) => kitPart(kit, root, `kit-works/${name}`, r, x, y, z, turn, s, s, s);
@@ -156,6 +157,7 @@ export function buildEdge(kit, layout, height, info, flags = ALL) {
         if (!clear(x, z, rr) || !flat(x, z, rr) || builtNear(x, z, rr + 24)) continue;
         if (placed.some(([px, pz, ph, pv]) => Math.abs(px - x) < ph + hx + 6 && Math.abs(pz - z) < pv + hz + 6)) continue;
         placed.push([x, z, hx, hz]);
+        root.userData.yards.push({ axis: along === 'z' ? 'x' : 'z', line: end.c, d: da || db, from: line.c + (da || db) * (line.w / 2), gate: dist - (da || db) * (along === 'z' ? hx : hz), off: end.c + side * (end.w / 2 + 2.5) }); // ends.js tracks: the street it is beside, its gate, its track's line
         const y = Math.max(...[[0, 0], [hx, hz], [-hx, hz], [hx, -hz], [-hx, -hz]].map(([dx, dz]) => height(x + dx, z + dz))) - 0.1;
         const gx = along === 'z' ? -side : 0, gz = along === 'z' ? 0 : -side; // the side facing the line: its gate
         const walls = [[[-hx, -hz], [hx, -hz]], [[hx, -hz], [hx, hz]], [[hx, hz], [-hx, hz]], [[-hx, hz], [-hx, -hz]]];

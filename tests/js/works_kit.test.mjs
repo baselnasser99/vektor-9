@@ -96,3 +96,13 @@ test('no colour literal in the changed code (palette.js only)', () => {
     assert.doesNotMatch(fn(file, from), literal, `${file}: ${from}`);
   }
 });
+
+test('the road barrier (works_barrier.py; ends.js at the built edge): about 150 triangles, its four slots, about 2 m long and under a metre and a half high', async () => {
+  const { KIT_SCENES } = await import('./harness.mjs');
+  const scene = KIT_SCENES['kit-works/barrier'], slots = new Set(), box = new THREE.Box3().setFromObject(scene);
+  let tris = 0;
+  scene.traverse((o) => { if (o.isMesh) { slots.add(o.material.name); tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; } });
+  assert.ok(tris > 60 && tris <= 160, `${tris} triangles`);
+  assert.deepEqual([...slots].sort(), ['band', 'body', 'frame', 'lamp']);
+  assert.ok(Math.abs(box.max.x - box.min.x - 2) < 0.05 && box.max.y < 1.5 && box.min.y > -0.01);
+});

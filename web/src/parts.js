@@ -10,9 +10,9 @@ import { treeMarker } from './trees.js';
 export const KIT_DETAIL = ['stall', 'shutter', 'transformer', 'dock', 'kiosk'].map((n) => `kit-detail/${n}`);
 // The works kit (tools/blender/works_*.py, web/assets/models/kit-works): what building sites, the HQ's and the telecom
 // tower's construction stages are dressed with (and later the city's growing edge and outskirts): the crane, scaffold,
-// formwork, hoarding, cabins, fences, containers, work lights and clutter. Instanced like the detail kit.
+// formwork, hoarding, cabins, fences, containers, work lights, clutter and road barriers (ends.js). Instanced like the detail kit.
 export const KIT_WORKS = ['crane_mast', 'crane_head', 'scaffold_bay', 'scaffold_net', 'formwork', 'hoarding', 'cabin', 'cabin_stair', 'fence',
-  'fence_gate', 'container', 'light_mast', 'pallets', 'rebar', 'rubble'].map((n) => `kit-works/${n}`);
+  'fence_gate', 'container', 'light_mast', 'pallets', 'rebar', 'rubble', 'barrier'].map((n) => `kit-works/${n}`);
 // The plant kit (tools/blender/plant_kit.py, web/assets/models/kit-plant; ADR-0023): each large part and its near piece,
 // placed by plant.js and baked with the lot (not instanced).
 export const KIT_PLANT = ['cooling_tower', 'cooling_cells', 'stack_flanged', 'stack_twin', 'turbine_hall', 'storage_tank', 'containment']

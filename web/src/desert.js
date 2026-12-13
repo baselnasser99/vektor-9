@@ -24,6 +24,7 @@ import { MESAS, SEA, gate, heightmap, heights } from './landform.js';
 import { asphalt, openGround } from './streets.js';
 import { interchangeSite } from './interchangeSite.js';
 import { buildEdge } from './edge.js';
+import { buildTracks } from './ends.js';
 
 export const REACH = 1900; // metres from the centre to the end of the dunes; fog hides everything past ~1.5 km
 const SPRAWL = 420; // depth of the flat ring of packed dirt around the city, before the dunes rise
@@ -55,6 +56,7 @@ export function buildDesert(kit, edge, lines, onFrame, layout, warp = (x, z, out
   const clear = [...roads, ...root.children.slice(posts)];
   if (layout) clear.push(root.add(interchangeSite(kit, layout, height)).children.at(-1)); // the interchange's land, a building site until it carries cars
   if (edgeInfo && layout) clear.push(root.add(buildEdge(kit, layout, height, edgeInfo)).children.at(-1)); // the growing edge and the outskirts (city.js buildCity's edgeInfo)
+  if (edgeInfo && layout) clear.push(root.add(buildTracks(kit, layout, height, edgeInfo.on, root.children.at(-1).userData.yards)).children.at(-1)); // tracks and barriers where streets meet the edge (ends.js)
   const kept = clearStones(stones, clear);
   root.add(stones);
   const merged = mergeByMaterial(root);
