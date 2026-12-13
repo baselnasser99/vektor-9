@@ -1,0 +1,95 @@
+// The street cars from the vehicle kit (tools/blender/vehicles.py, web/assets/models/kit-vehicles; vehicles.js, life.js
+// traffic): every model on the old car's 1.9 x 4.4 m footprint and within budget, the kit small, the cars typed and
+// painted from their colour draw (a taxi is sodium; nothing painted cream), and the fleet packed: every car, moving
+// and parked, drawn exactly once, near or far by its distance from the camera. That traffic itself is unchanged is
+// the trips, left-turn and ring tests' (the same draws in the same order).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import * as THREE from 'three';
+import { buildCity } from '../../web/src/city.js';
+import { traffic } from '../../web/src/life.js';
+import { palette } from '../../web/src/palette.js';
+import { EYE, KIT_VEHICLES, NEAR, STREET, paint, streetType } from '../../web/src/vehicles.js';
+import { KIT_SCENES, fixture, kitModel } from './harness.mjs';
+
+const mats = new Map();
+const tag = (name) => mats.get(name) ?? mats.set(name, Object.assign(new THREE.MeshStandardMaterial(), { name, emissiveMap: new THREE.Texture() })).get(name);
+const empty = () => {
+  const g = new THREE.Group(), find = g.getObjectByName.bind(g);
+  g.getObjectByName = (n) => find(n) ?? g.add(Object.assign(new THREE.Group(), { name: n })).children.at(-1);
+  return g;
+};
+const model = kitModel(empty);
+const kit = new Proxy({}, { get: (_, k) => (k === 'model' ? model : k === 'foldDetail' ? (g) => g : (...a) => tag(`${String(k)}:${a[0]}`)) });
+const quiet = (f) => {
+  const info = console.info;
+  console.info = () => {};
+  try { return f(); } finally { console.info = info; }
+};
+const triangles = (scene) => {
+  let n = 0;
+  scene.traverse((o) => { if (o.isMesh) n += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3; });
+  return n;
+};
+
+test('every street car, near and far, fits the old car\'s 1.9 x 4.4 m footprint; near at most 340 triangles, far 60', () => {
+  assert.equal(KIT_VEHICLES.length, STREET.length * 2);
+  for (const name of KIT_VEHICLES) {
+    const scene = KIT_SCENES[name], box = new THREE.Box3().setFromObject(scene), size = box.getSize(new THREE.Vector3());
+    assert.ok(size.x <= 1.9 + 1e-3 && size.z <= 4.4 + 0.07, `${name}: ${size.x.toFixed(3)} x ${size.z.toFixed(3)} m`); // light bars may stand 3 cm proud
+    assert.ok(box.min.y >= -1e-3, `${name} below the road`);
+    assert.ok(triangles(scene) <= (name.endsWith('_far') ? 60 : 340), `${name}: ${triangles(scene)} triangles`);
+  }
+});
+
+test('the vehicle kit stays small: at most 150 KB', () => {
+  const dir = join('web', 'assets', 'models', 'kit-vehicles');
+  const bytes = readdirSync(dir).reduce((s, f) => s + statSync(join(dir, f)).size, 0);
+  assert.ok(bytes <= 150_000, `${bytes} B`);
+});
+
+test('a car drawn sodium is a taxi and no other is; cream is painted slate; every type is reachable', () => {
+  assert.equal(paint(palette.cream), palette.slate);
+  for (const c of [palette.charcoal, palette.slate, palette.sodium, palette.gunmetal]) assert.equal(paint(c), c);
+  const seen = new Set();
+  for (let k = 0; k < 400; k++) for (const c of [palette.charcoal, palette.sodium]) {
+    const t = streetType(c, k, k % 2 === 0);
+    assert.equal(t === 'taxi', c === palette.sodium);
+    seen.add(t);
+  }
+  assert.deepEqual([...seen].sort(), [...STREET].sort());
+});
+
+test('the fleet draws every car once, moving and parked, near within NEAR m of the camera and far beyond; no body is cream', () => {
+  const snap = fixture('sim-v4-seed7-t4032.json.gz'), built = quiet(() => buildCity(kit, snap)), frames = [];
+  EYE.set(0, 1e5, 0); // far from everything
+  const g = quiet(() => traffic(kit, built.roads, (f) => frames.push(f), built.warp, built.hub, built.parked));
+  const meshes = g.children.filter((o) => o.name?.startsWith('vehicle:'));
+  assert.equal(meshes.length, STREET.length * 2);
+  const step = () => { for (const f of frames) f(0.1, 0, 0.1); };
+  step();
+  const drawn = () => meshes.reduce((s, m) => s + m.count, 0);
+  const cars = meshes.filter((m) => !m.name.endsWith('_far')).reduce((s, m) => s + m.instanceMatrix.count, 0);
+  assert.equal(drawn(), cars, 'every car in exactly one of near and far');
+  assert.ok(cars > built.parked.length && built.parked.length > 0);
+  assert.equal(meshes.filter((m) => !m.name.endsWith('_far')).reduce((s, m) => s + m.count, 0), 0, 'all far from 100 km up');
+  // The camera down among them: the near meshes fill, and the total stays the same.
+  const at = new THREE.Vector3(), p = new THREE.Vector3();
+  const first = new THREE.Matrix4();
+  meshes.find((m) => m.name.endsWith('_far') && m.count).getMatrixAt(0, first);
+  first.decompose(p, new THREE.Quaternion(), new THREE.Vector3());
+  EYE.copy(at.copy(p).add(new THREE.Vector3(0, 20, 0)));
+  step();
+  step();
+  assert.equal(drawn(), cars);
+  const near = meshes.filter((m) => !m.name.endsWith('_far')).reduce((s, m) => s + m.count, 0);
+  assert.ok(near > 0 && near < cars, `${near} near of ${cars}`);
+  const cream = new THREE.Color(palette.cream), c = new THREE.Color();
+  for (const m of meshes) for (let i = 0; i < m.count; i++) {
+    m.getColorAt(i, c);
+    assert.ok(c.r !== cream.r || c.g !== cream.g || c.b !== cream.b, `${m.name} #${i} painted cream`);
+  }
+  assert.ok(NEAR > 0);
+});

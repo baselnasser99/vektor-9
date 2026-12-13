@@ -1,0 +1,22 @@
+{
+ "blender": "5.2.5 LTS",
+ "made_by": "tools/blender/vehicles.py (tools/blender/detail.py)",
+ "sha256": {
+  "compact.bin": "b0b6c5cdd7fe6067057a8bb922972f26591946b36134857581ad0fab236f8f73",
+  "compact.gltf": "253ce1bc265f38ae2529b8ea38bd466c91989cdb8e428424df25158ccf20a56e",
+  "compact_far.bin": "c99a6ebc7fd2e5092d37ccc83bb0f4ed35a07240cf3d47d53060405bb112303d",
+  "compact_far.gltf": "6b974c808db8e5cf9ed39fd3d1ea57a6cde199ba943db845383eceacf89e8d9d",
+  "private.bin": "fcb5b745a6413b901ca19d2f289a21d37338e7e744280f9b68140824f04b93f7",
+  "private.gltf": "72b752d80f6f997790382f896239d6ab15221daa4ec4e4be23b1467b54b59214",
+  "private_far.bin": "752d8bfa98a47bf7b77f52d9126f4291356cf7e3d5a41b13bbb6bb867bf98988",
+  "private_far.gltf": "1bb2fec7fc73a69afa51d35a2b64fe8cded53159a1ba6e0a3093388f9589bcd2",
+  "taxi.bin": "082e75976186888aeb26369dc8838057ac27b8ab3635a3e8dfa922861ba7237b",
+  "taxi.gltf": "cc9bb9a8fd30aa7434dfe22cc3c6874938a87bf218b36ea0e14374acb858b58f",
+  "taxi_far.bin": "38289505263034a6cc7cc3cfa9eb38a6e2c3fc28a643aa4f356999154d94cb4f",
+  "taxi_far.gltf": "6c42044cf05092748a424efe16e0bb63f35bc02ae15be4eddf8dc735f78f92f9",
+  "van.bin": "4692d90e6cf5d4fb53a00ff3fc894bd9ba2a8fac5912cfc9f4458741aac00cba",
+  "van.gltf": "495afed4c78a66121deea11eb8afd27544e8061d9b73de55b470881ca2882072",
+  "van_far.bin": "155395cc507721efe4a37138ec3f5c574f941f0cb971ec864337d5ee61a03288",
+  "van_far.gltf": "c38fb46822daf10a8ad40265dcb1e5fc6ad3952817c0555cb8f700bb9fa86454"
+ }
+}

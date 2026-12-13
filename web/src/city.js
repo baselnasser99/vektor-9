@@ -229,7 +229,7 @@ export function buildCity(kit, snap) {
   if (layout.expressway) buildInterchange(kit, root, layout, snap); // the highway in on a viaduct, its ramps on the road land
   const signature = signatureTowers(snap), heavy = heavyTowers(snap, layout, signature), shops = storefrontTiles(snap), towers = new Map(), near = surroundings(snap, layout), detail = new Map(); // sector -> centre
 
-  // Parked cars for life.js parkedCars, in the world: the plazas' (the ring road's bays are life.js trips').
+  // Parked cars for life.js parkedList, in the world: the plazas' (the ring road's bays are life.js trips').
   const parked = [];
   let flag = flagshipTower(snap, layout, signature, heavy); // -1 if none, or if it has no shaft to dress
   for (const i of hqTiles) {

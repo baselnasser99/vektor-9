@@ -455,7 +455,7 @@ export function emptyLot(kit, lot, rand, lit) {
 }
 
 // Empty lot as a small plaza: paving, parked cars (some of them taxis), sometimes a kiosk with a sign. The cars are
-// drawn with the street's parked cars (life.js parkedCars); g.userData.parked holds them as [x, z, colour], facing +z.
+// drawn with the street's parked cars (life.js parkedList); g.userData.parked holds them as [x, z, colour], facing +z.
 export function plaza(kit, rand, lit) {
   const g = new THREE.Group();
   g.userData.parked = [];

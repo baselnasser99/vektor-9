@@ -5,6 +5,7 @@ import { palette } from './palette.js';
 import { box, cyl, part, rng } from './geometry.js';
 import { CAR_COLORS, WIDE, pick } from './world.js';
 import { ZEBRA_W, laneMoves } from './streets.js';
+import { EYE, STREET, fleet, isNear, paint, streetType } from './vehicles.js';
 
 const MOVING = [...CAR_COLORS, palette.sodium]; // taxis are commoner on the move than parked
 const CAR = 4.4; // car length
@@ -98,23 +99,6 @@ export function rampClear(key, t) {
   if (t - (rampWaits.get(key) ?? -1e9) < FRESH) return false;
   return (rampWalks.get(key) ?? []).every(([L, w]) => L.edge.cars.every((c) => c.d + CAR / 2 < w.a - 0.5 || c.d - CAR / 2 > w.b + 0.5)
     && [...(L.start?.box ?? [])].every((c) => c.edge.next !== L.edge));
-}
-
-// A city car, the everyday cousin of IKARO's executive cars (aircars.js): a low painted body, a dark glass cabin set
-// back under a painted roof, four dark wheels, a white headlight bar and a red tail bar. Origin at the middle of the
-// body, 0.65 m above the road; +z ahead; 1.9 x 4.4 m like the old box, so lanes and gaps are unchanged. One geometry
-// per material, each instanced for every car.
-function carParts() {
-  const at = (geo, x, y, z) => geo.clone().translate(x, y, z);
-  const flat = (geos) => mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)));
-  const wheel = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 12).rotateZ(Math.PI / 2);
-  return {
-    paint: flat([at(box(1.9, 0.55, 4.4, 1), 0, -0.12, 0), at(box(1.5, 0.08, 1.7, 0), 0, 0.62, -0.35)]),
-    glass: at(box(1.6, 0.48, 2.2, 1), 0, 0.36, -0.3),
-    tyres: flat([-0.86, 0.86].flatMap((x) => [-1.45, 1.45].map((z) => at(wheel, x, -0.31, z)))),
-    head: at(box(1.5, 0.07, 0.06, 0), 0, 0.02, 2.21),
-    tail: at(box(1.7, 0.08, 0.06, 0), 0, 0.08, -2.21),
-  };
 }
 
 // The road graph as paths cars follow: every lane link a polyline (warped with the street, at its road height),
@@ -353,14 +337,15 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   for (const L of links) L.spots?.sort((a, b) => a.d - b.d);
   const trippers = cars.filter((c) => c.spot);
   console.info(`traffic: ${cars.length} cars on ${links.length} lanes, ${nodes.filter((N) => N.type === 'signal').length} lit crossings, ${nodes.filter((N) => N.type === 'yield').length} without lights`);
-  const count = Math.max(1, cars.length), geo = carParts(), make = (g, mat) => new THREE.InstancedMesh(g, mat, count);
-  const body = make(geo.paint, new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.2 }));
-  const meshes = [body, make(geo.glass, kit.glass(palette.charcoal)), make(geo.tyres, kit.steel(palette.graphite, 0.8)),
-    make(geo.head, kit.glow(palette.glare, 4)), make(geo.tail, kit.glow(palette.neonRed, 4))];
-  const color = new THREE.Color();
-  cars.forEach((c, i) => body.setColorAt(i, color.set(pick(rand, MOVING))));
+  // The vehicle kit's four types (vehicles.js), moving and parked in one fleet: each car's colour from the same draw
+  // as ever, its type from that colour (a taxi is sodium) and a hash, so no draw is added and traffic is unchanged.
+  cars.forEach((c) => {
+    c.color = paint(pick(rand, MOVING));
+    c.type = streetType(c.color, c.id, WIDE.has(c.link?.kind));
+  });
+  const parkedKit = parkedList(parked), kitCars = fleet(kit, STREET, [...cars, ...parkedKit], -0.65), meshes = kitCars.meshes;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
-  const here = [0, 0, 0], ahead = [0, 0, 0], dark = new THREE.Matrix4().makeScale(0, 0, 0);
+  const here = [0, 0, 0], ahead = [0, 0, 0];
   const smooth = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
   // How far out of its lane toward its bay a car stands at d along it (0 in the lane, 1 in the bay): easing out over
   // PULL m from its bay, easing in over the PULL m before it.
@@ -373,7 +358,9 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   const place = () => {
     cars.forEach((c, i) => {
       const key = c.d + c.edge.len * 1e3;
-      if (c.placed === key) return; // waiting: its matrices still hold
+      const near = c.at ? isNear(c.at) : true;
+      if (c.placed === key && c.near === near) return; // waiting, on the same side of the swap: it holds
+      c.near = near;
       c.placed = key;
       // Rear and front axles both on the path, so the car turns with the street and through the curves; a link runs
       // on into the car's chosen connector.
@@ -387,9 +374,23 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       p.set((here[0] + ahead[0]) / 2, (here[1] + ahead[1]) / 2, (here[2] + ahead[2]) / 2);
       q.setFromAxisAngle(up, Math.atan2(ahead[0] - here[0], ahead[2] - here[2]));
       m.compose(p, q, one);
-      meshes.forEach((mesh, k) => mesh.setMatrixAt(i, k > 2 && c.state === 'parked' ? dark : m)); // parked: its lights off
+      (c.at ??= new THREE.Vector3()).copy(p);
+      kitCars.put(c, m, c.near, c.state !== 'parked'); // parked: its lights off
     });
-    for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true;
+    kitCars.flush();
+  };
+  // The plazas' parked cars, in the same meshes: near or far, checked once the camera has moved 4 m.
+  const seen = new THREE.Vector3(Infinity, 0, 0);
+  const parkedLod = () => {
+    if (seen.distanceToSquared(EYE) < 16) return;
+    seen.copy(EYE);
+    for (const v of parkedKit) {
+      const near = isNear(v.at);
+      if (near === v.near) continue;
+      v.near = near;
+      kitCars.put(v, v.matrix, near, false);
+    }
+    kitCars.flush();
   };
   // At a merge (interchange.js), into lane O from lane L: one car at a time, the first let go first, so two never
   // meet where their lanes run into one; and a ramp or slip road also waits for a gap in the other lane's moving
@@ -702,10 +703,12 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     place();
   };
   place();
+  parkedLod();
   onFrame(tick);
+  onFrame(parkedLod);
   for (const mesh of meshes) mesh.frustumCulled = false; // cars move far from where the meshes were created
   const g = new THREE.Group();
-  g.add(...meshes, signals(kit, roads, warp, onFrame, () => t), parkedCars(kit, geo, parked), arms(kit, booths, onFrame));
+  g.add(...meshes, signals(kit, roads, warp, onFrame, () => t), arms(kit, booths, onFrame));
   g.userData.clock = () => t; // the lights' time, for the pedestrian signals (walkLight)
   g.userData.trips = { cars: trippers, spots }; // for the tests (trips.test.mjs)
   return g;
@@ -748,37 +751,16 @@ function arms(kit, booths, onFrame) {
   return g;
 }
 
-// Parked cars: in the ring road's bays (streets.js block) and on the plazas (tiles.js plaza). The moving cars'
-// model, unlit, one instanced mesh per material in each CHUNK-metre cell, each with its own bounds, so cells out of
-// view are culled (one city-wide mesh was never culled). parked: [x, z, heading, y, colour] in the world (city.js);
-// y defaults to the road's, colour to one of CAR_COLORS.
-const CHUNK = 300;
-function parkedCars(kit, geo, parked) {
-  const rand = rng(91), g = new THREE.Group(), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  const mats = [new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.2 }), kit.glass(palette.charcoal), kit.steel(palette.graphite, 0.8)];
-  const color = new THREE.Color(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
-  const paints = parked.map((car) => { // drawn either way, so the bays keep their colours
-    const c = pick(rand, CAR_COLORS);
-    return car[4] ?? c;
+// Parked cars: in the ring road's bays (streets.js block) and on the plazas (tiles.js plaza), drawn by the traffic's
+// fleet, unlit. parked: [x, z, heading, y, colour] in the world (city.js); y defaults to the road's, colour to one of
+// CAR_COLORS (drawn either way, so the bays keep their colours), painted and typed as the moving cars are.
+function parkedList(parked) {
+  const rand = rng(91), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  return parked.map((car) => {
+    const c = pick(rand, CAR_COLORS), [x, z, heading, y = 0.65] = car, color = paint(car[4] ?? c);
+    const at = new THREE.Vector3(x, y, z);
+    return { color, type: streetType(color, Math.round(x) * 31 + Math.round(z)), at, near: null, matrix: m.compose(at, q.setFromAxisAngle(up, heading), one).clone() };
   });
-  const cells = new Map(); // cell -> indices into parked, in order (Map keeps the cells in first-seen order)
-  parked.forEach(([x, z], i) => {
-    const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
-    if (!cells.has(key)) cells.set(key, []);
-    cells.get(key).push(i);
-  });
-  for (const ids of cells.values()) {
-    const parts = [geo.paint, geo.glass, geo.tyres].map((geom, k) => new THREE.InstancedMesh(geom, mats[k], ids.length));
-    ids.forEach((i, j) => {
-      const [x, z, heading, y = 0.65] = parked[i];
-      m.compose(p.set(x, y, z), q.setFromAxisAngle(up, heading), one);
-      for (const part of parts) part.setMatrixAt(j, m);
-      parts[0].setColorAt(j, color.set(paints[i]));
-    });
-    for (const part of parts) part.computeBoundingSphere();
-    g.add(...parts);
-  }
-  return g;
 }
 
 // The traffic lights of the lit crossings, drawn, sized by the street. Every approach gets a pole on its right-hand

@@ -7,6 +7,7 @@ import { facadeClock, facadePop, popTexture } from './facade.js';
 import { ROOFTECH } from './rooftech.js';
 import { KIT_DETAIL, KIT_LAMPS, KIT_PLANT, KIT_WORKS } from './parts.js';
 import { KIT_TREES } from './trees.js';
+import { EYE, KIT_VEHICLES } from './vehicles.js';
 import { HQ_MODELS } from './headquarters.js';
 import { towerModel } from './landmarks.js';
 import { landmarkStage } from './stages.js';
@@ -56,7 +57,7 @@ const kit = await loadKit(renderer, [...ROOFTECH, ...HQ_MODELS, towerModel(landm
   'corp_pylon', 'corp_band', 'corp_crown', 'holo_roof', 'holo_wall', 'flagship_extension', 'flagship_lift', 'flagship_lift_top',
   'flagship_armor', 'flagship_crown', 'flagship_ad', 'flagship_conduit', 'flagship_vent',
   'prop_vending', 'prop_sign', 'prop_cabinet', 'prop_camera', 'prop_locker', 'prop_utility', 'ix_gantry', 'ix_wall', 'ix_depot', 'ix_stock', 'ix_monument',
-  ...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS, ...KIT_TREES]);
+  ...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS, ...KIT_TREES, ...KIT_VEHICLES]);
 facadeClock(((snap.tick * 5) / 60) % 24, onFrame); // ticks are 5 minutes; room lights follow the hour
 facadePop(popTexture(snap, layout)); // and each block's residents
 const { edgeInfo, city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors, stages, gateRoad, expressway } = buildCity(kit, snap);
@@ -75,6 +76,8 @@ onFrame(() => {
 });
 Object.assign(layout, { gateRoad, expressway }); // the young link, drawn by the desert, and the interchange as drawn (main.js's layout is its own copy)
 const desert = buildDesert(kit, edge, lines, onFrame, layout, warp, edgeInfo);
+EYE.copy(camera.position); // street cars near or far by the camera, from the first frame (?bench renders before any frame hook)
+onFrame(() => EYE.copy(camera.position));
 const cars = traffic(kit, roads, onFrame, warp, hub, parked); // roads: carried out of town already (streets.js)
 scene.add(city, desert, cars);
 // People on the sidewalks, crossing with the cars' lights (P shows the crowd settings).

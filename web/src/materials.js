@@ -434,6 +434,37 @@ export async function loadKit(renderer, models = [], base = './assets') {
       m.customProgramCacheKey = () => `trees:${depth}`;
       return m;
     }),
+    // The vehicle kit's one material (vehicles.js): every part of a vehicle in one draw, told apart by
+    // aPart (vehicles.js SLOT): 0 body (the instance's colour, satin paint), 1 glass (dark, smooth), 2 trim
+    // (graphite metal), 3 tyres (near black, matte), 4 head light (glare), 5 tail light (red), 6 the taxi sign
+    // (sodium). Lights are dark where the instance's aLit is 0 (parked).
+    vehicles: () => once('vehicles', () => {
+      const m = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.2, roughness: 0.7, envMapIntensity: 0.5 });
+      const u = { vGlass: { value: new THREE.Color(palette.charcoal) }, vTrim: { value: new THREE.Color(palette.graphite) },
+        vTyre: { value: new THREE.Color(palette.charcoal).multiplyScalar(0.4) }, vOff: { value: new THREE.Color(palette.deepNavy) },
+        vHead: { value: new THREE.Color(palette.glare).multiplyScalar(1.8 * NEON) }, vTail: { value: new THREE.Color(palette.neonRed).multiplyScalar(2.2 * NEON) },
+        vSign: { value: new THREE.Color(palette.sodium).multiplyScalar(1.8 * NEON) } };
+      m.onBeforeCompile = (s) => {
+        Object.assign(s.uniforms, u);
+        s.vertexShader = s.vertexShader
+          .replace('#include <common>', '#include <common>\nattribute float aPart;\nattribute float aLit;\nvarying float vPart;\nvarying float vLit;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart;\nvLit = aLit;');
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+          uniform vec3 vGlass, vTrim, vTyre, vOff, vHead, vTail, vSign;
+          varying float vPart;
+          varying float vLit;
+          float is(float k) { return step(abs(vPart - k), 0.5); }`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            float light = step(3.5, vPart);
+            diffuseColor.rgb = diffuseColor.rgb * is(0.0) + vGlass * is(1.0) + vTrim * is(2.0) + vTyre * is(3.0) + vOff * light;`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = 0.7 * is(0.0) + 0.35 * is(1.0) + 0.6 * is(2.0) + 0.9 * is(3.0) + 0.5 * light;')
+          .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = 0.2 * is(0.0) + 0.1 * is(1.0) + 0.4 * is(2.0) + 0.3 * light;')
+          .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            totalEmissiveRadiance += (vHead * is(4.0) + vTail * is(5.0) + vSign * is(6.0)) * vLit;`);
+      };
+      m.customProgramCacheKey = () => 'vehicles';
+      return m;
+    }),
     glass: (color = palette.glassBand) => once(`glass:${color}`, () =>
       new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.4 })),
     // See-through tinted glass, e.g. over the reactor core; glow tints it as if lit from behind (a booth's interior).
