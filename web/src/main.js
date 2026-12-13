@@ -7,7 +7,7 @@ import { facadeClock, facadePop, popTexture } from './facade.js';
 import { ROOFTECH } from './rooftech.js';
 import { KIT_DETAIL, KIT_LAMPS, KIT_PLANT, KIT_WORKS } from './parts.js';
 import { KIT_TREES } from './trees.js';
-import { EYE, KIT_VEHICLES } from './vehicles.js';
+import { EYE, KIT_VEHICLES, airTraffic } from './vehicles.js';
 import { HQ_MODELS } from './headquarters.js';
 import { towerModel } from './landmarks.js';
 import { landmarkStage } from './stages.js';
@@ -79,13 +79,13 @@ const desert = buildDesert(kit, edge, lines, onFrame, layout, warp, edgeInfo);
 EYE.copy(camera.position); // street cars near or far by the camera, from the first frame (?bench renders before any frame hook)
 onFrame(() => EYE.copy(camera.position));
 const cars = traffic(kit, roads, onFrame, warp, hub, parked); // roads: carried out of town already (streets.js)
-scene.add(city, desert, cars);
+scene.add(city, desert, cars, airTraffic(kit, snap, layout, onFrame, stage.still)); // flying cars over the open city
 // People on the sidewalks, crossing with the cars' lights (P shows the crowd settings).
 scene.add(steam(food, warp, onFrame));
 if (hq) scene.add(hqEye(hq, camera, onFrame), hqFleet(kit, hq, onFrame, stage.still)); // IKARO's eye and hovercars
 scene.add(people({ snap, layout, warp, benches, lamps, food, hq, standing, visitors, clock: cars.userData.clock, camera, controls, onFrame, still: stage.still }));
 if (rail) scene.add(trains(kit, rail, onFrame));
-scene.add(stars(sky), ...moon(sky), ...horizon(sky, onFrame), ...cloudDeck(REACH * 6, onFrame), ...airships(kit, half, onFrame));
+scene.add(stars(sky), ...moon(sky), ...horizon(sky, onFrame), ...cloudDeck(REACH * 6, onFrame), ...airships(kit, half, onFrame, stage.still));
 // ?rain=0..1 previews weather the snapshot does not have; ?rainspeed=, ?raincount=, ?rainstreak= tune it (atmosphere.js RAIN).
 rainTuning(params);
 const wet = params.has('rain') ? Number(params.get('rain')) : rainAmount(snap);

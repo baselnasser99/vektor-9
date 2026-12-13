@@ -35,8 +35,9 @@ const triangles = (scene) => {
 };
 
 test('every street car, near and far, fits the old car\'s 1.9 x 4.4 m footprint; near at most 340 triangles, far 60', () => {
-  assert.equal(KIT_VEHICLES.length, STREET.length * 2);
-  for (const name of KIT_VEHICLES) {
+  const names = STREET.flatMap((n) => [n, `${n}_far`]).map((n) => `kit-vehicles/${n}`);
+  assert.ok(names.every((n) => KIT_VEHICLES.includes(n)));
+  for (const name of names) {
     const scene = KIT_SCENES[name], box = new THREE.Box3().setFromObject(scene), size = box.getSize(new THREE.Vector3());
     assert.ok(size.x <= 1.9 + 1e-3 && size.z <= 4.4 + 0.07, `${name}: ${size.x.toFixed(3)} x ${size.z.toFixed(3)} m`); // light bars may stand 3 cm proud
     assert.ok(box.min.y >= -1e-3, `${name} below the road`);
@@ -44,9 +45,10 @@ test('every street car, near and far, fits the old car\'s 1.9 x 4.4 m footprint;
   }
 });
 
-test('the vehicle kit stays small: at most 150 KB', () => {
+test('the street cars stay small: at most 150 KB of the vehicle kit', () => {
   const dir = join('web', 'assets', 'models', 'kit-vehicles');
-  const bytes = readdirSync(dir).reduce((s, f) => s + statSync(join(dir, f)).size, 0);
+  const bytes = readdirSync(dir).filter((f) => STREET.includes(f.replace(/(_far)?\.(gltf|bin)$/, ''))).reduce((s, f) => s + statSync(join(dir, f)).size, 0);
+  assert.ok(bytes > 50_000, `${bytes} B: the street files were found`);
   assert.ok(bytes <= 150_000, `${bytes} B`);
 });
 

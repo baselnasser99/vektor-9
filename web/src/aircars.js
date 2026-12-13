@@ -21,9 +21,10 @@ import { ENTRANCE, HQ, siteFrame } from './headquarters.js';
 
 const CRUISE = 26, SLOW = 5, FINE = 1.6; // m/s: in the corridors, coming in, in the last metres
 
-// One IKARO executive hovercar: a low, wide armoured wedge (2.4 x 5 m, about 1.2 m high) with a sloped nose, side
-// skirts, a dark canopy set back and a tail wing; a cool headlight bar, a crimson tail bar and side strips; a hover
-// pad at each corner and a long glow strip underneath; a small IKARO mark on each flank. One merged geometry per
+// One IKARO executive hovercar from the vehicle kit (kit-vehicles/exec): a low, wide armoured wedge (2.4 x 5 m,
+// about 1.3 m high), side skirts, a dark canopy set back and a tail wing on struts; a cool headlight bar, a crimson
+// tail bar and side strips; a hover pad at each corner and a long glow strip underneath; a small IKARO mark on each
+// flank. One merged geometry per
 // material, built once and shared by the fleet; the hover glow and headlights are each car's own, to dim once it is
 // parked. Its origin is under its middle, at the bottom; +z ahead.
 function carModel(kit, parts) {
@@ -33,19 +34,11 @@ function carModel(kit, parts) {
     if (!by.has(mat)) by.set(mat, []);
     by.get(mat).push(geo.clone().applyMatrix4(m));
   };
-  add(parts.hull, parts.armor, 0, 0.55, 0);
-  add(parts.nose, parts.armor, 0, 0.5, 2.6, 0.32);
-  add(parts.cabin, parts.canopy, 0, 0.98, -0.15);
-  add(parts.wing, parts.armor, 0, 0.98, -2.25);
-  add(parts.head, parts.headlight, 0, 0.62, 2.52);
-  add(parts.tail, parts.nav, 0, 0.66, -2.52);
-  for (const s of [-1, 1]) {
-    add(parts.skirt, parts.trim, s * 1.2, 0.36, 0);
-    add(parts.strip, parts.nav, s * 1.21, 0.66, 0.1);
-    add(parts.mark, parts.ikaro, s * 1.215, 0.52, -1.05, 0, s * Math.PI / 2); // reads the right way round on both sides
-  }
-  for (const [x, z] of [[-0.8, 1.7], [0.8, 1.7], [-0.8, -1.7], [0.8, -1.7]]) add(parts.pad, parts.hover, x, 0.24, z);
-  add(parts.belly, parts.hover, 0, 0.29, 0);
+  const roles = { body: parts.armor, glass: parts.canopy, trim: parts.trim, head: parts.headlight, tail: parts.nav, hover: parts.hover };
+  const model = kit.model('kit-vehicles/exec', roles); // the vehicle kit's executive car (tools/blender/vehicles.py)
+  model.updateMatrixWorld(true);
+  model.traverse((o) => { if (o.isMesh) add(o.geometry.clone().applyMatrix4(o.matrixWorld), o.material, 0, 0, 0); });
+  for (const s of [-1, 1]) add(parts.mark, parts.ikaro, s * 1.225, 0.62, -1.05, 0, s * Math.PI / 2); // reads the right way round on both sides
   const merged = [...by].map(([mat, geos]) => [mergeGeometries(geos.map((x) => x.index ? x.toNonIndexed() : x)), mat]);
   return () => { // one car: the shared geometry, with a hover glow and headlights of its own
     const g = new THREE.Group(), hover = parts.hover.clone(), head = parts.headlight.clone();
@@ -57,9 +50,7 @@ function carModel(kit, parts) {
 
 export function hqFleet(kit, site, onFrame, still) {
   const parts = {
-    hull: box(2.4, 0.45, 5.0, 1), nose: box(2.2, 0.3, 1.0, 1), cabin: box(1.5, 0.42, 2.2, 1), wing: box(2.5, 0.1, 0.6, 0),
-    skirt: box(0.15, 0.25, 4.2, 0), head: box(1.8, 0.06, 0.05, 0), tail: box(2.2, 0.06, 0.05, 0), strip: box(0.04, 0.04, 3.6, 0),
-    mark: new THREE.PlaneGeometry(0.9, 0.16), pad: new THREE.CylinderGeometry(0.3, 0.3, 0.05, 12), belly: box(1.4, 0.03, 3.2, 0),
+    mark: new THREE.PlaneGeometry(0.9, 0.16),
     armor: kit.steel(palette.deepNavy, 0.3), trim: kit.steel(palette.graphite, 0.45), canopy: kit.glass(palette.charcoal),
     headlight: kit.glow(palette.coldWhite, 2.2), nav: kit.glow(palette.coreCrimson, 2.5), hover: kit.glow(palette.coldCyan, 1.2),
     ikaro: kit.sign('IKARO', palette.coldWhite),

@@ -2,9 +2,11 @@
 // All of it is decoration (ADR-0002); rain strength comes from the snapshot so every visitor sees the same weather.
 import * as THREE from 'three';
 import { palette } from './palette.js';
-import { box, part, rng } from './geometry.js';
+import { rng } from './geometry.js';
 import { bandTexture, fadeTexture, noiseTexture, radialTexture, skylineTexture, smogBankTexture } from './textures.js';
 import { BRANDS } from './world.js';
+import { holo } from './eye.js';
+import { facadeTime } from './facade.js';
 
 // A palette colour as a GLSL vec3 literal, in the renderer's linear working space.
 export const glslColor = (c) => `vec3(${new THREE.Color(c).toArray().map((x) => x.toFixed(4)).join(', ')})`;
@@ -198,27 +200,18 @@ export function horizon(radius, onFrame) {
   ];
 }
 
-// Two airships circling slowly above the towers, each with an ad on both flanks (one of the billboards' brands,
-// world.js BRANDS), steady nav lights and two faint cyan rings. The hull is weathered light metal, rough, with two darker bands, so seen
-// nose-on against the bright haze it reads as a vessel, not a dark disc with the sky reflected in it.
-export function airships(kit, half, onFrame) {
-  const rand = rng(61), ships = [], skin = kit.steel(palette.weatheredTitanium, 0.85), band = kit.steel(palette.gunmetal, 0.8);
-  for (let k = 0; k < 2; k++) {
+// Two airships circling slowly above the towers, from the vehicle kit (kit-vehicles/airship, tools/blender/vehicles.py):
+// an 80 m envelope in dark graphite panels (the cladding's seams), an inverted-Y tail with red tips, two engine pods
+// with crimson fans, a gondola with a warm window band, a row of small steady red belly lights and a white nose light.
+// Each carries one of the billboards' brands (world.js BRANDS) on both flanks, shown through the telecom ring's
+// hologram material (eye.js holo). Near and far versions (THREE.LOD at AIRSHIP.far). Same paths, heights and count as
+// before: the same rng(61) draws in the same order. Steady lights, nothing flashes; reduced motion holds them still.
+export const AIRSHIP = Object.freeze({ count: 2, far: 700 });
+export function airships(kit, half, onFrame, still = false) {
+  const rand = rng(61), ships = [];
+  for (let k = 0; k < AIRSHIP.count; k++) {
     const g = new THREE.Group(), brand = BRANDS[Math.floor(rand() * BRANDS.length)]; // one draw, as the old ad word: same flight paths
-    part(g, new THREE.SphereGeometry(1, 24, 12), skin).scale.set(42, 11, 11);
-    for (const x of [-16, 16]) { // bands round the hull, a hair proud of it
-      const r = 11.15 * Math.sqrt(1 - (x / 42) ** 2);
-      part(g, new THREE.SphereGeometry(1, 24, 12), band, x, 0, 0).scale.set(2, r, r);
-    }
-    for (const x of [-30, 30]) { // faint cyan light rings toward nose and tail
-      const r = 11.2 * Math.sqrt(1 - (x / 42) ** 2);
-      part(g, new THREE.SphereGeometry(1, 24, 12), kit.glow(palette.neonCyan, 1.6), x, 0, 0).scale.set(0.3, r, r);
-    }
-    part(g, box(10, 2.5, 3, 0), kit.steel(palette.gunmetal), 0, -11.5, 0);
-    part(g, box(7, 0.5, 3.05, 0), kit.glow(palette.agedAmber, 0.8), 0, -11.3, 0); // the gondola's windows
-    for (const side of [-1, 1]) part(g, box(28, 6, 0.3, 0), kit.poster(...brand, 512, 110), 0, 0, side * 10.4);
-    part(g, new THREE.SphereGeometry(0.6, 8, 6), kit.warning(), -42, 0, 0);
-    part(g, new THREE.SphereGeometry(0.6, 8, 6), kit.glow(palette.glare, 3), 42, 0, 0);
+    g.add(kitAirship(kit, brand));
     g.traverse((o) => (o.castShadow = false)); // the shadow map is drawn once: a moving ship's shadow would stay where it started
     ships.push({ g, r: half * (0.5 + rand() * 0.5), y: 240 + rand() * 80, a: rand() * Math.PI * 2, speed: 0.008 + rand() * 0.006 });
   }
@@ -227,11 +220,28 @@ export function airships(kit, half, onFrame) {
     s.g.rotation.y = -s.a; // nose along the circle
   };
   ships.forEach(place);
-  onFrame((dt) => ships.forEach((s) => {
+  if (!still) onFrame((dt) => ships.forEach((s) => {
     s.a += s.speed * dt;
     place(s);
   }));
   return ships.map((s) => s.g);
+}
+
+// One airship from the vehicle kit, its flank screens showing the brand's billboard (kit.poster) as a hologram.
+export function kitAirship(kit, brand) {
+  const ad = kit.poster(...brand, 512, 110), u = { time: facadeTime, glitch: { value: 0 }, noise: { value: 0 }, eye: { value: new THREE.Matrix4().makeScale(0.8, 0.8, 0.8) }, open: { value: 1 } };
+  const screen = holo(palette.windowWhite, 0.9, u);
+  screen.map = ad.emissiveMap ?? ad.map;
+  screen.color.multiplyScalar(1.6);
+  screen.name = 'airshipScreen';
+  const hull = kit.cladding(palette.graphite); // the airships' own: dark panels that do not mirror the red sky
+  hull.envMapIntensity = 0.3;
+  const roles = { body: hull, trim: kit.steel(palette.charcoal, 0.5), head: kit.glow(palette.glare, 3), tail: kit.warning(),
+    hover: kit.glow(palette.coreCrimson, 3), window: kit.glow(palette.agedAmber, 1.2), screen };
+  const lod = new THREE.LOD();
+  lod.addLevel(kit.model('kit-vehicles/airship', roles), 0);
+  lod.addLevel(kit.model('kit-vehicles/airship_far', roles), AIRSHIP.far);
+  return lod;
 }
 
 // Rain from the snapshot: three-hour spells, dry about three times in four, otherwise a light shower.
