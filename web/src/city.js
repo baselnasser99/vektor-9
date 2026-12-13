@@ -20,6 +20,7 @@ import { landmarkStage } from './stages.js';
 import { masterplan } from './masterplan.js';
 import { crowns } from './crowns.js';
 import { edgeTiles, unfinishedLot } from './edge.js';
+import { buildEnds } from './ends.js';
 import { BLOCK, CARS, F, HALF, HUB, STREETS, TALL, TERRAIN, TILE, WARM, WORDS, BRANDS, CORPS, MESSAGES, pick } from './world.js';
 
 // Tile centres in metres, and the street corridors between them. Across the
@@ -241,6 +242,7 @@ export function buildCity(kit, snap) {
   const lots = lotPlan(snap, layout, hq); // each empty lot's dressing (ADR-0012, amendment 2026-11-28)
   const cuts = layout.expressway ? blockCuts(layout).verge : []; // the verge left out where a landed ramp's lane runs (a sweep's closed sidewalk, a slip road low over it), and a metre either side
   const edgeInfo = edgeTiles(snap, layout); // the growing edge and the outskirts (edge.js), drawn with the desert
+  root.add(buildEnds(kit, layout, edgeInfo.on)); // the built edge's corners and turning heads (ends.js)
   snap.tiles.forEach((t, i) => {
     const col = i % n, row = Math.floor(i / n);
     if (hqTiles.has(i)) return; // drawn as the headquarters, below
