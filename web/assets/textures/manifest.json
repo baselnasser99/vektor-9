@@ -1,0 +1,90 @@
+{
+ "encoder": {
+  "gltfpack": "1.3",
+  "sha256": "a082a0db2332908133100332caeeddaa304afcf5e8094adc755ebdea8c720984",
+  "flags": "-tw -tfy"
+ },
+ "files": {
+  "aerial_asphalt_01/diff.jpg": {
+   "sha256": "28bfd71288b364f825e0feb750e487410422d80bf3c31d32da01cae3bf085b58"
+  },
+  "aerial_asphalt_01/nor.jpg": {
+   "sha256": "7a58cb4460f75b66359b8e19bc92585554a79c2b0009e2b9e21eccac0a58d3f6"
+  },
+  "aerial_asphalt_01/arm.webp": {
+   "sha256": "1b6aaf43d625307611118d06b24d376a07c071a038440ed2d6377a227f5f0edb",
+   "source_jpg_sha256": "95eb82c215b9a3e24cc637a7f1ad514a45d6e188d2c121f5a38315ddff03fbf6"
+  },
+  "blue_metal_plate/nor.webp": {
+   "sha256": "8f5d6bddf2241134028978d5bc2121a5951d4e97e3eda2f5b4f50e2bbdd65bda",
+   "source_jpg_sha256": "970f0273c9e2e3b4fc8338bfd58a28c413b70ac4d1734d9dc8a136724bde56e6"
+  },
+  "blue_metal_plate/arm.webp": {
+   "sha256": "4e2c9b7bbd01a282c22c3c1e9109357d04976622ac1672f4cc94d071eb404321",
+   "source_jpg_sha256": "9321b539fe9cf0136ea04c3405b95ae82383f31c258b9c0e37ff8a1e577b637f"
+  },
+  "box_profile_metal_sheet/diff.webp": {
+   "sha256": "e3917a0034f90442da82680cd248b3c1ef0b492173a4dca7792e8c951fd2a78c",
+   "source_jpg_sha256": "c2c3643bb2e07554f805f56525ec2ffbc23117be95e324af46ac98f56fa7961f"
+  },
+  "box_profile_metal_sheet/nor.webp": {
+   "sha256": "e3535faead05f3ddcc636a3120eeb6b6a972901cc964d5f397dd89d89ccfeb43",
+   "source_jpg_sha256": "9cc5ca3135164dbc4eef21cf12ea488b02ce7ec252dc2b803be14eb7c3719fcb"
+  },
+  "box_profile_metal_sheet/arm.webp": {
+   "sha256": "448c7158577f7f26ff5ed0c5c3a2af5ca9ae1b485cbe0aff14c8582a2730b099",
+   "source_jpg_sha256": "f5bd4d7d11f3042d50dfb38bfea7af01ec00142a527a452f37090dd1c7f93bf8"
+  },
+  "concrete_tiles/nor.webp": {
+   "sha256": "765adb32bf24254e63a5d167e086f24dba875ed5e85bb83f092528e64cedab5e",
+   "source_jpg_sha256": "c2abce5a979e77540dd954f07cee7f577b4ff1d481563ebcb5bb9541ef24e33f"
+  },
+  "concrete_tiles/arm.webp": {
+   "sha256": "33a245d1c83dc7c3f44094698f59ff4b61e93740f7e7158b3e585ff668ccc3ac",
+   "source_jpg_sha256": "e4ce8312a8f180f79d15dcf347e880c24791771f362d30bb75382b0202ede961"
+  },
+  "factory_wall/nor.webp": {
+   "sha256": "f2bc05f321f7634b925e165e4a3854959e698990d4d251d810e66a3a244f440e",
+   "source_jpg_sha256": "0500e643299efb2e716673ded425d27d8a71c04047e3143a0aee84aa067cabe3"
+  },
+  "factory_wall/arm.webp": {
+   "sha256": "1ee55f943d24a85b6728db53d97a3a7c362fff69fcf5ec2a842ba180ddf93afa",
+   "source_jpg_sha256": "889d90f362b266f7bc61a96cfeae5cd3fb0b065419bdf0fbea69b41c0cb3e4c8"
+  },
+  "metal_grate_rusty/diff.webp": {
+   "sha256": "b698f323f4f2c633126fa1504fe79b6fed111b834e1357921d0d42e2486b35df",
+   "source_jpg_sha256": "dc24176c7cdc8f526611fca206e852179b5fe2be157eea8a180ddd8985347df8"
+  },
+  "metal_grate_rusty/nor.webp": {
+   "sha256": "a332590c6bf49a90d4c1e6ef9a1ac03cfa9883180054d9a3aaccaa522de38e81",
+   "source_jpg_sha256": "3bb15a5408a33b6291a7d6ded358c1426d4d3d166bd0ff43c14c4102e1638483"
+  },
+  "metal_grate_rusty/arm.jpg": {
+   "sha256": "d75ec65ba553a53faa8a16ba2a02dff1095d162f951d1ddd7566d4272ebf643b"
+  },
+  "rusty_corrugated_iron/diff.webp": {
+   "sha256": "69483d20f1c691e768f7d43cf0fbe5a00c6567d5b6224826d5f12d8bcf9a7fb6",
+   "source_jpg_sha256": "2525deb17323eefe39e8a90c6384033e31832b6aa9736bea27f81f4148508087"
+  },
+  "rusty_corrugated_iron/nor.webp": {
+   "sha256": "4d635b36676e30c1da4d792ac65faa290ff43bd666dba3a61767ee1137a84c05",
+   "source_jpg_sha256": "09f015ab44ff5e5a2f8e3f4718f2848df9eaa1ce42f184d361a5b902f200a216"
+  },
+  "rusty_corrugated_iron/arm.webp": {
+   "sha256": "adf3d85c3ee35ede7ea7d25ef489df83d27c47019739bfaf1020b807913e1a76",
+   "source_jpg_sha256": "ae6da49b59bfe3e3eba5dd4c738a5f82e190c562e582f6680e89e0b1dc9c4674"
+  },
+  "rusty_painted_metal/diff.webp": {
+   "sha256": "da38972ad13ba126c15563dd540b551a18f2dd7f83901a2a26fd6bf5af3eaf07",
+   "source_jpg_sha256": "b086937b45c3628116a838363364a29bd3c5d2542cff906ec1d92d681ee80e15"
+  },
+  "rusty_painted_metal/nor.webp": {
+   "sha256": "49e89df4a363b0fcfa7fb2f821eae4f55532f763e43c92c53f3fd33791240b34",
+   "source_jpg_sha256": "f3372e2f60517df2d0e02c1472eb24071d95182d771c30b7ecd8e1b5142768bb"
+  },
+  "rusty_painted_metal/arm.webp": {
+   "sha256": "944dd66112f720e99fd164ad7c4f6fd7fc9d166a197cc63a42115cbac0072df5",
+   "source_jpg_sha256": "cd3ef3750348bd8afa552ac41120310f740cd4bfd3c303d81e68e3100bdf7fdd"
+  }
+ }
+}

@@ -8,6 +8,18 @@ import { F } from './world.js';
 
 const TEXTURES = ['rusty_corrugated_iron', 'rusty_painted_metal', 'box_profile_metal_sheet', 'metal_grate_rusty', 'aerial_asphalt_01'];
 const RELIEF = ['blue_metal_plate', 'factory_wall', 'concrete_tiles']; // relief and roughness only (nor, arm), no colour map
+// Each map's file type: WebP re-encoded by tools/assets/pack_textures.py, JPG where WebP measured softer
+// (web/assets/textures/manifest.json; tests/js/texture_manifest.test.mjs checks they agree).
+export const MAP_FORMAT = {
+  rusty_corrugated_iron: { diff: 'webp', nor: 'webp', arm: 'webp' },
+  rusty_painted_metal: { diff: 'webp', nor: 'webp', arm: 'webp' },
+  box_profile_metal_sheet: { diff: 'webp', nor: 'webp', arm: 'webp' },
+  metal_grate_rusty: { diff: 'webp', nor: 'webp', arm: 'jpg' },
+  aerial_asphalt_01: { diff: 'jpg', nor: 'jpg', arm: 'webp' },
+  blue_metal_plate: { nor: 'webp', arm: 'webp' },
+  factory_wall: { nor: 'webp', arm: 'webp' },
+  concrete_tiles: { nor: 'webp', arm: 'webp' },
+};
 // Glowing parts are dimmed by this factor everywhere, so neon accents without blowing out the frame.
 const NEON = 0.65;
 
@@ -325,7 +337,7 @@ const phaseOf = (key) => ([...key].reduce((a, c) => (a * 31 + c.charCodeAt(0)) %
 export async function loadKit(renderer, models = [], base = './assets') {
   const tl = new THREE.TextureLoader();
   const aniso = renderer.capabilities.getMaxAnisotropy();
-  const tex = (url, srgb) => tl.loadAsync(url).then((t) => {
+  const tex = (name, m, srgb) => tl.loadAsync(`${base}/textures/${name}/${m}.${MAP_FORMAT[name][m]}`).then((t) => {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = aniso;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -334,11 +346,11 @@ export async function loadKit(renderer, models = [], base = './assets') {
   const maps = {};
   await Promise.all([...TEXTURES.map(async (name) => {
     const [map, normalMap, arm] = await Promise.all([
-      tex(`${base}/textures/${name}/diff.jpg`, true), tex(`${base}/textures/${name}/nor.jpg`), tex(`${base}/textures/${name}/arm.jpg`)]);
+      tex(name, 'diff', true), tex(name, 'nor'), tex(name, 'arm')]);
     // arm packs AO, roughness and metalness into R, G and B, which is what three.js reads from each map.
     maps[name] = { map, normalMap, aoMap: arm, roughnessMap: arm, metalnessMap: arm };
   }), ...RELIEF.map(async (name) => {
-    const [normalMap, arm] = await Promise.all([tex(`${base}/textures/${name}/nor.jpg`), tex(`${base}/textures/${name}/arm.jpg`)]);
+    const [normalMap, arm] = await Promise.all([tex(name, 'nor'), tex(name, 'arm')]);
     maps[name] = { normalMap, roughnessMap: arm };
   })]);
   const gltf = new GLTFLoader(), scenes = {};
