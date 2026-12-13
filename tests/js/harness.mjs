@@ -23,10 +23,12 @@ const { buildStreets } = await import('../../web/src/streets.js');
 const { traffic } = await import('../../web/src/life.js');
 const { network } = await import('../../web/src/people.js');
 
-// A kit whose materials are all one placeholder and whose Blender models are empty groups.
+// A kit whose materials are all one placeholder and whose Blender models are empty groups, but for the kits' parts
+// (KIT_SCENES below; the street cars need theirs to be built).
 const mat = new THREE.MeshStandardMaterial();
 mat.emissiveMap = new THREE.Texture();
-const model = () => {
+const model = (name, roles) => {
+  if (KIT_SCENES[name]) return kitModel(null)(name, roles);
   const g = new THREE.Group(), detail = new THREE.Group();
   detail.name = 'detail';
   g.add(detail);
@@ -34,14 +36,16 @@ const model = () => {
 };
 const kit = new Proxy({}, { get: (_, k) => (k === 'model' ? model : k === 'foldDetail' ? (g) => g : () => mat) });
 
-// The detail, works, plant, lamp and tree kits' parts (parts.js KIT_DETAIL, KIT_WORKS, KIT_PLANT, KIT_LAMPS; trees.js KIT_TREES), read from web/assets/models with three's own loader; each .bin is
+// The detail, works, plant, lamp, tree and vehicle kits' parts (parts.js KIT_DETAIL, KIT_WORKS, KIT_PLANT, KIT_LAMPS; trees.js KIT_TREES;
+// vehicles.js KIT_VEHICLES), read from web/assets/models with three's own loader; each .bin is
 // handed over as a data URL, since Node's fetch has no file URLs.
 const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
 const { KIT_DETAIL, KIT_LAMPS, KIT_PLANT, KIT_WORKS } = await import('../../web/src/parts.js');
 const { KIT_TREES } = await import('../../web/src/trees.js');
+const { KIT_VEHICLES } = await import('../../web/src/vehicles.js');
 const models = new THREE.LoadingManager();
 models.setURLModifier((url) => (url.endsWith('.bin') ? `data:application/octet-stream;base64,${readFileSync(url).toString('base64')}` : url));
-export const KIT_SCENES = Object.fromEntries(await Promise.all([...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS, ...KIT_TREES].map(async (name) => {
+export const KIT_SCENES = Object.fromEntries(await Promise.all([...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS, ...KIT_TREES, ...KIT_VEHICLES].map(async (name) => {
   const path = `web/assets/models/${name}.gltf`;
   const gltf = await new Promise((ok, fail) => new GLTFLoader(models).parse(readFileSync(path, 'utf8'), path.replace(/[^/]+$/, ''), ok, fail));
   return [name, gltf.scene];
