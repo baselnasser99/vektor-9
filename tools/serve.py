@@ -25,9 +25,10 @@ class Server(ThreadingHTTPServer):
     # On Windows, address reuse lets a second server share a busy port,
     # so the page might come from another worktree.
     allow_reuse_address = sys.platform != "win32"
-    # The page opens dozens of module requests at once; the default backlog of 5
-    # makes Windows refuse the overflow (ERR_CONNECTION_REFUSED, a half-loaded page).
-    request_queue_size = 128
+    # The page opens over a hundred requests at once (modules, then every model .glb and
+    # texture); a short backlog makes Windows refuse the overflow (ERR_CONNECTION_REFUSED,
+    # "Failed to fetch", a half-loaded page). 128 was too short once models became one file.
+    request_queue_size = 1024
 
 
 if __name__ == "__main__":

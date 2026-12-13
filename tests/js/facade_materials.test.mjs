@@ -92,8 +92,9 @@ test('trims only where a builder asks: buildings, never plants, signals, street 
 
 // Every plant light (breathing red, glow, sign and red lamp) by material and world position, over every plant on the
 // fixture: as the plant kit places them (ADR-0023, with its red throat, rim and ring lines; before it, the reskin kept
-// main's lights of d0cea36).
-const LIGHTS = 'a301099cb3da3689eb2f67f0633f743bedf4d39e79287b56f1d48126692f6f5a';
+// main's lights of d0cea36). Re-pinned when the kit became packed .glb files (ADR-0020, 2026-12-13): gltfpack welds and
+// reorders vertices and moves them by at most 0.24 mm in the plant kit; same meshes, materials and triangles.
+const LIGHTS = 'a9551f0670eb77e7078aaafba632e14640d4e46b1dfbbfda3e21b3cd05dfed04';
 test('a clean plant: no soot, rust or scorch, and its lights where they were', () => {
   const h = createHash('sha256');
   for (const t of fixture('sim-v4-seed7-t4032.json.gz').tiles.filter((t) => t.k === 'plant')) {

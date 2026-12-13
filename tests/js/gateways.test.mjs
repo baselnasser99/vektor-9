@@ -6,20 +6,16 @@
 // of the three at-grade arrivals.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { duneHeight, highways, REACH } from '../../web/src/desert.js';
 import { HALF, LANE } from '../../web/src/gateway.js';
-import { city, fixture, kitModel } from './harness.mjs';
+import { city, fixture, kitModel, readGlb } from './harness.mjs';
 
 const ENVELOPE = 3.2; // m over the deck: a car is under 1.6 m; the gantry's signs hang 3.45 m up (ix_gantry)
 const mats = new Map();
 const tag = (name) => mats.get(name) ?? mats.set(name, Object.assign(new THREE.MeshStandardMaterial(), { name, emissiveMap: new THREE.Texture() })).get(name);
 // The real interchange gantry, read as the harness reads the detail kit.
-const path = 'web/assets/models/ix_gantry/ix_gantry.gltf', loader = new THREE.LoadingManager();
-loader.setURLModifier((url) => (url.endsWith('.bin') ? `data:application/octet-stream;base64,${readFileSync(url).toString('base64')}` : url));
-const gantry = (await new Promise((ok, fail) => new GLTFLoader(loader).parse(readFileSync(path, 'utf8'), 'web/assets/models/ix_gantry/', ok, fail))).scene;
+const gantry = (await readGlb('web/assets/models/ix_gantry/ix_gantry.glb')).scene;
 const detail = kitModel(() => new THREE.Group());
 const model = (name, roles) => {
   if (name !== 'ix_gantry') return detail(name, roles);

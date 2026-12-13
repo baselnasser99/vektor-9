@@ -1,6 +1,7 @@
 // Materials: CC0 PBR texture sets and models (web/assets), and materials built on the textures in textures.js.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { palette } from './palette.js';
 import { adTexture, concreteTexture, corpTexture, messageTexture, posterTexture, textTexture } from './textures.js';
 import { STYLES, facadeMaterial, facadeTime } from './facade.js';
@@ -353,8 +354,8 @@ export async function loadKit(renderer, models = [], base = './assets') {
     const [normalMap, arm] = await Promise.all([tex(name, 'nor'), tex(name, 'arm')]);
     maps[name] = { normalMap, roughnessMap: arm };
   })]);
-  const gltf = new GLTFLoader(), scenes = {};
-  const url = (name) => `${base}/models/${name.includes('/') ? name : `${name}/${name}`}.gltf`; // a kit's parts share a folder
+  const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), scenes = {}; // packed by gltfpack (tools/assets/gltfpack.py)
+  const url = (name) => `${base}/models/${name.includes('/') ? name : `${name}/${name}`}.glb`; // a kit's parts share a folder
   await Promise.all(models.map(async (name) => (scenes[name] = (await gltf.loadAsync(url(name))).scene)));
 
   const cache = new Map();

@@ -22,7 +22,11 @@ Stored as WebP where `web/src/materials.js` `MAP_FORMAT` says so (every map exce
 - `modular_fire_escape`
 - `utility_box_01`
 
+`modular_airduct_circular_01` and `modular_fire_escape` are stored as one `.glb` each, packed by gltfpack 1.3 (EXT_meshopt_compression, float attributes; `tools/assets/pack_models.py`): the geometry re-encoded, not changed; their texture files unmodified. The other two are not used by any page and stay as downloaded.
+
 ## Our own
+
+Every model of our own is stored as one `.glb` packed by gltfpack 1.3 (EXT_meshopt_compression, float attributes) after its export: the geometry re-encoded, not changed (hashes and flags in the `manifest.json` files).
 
 - `models/telecom_tower`: the city's telecom tower, an original design built by `tools/blender/telecom_tower.py`.
 - `models/kit-detail`: the detail kit for plants and market halls (stall, shutter, transformer, tower base, dock, stack head), original designs built by `tools/blender/detail_*.py`.
@@ -30,4 +34,5 @@ Stored as WebP where `web/src/materials.js` `MAP_FORMAT` says so (every map exce
 ## Code (`web/vendor/`)
 
 - `three/`: three.js r170, MIT (`three/LICENSE`). `addons/postprocessing/SMAAPass.js` and `addons/shaders/SMAAShader.js` added 2026-12-12 from the same release, unmodified.
+- `three/addons/libs/meshopt_decoder.module.js`: from three.js r170 (meshoptimizer's decoder, MIT), added 2026-12-13, unmodified.
 - `n8ao/`: N8AO 2.1.1, CC0 1.0 (`n8ao/LICENSE`; notes in `n8ao/NOTES.md`). `n8ao/postprocessing-stub.js` is our own.
