@@ -57,6 +57,9 @@ export function mergeByMaterial(root, warp) {
   return out;
 }
 
+// three calls it on the attribute once its buffer is on the GPU.
+function dropArray() { this.array = null; }
+
 // One merged mesh per material in buckets (material -> meshes).
 function bake(buckets, warp) {
   const out = new THREE.Group(), normalMatrix = new THREE.Matrix3(), shift = [0, 0];
@@ -117,6 +120,11 @@ function bake(buckets, warp) {
     if (colors) geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     if (building) geo.setAttribute('aBuilding', new THREE.BufferAttribute(building, 1));
     geo.setIndex(new THREE.BufferAttribute(index, 1));
+    // The GPU holds the merged buffers; the CPU copy goes once uploaded (nothing reads it later: 040c), so the bounds that
+    // culling and Box3.setFromObject need are computed now, while the arrays exist.
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    for (const a of [...Object.values(geo.attributes), geo.index]) a.onUpload(dropArray);
     const mesh = new THREE.Mesh(geo, material);
     mesh.castShadow = !material.transparent;
     mesh.receiveShadow = true;

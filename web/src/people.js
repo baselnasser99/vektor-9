@@ -248,17 +248,26 @@ export function network(layout) {
   const nodes = [...Array(N).keys()].filter((id) => !removed.has(id));
   console.assert(nodes.every((a) => nodes.every((b) => dist[a * N + b] < Infinity)), 'people: the walking network is not connected');
   // Ground under a point: raised paving (sidewalks, plaza, walks) 0.18 m, roadway 0 (and a landed loop's crossing), a boulevard median 0.28 m.
-  const roadway = (v) => layout.cross.find((l) => Math.abs(v - l.c) < kerbOf(l)); // every corridor: streets, mid streets, alleys
+  // ground runs for every walker every frame, so it and roadway use plain loops: no closures or arrays per call (040c).
+  const corridors = layout.cross;
+  const roadway = (v) => { // every corridor: streets, mid streets, alleys
+    for (let i = 0; i < corridors.length; i++) if (Math.abs(v - corridors[i].c) < kerbOf(corridors[i])) return corridors[i];
+    return undefined;
+  };
   const cuts = layout.expressway ? landCuts(layout).map((c) => c.crossing) : []; // a landed loop's lane across the sidewalk, at road height
   const ground = (x, z) => {
     if (Math.hypot(x - hub, z - hub) < PLAZA - 3) return 0; // the ring road
     const lx = roadway(x), lz = roadway(z);
-    if (!lx && !lz) return cuts.some((P) => insideRing(P, x, z)) ? 0 : 0.18;
+    if (!lx && !lz) {
+      for (let i = 0; i < cuts.length; i++) if (insideRing(cuts[i], x, z)) return 0;
+      return 0.18;
+    }
     if (lx && lz) return 0;
-    const [kind, off, along] = lx ? [layout.kindAt(lx, 'z', z), x - lx.c, z] : [layout.kindAt(lz, 'x', x), z - lz.c, x];
-    if (kind === 'walk' || kind === 'none' || layout.stub(lx ?? lz, lx ? 'z' : 'x', along)) return 0.18; // paved: a walk, a market lane, the headquarters' campus, a stub
-    const nearCrossing = layout.cross.some((m) => Math.abs(along - m.c) < zebraAt(m) + ZEBRA_W / 2 + 0.3); // the median stops short of each zebra
-    return WIDE.has(kind) && Math.abs(off) < STREETS[kind].median / 2 && !nearCrossing ? 0.28 : 0;
+    const l = lx ?? lz, axis = lx ? 'z' : 'x', along = lx ? z : x, off = lx ? x - lx.c : z - lz.c, kind = layout.kindAt(l, axis, along);
+    if (kind === 'walk' || kind === 'none' || layout.stub(l, axis, along)) return 0.18; // paved: a walk, a market lane, the headquarters' campus, a stub
+    if (!WIDE.has(kind) || !(Math.abs(off) < STREETS[kind].median / 2)) return 0;
+    for (let i = 0; i < corridors.length; i++) if (Math.abs(along - corridors[i].c) < zebraAt(corridors[i]) + ZEBRA_W / 2 + 0.3) return 0; // the median stops short of each zebra
+    return 0.28;
   };
   return { S, G, N, h, hub, e0, e1, at, node, removed, adj, dist, next, ground };
 }
