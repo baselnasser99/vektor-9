@@ -160,10 +160,23 @@ export function createStage({ span, fog, camera: [cx, cy, cz], target: [tx, ty, 
     // Reflections are captured from the finished scene once, so glass and the wet street pick up the lights.
     // bright: for the capture only, a sky of the palette's horizon red and city glow that many times as strong, inside
     // the sky dome and outside the city, so metal and glass have something bright to reflect; removed after.
-    captureReflections(at, bright = 0) {
+    // Compiled once, in parallel, first (040c): a blank environment of the capture's size and type at intensity 0 gives the
+    // programs the keys they keep in the first frame (with no environment the capture compiled every program, then the
+    // first frame compiled them all again with it), and it adds nothing to the capture, so the reflections are as before.
+    // compileAsync runs with a render target bound, as the composer draws (no tone mapping, linear output), and lets
+    // the browser compile on its own threads (KHR_parallel_shader_compile) instead of blocking on each program.
+    async captureReflections(at, bright = 0) {
       const pmrem = new THREE.PMREMGenerator(renderer), sky = bright ? brightSky(far * 0.5, bright) : null;
       if (sky) scene.add(sky);
+      const blank = pmrem.fromScene(new THREE.Scene(), 0.02, 0.5, far), target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+      scene.environment = blank.texture;
+      scene.environmentIntensity = 0;
+      renderer.setRenderTarget(target);
+      await renderer.compileAsync(scene, camera);
+      renderer.setRenderTarget(null);
+      target.dispose();
       scene.environment = pmrem.fromScene(scene, 0.02, 0.5, far, { position: new THREE.Vector3(...at) }).texture;
+      blank.dispose();
       if (sky) scene.remove(sky), sky.geometry.dispose(), sky.material.dispose();
       scene.environmentIntensity = LOOK.env;
     },

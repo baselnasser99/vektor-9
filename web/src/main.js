@@ -93,6 +93,6 @@ if (wet) scene.add(rain(wet, layout.span, city, stage.still)); // over the whole
 wetRoads(kit, wet); // the asphalt's faint sheen in rain, none dry
 console.info(`weather: ${wet ? `rain ${wet.toFixed(2)}` : 'dry'}`);
 release(); // the parts as built before the merge: every reader is done (city.js buildCity, 040c)
-stage.captureReflections([0, 60, 0], 1.0); // with a bright sky for the capture (stage.js)
+await stage.captureReflections([0, 60, 0], 1.0); // with a bright sky for the capture (stage.js)
 stage.start();
 stage.bench();
