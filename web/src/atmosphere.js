@@ -47,7 +47,11 @@ vec3 hazeAt(vec3 d, float depth) {
   // Red corrected for AgX as the windows' is (facade.js fDeep), so the glowing horizon stays red, not salmon.
   vec3 s = skyAt(d);
   s -= vec3(0.0, 0.13, 0.07) * s.r * 0.8;
-  return mix(s, ${glslColor(far)}, smoothstep(${from.toFixed(1)}, ${to.toFixed(1)}, depth) * (1.0 - smoothstep(-0.1, -0.05, d.y)));
+  // Blend distant surfaces into the smog below the skyline. Keep the foreground dark.
+  float air = smoothstep(${from.toFixed(1)}, ${to.toFixed(1)}, depth);
+  float band = smoothstep(-0.19, -0.025, d.y);
+  vec3 bank = mix(${glslColor(far)}, ${glslColor(smog)} * vec3(1.0, 0.3, 0.5), band * band * 0.63);
+  return mix(s, bank, air * (1.0 - smoothstep(-0.085, -0.025, d.y)));
 }`;
 }
 
@@ -166,13 +170,16 @@ export function moon(radius) {
 // Drawn after the stars and before everything else transparent, since they are the farthest things in the scene.
 export function horizon(radius, onFrame) {
   const ring = (r, h, y, material, order, arc) => {
-    const geo = arc ? new THREE.CylinderGeometry(r, r, h, 48, 1, true, ...arc) : new THREE.CylinderGeometry(r, r, h, 96, 1, true);
-    if (arc) { // fading out over the arc's last fifth at either end (vertex alpha)
-      const u = geo.attributes.uv, fade = [];
-      for (let i = 0; i < u.count; i++) fade.push(1, 1, 1, Math.min(1, u.getX(i) / 0.2, (1 - u.getX(i)) / 0.2));
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(fade, 4));
-      material.vertexColors = true;
+    const geo = new THREE.CylinderGeometry(r, r, h, arc ? 48 : 96, 12, true, ...(arc || []));
+    const u = geo.attributes.uv, fade = [];
+    for (let i = 0; i < u.count; i++) {
+      const side = arc ? Math.min(1, u.getX(i) / 0.2, (1 - u.getX(i)) / 0.2) : 1;
+      // Fade before the smog cylinder intersects the sea, including the skyline's opaque base.
+      const base = THREE.MathUtils.smoothstep(y + h * (u.getY(i) - 0.5), -25, 65);
+      fade.push(1, 1, 1, side * base);
     }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(fade, 4));
+    material.vertexColors = true;
     const mesh = new THREE.Mesh(geo, material);
     mesh.position.y = y;
     mesh.renderOrder = order;
