@@ -32,6 +32,6 @@ for (const [color, power, x, y, z] of lights) {
   scene.add(light);
 }
 
-captureReflections([0, 8, 14]);
+await captureReflections([0, 8, 14]);
 start();
 bench();
