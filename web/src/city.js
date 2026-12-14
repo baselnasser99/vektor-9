@@ -374,6 +374,10 @@ export function buildCity(kit, snap) {
   const details = city.userData.lods.map((g) => ({ group: g, at: detail.get(g.userData.lod) }));
   return { edgeInfo, city, details, warp, rail, hub: streets.hub, roads: streets.roads, parked, lines: streets.lines, edge: streets.hi,
     benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, crowns: crowned, stages,
+    // release(): empties the tree of parts as built before the merge. Nothing draws them once merged, but closures handed
+    // out here (warp, roads.openGate) share this function's context, which holds that tree, so its meshes would live as
+    // long as the page. main.js calls it once the city is built; the tests that walk the tree (crowns) do not.
+    release: () => { const all = []; root.traverse((o) => all.push(o)); for (const o of all) o.children.length = 0; },
     gateRoad: layout.gateRoad, // the young link, from the open city (streets.js roadNet), until the interchange carries cars
     expressway: layout.expressway, // whether the interchange is drawn (cityPlan: only once it carries cars)
     // hq: the headquarters in use, for its eye, hovercars and people (main.js); none while it is being built (ADR-0022).

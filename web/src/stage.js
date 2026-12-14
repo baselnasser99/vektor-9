@@ -246,6 +246,13 @@ function createRenderer() {
   // No canvas antialiasing: the composer antialiases the scene (createComposer) and the canvas only ever gets one
   // full-screen picture, where four samples per pixel would all be the same colour.
   const renderer = new THREE.WebGLRenderer({ antialias: false });
+  // Merged geometry keeps no CPU copy once uploaded (merge.js), so a lost WebGL context cannot be restored in place: the
+  // page reloads, once per tab session, so a GPU that keeps failing does not reload in a loop.
+  renderer.domElement.addEventListener('webglcontextlost', () => {
+    if (sessionStorage.getItem('vektor9-context-lost')) return;
+    sessionStorage.setItem('vektor9-context-lost', '1');
+    location.reload();
+  });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;

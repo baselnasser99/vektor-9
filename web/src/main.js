@@ -60,7 +60,7 @@ const kit = await loadKit(renderer, [...ROOFTECH, ...HQ_MODELS, towerModel(landm
   ...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS, ...KIT_TREES, ...KIT_VEHICLES]);
 facadeClock(((snap.tick * 5) / 60) % 24, onFrame); // ticks are 5 minutes; room lights follow the hour
 facadePop(popTexture(snap, layout)); // and each block's residents
-const { edgeInfo, city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors, stages, gateRoad, expressway } = buildCity(kit, snap);
+const { edgeInfo, city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors, stages, gateRoad, expressway, release } = buildCity(kit, snap);
 console.info(`landmarks: tower stage ${stages.tower}, headquarters stage ${stages.hq} (3 complete, 0 not drawn; ADR-0022)`);
 // Small building parts (balconies, rooftop plant, pipes) only near the camera: one group per sector.
 const DETAIL = 400; // metres from a sector's centre
@@ -92,6 +92,7 @@ const wet = params.has('rain') ? Number(params.get('rain')) : rainAmount(snap);
 if (wet) scene.add(rain(wet, layout.span, city, stage.still)); // over the whole map, fixed in the world
 wetRoads(kit, wet); // the asphalt's faint sheen in rain, none dry
 console.info(`weather: ${wet ? `rain ${wet.toFixed(2)}` : 'dry'}`);
+release(); // the parts as built before the merge: every reader is done (city.js buildCity, 040c)
 stage.captureReflections([0, 60, 0], 1.0); // with a bright sky for the capture (stage.js)
 stage.start();
 stage.bench();
