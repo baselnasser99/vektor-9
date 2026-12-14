@@ -1,6 +1,7 @@
 // The city: loads one snapshot and draws every tile with the building kit, at night, with its surroundings
 // and ambient life (traffic, trains, rain, mist, clouds).
 import { css, palette } from './palette.js';
+import { openingCamera } from './opening.js';
 import { createStage } from './stage.js';
 import { loadKit } from './materials.js';
 import { facadeClock, facadePop, popTexture } from './facade.js';
@@ -38,8 +39,8 @@ const open = [...Array(layout.n ** 2).keys()].filter((i) => layout.openTile(i % 
 const [xs, zs] = [open.map((i) => layout.pos(i % layout.n)), open.map((i) => layout.pos(Math.floor(i / layout.n)))];
 const box = (v) => [(Math.min(...v) + Math.max(...v)) / 2, (Math.max(...v) - Math.min(...v)) / 2 + layout.span / layout.n];
 const glow = open.length ? [box(xs)[0], box(zs)[0], box(xs)[1], box(zs)[1]] : null;
-// Start low over the southeast corner so streets, shopfronts and signs show; orbit out for the overview.
-const stage = createStage({ span: half * 1.1, fog: 0.0007, camera: [half * 0.55, half * 0.25, half * 0.8], target: [0, 25, half * 0.15], city: glow });
+const opening = openingCamera(glow, half, innerWidth, innerHeight);
+const stage = createStage({ span: half * 1.1, fog: 0.0007, ...opening, city: glow });
 const { renderer, scene, camera, controls, onFrame } = stage;
 const sky = stage.far * 0.7; // inside the sky dome (stage.js puts it at 0.8 of the far plane)
 // ?view=x,y,z,tx,ty,tz sets the camera position and target (metres), for sharing or checking a view.

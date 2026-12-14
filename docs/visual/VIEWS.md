@@ -2,6 +2,10 @@
 
 Every visual PR takes its before and after shots and frame times at the views it touches, from this list, so changes compare like for like. The views were picked on seed 7, tick 4032, SIM_VERSION 4 (`snapshots/004032.json`); see [`docs/proposals/VISUAL_BASELINE.md`](../proposals/VISUAL_BASELINE.md) for what each showed on 2026-11-15.
 
+## Default view
+
+Without a valid `?view=` override, the camera looks west along the boulevard from the east toward the Relay Tower at a height of 118 m on the shaft. The opening distance follows the larger half extent of the open city, with a minimum of 465 m. Portrait windows start 15% farther back. The framing is set once on load. Use the same snapshot and window dimensions for comparisons.
+
 ## How to take them
 
 1. Serve the site from the repo root: `uv run python tools/serve.py`, with `snapshots/004032.json` in place (`uv run python -m sim --ticks 4032 --seed 7 --out snapshots`).
