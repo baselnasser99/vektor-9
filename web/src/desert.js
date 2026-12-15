@@ -32,10 +32,10 @@ const ROAD = 40; // half-width of the corridor kept clear round the +x road
 
 // edge: distance from the centre to the outer side of the city's ring road. lines: street centre lines. layout:
 // the city's (city.js cityLayout); with an expressway, the +x highway runs out level with it.
-export function buildDesert(kit, edge, lines, onFrame, layout, warp = (x, z, out) => ((out[0] = out[1] = 0), out), edgeInfo = null) {
+export function buildDesert(kit, edge, lines, onFrame, layout, warp = (x, z, out) => ((out[0] = out[1] = 0), out), edgeInfo = null, still = false) {
   const root = new THREE.Group(), rand = rng(9001);
   const height = duneHeight(edge);
-  const water = bay(kit, edge);
+  const water = bay(edge, onFrame, still);
   // With an extent (ADR-0021), the desert runs on over the city's closed land (ground, patch).
   const extent = !!layout?.extent;
   ground(kit, root, edge, height, extent && { layout, warp });
@@ -262,33 +262,67 @@ export function ring(step, R, R0, coarse, height, colour) {
   return g;
 }
 
-// The bay: one sheet of water at sea level out to the horizon, under all the land (the badlands never go below
-// FLOOR, above it): slate blue going teal, dull and a little rough rather than a mirror (roughness 0.55, no metal, a
-// low share of the scene's reflection map, stage.js captureReflections), so the red sky and the city's lights lie on
-// it as faint soft smears and the moon makes a small dim glint, with a faint slow ripple in its normal. A faint cold line lights its shallow edge: a
-// coarse map of how shallow it is (512 x 512 over 4 km, from landform.js), read in its shader.
-const SHALLOW = 6; // metres of depth over which the shore light fades
-function bay(kit, edge) {
+// One sea plane. The existing depth map marks the shallow edge, and the
+// environment captured by the stage supplies the reflected city and sky.
+const SHALLOW = 6;
+function bay(edge, onFrame, still) {
   const size = 512, span = 2048, hm = heightmap(edge, size, span), data = new Uint8Array(size * size);
   for (let k = 0; k < hm.length; k++) data[k] = Math.round(255 * Math.min(1, Math.max(0, 1 - (SEA - hm[k]) / SHALLOW)));
   const map = new THREE.DataTexture(data, size, size, THREE.RedFormat, THREE.UnsignedByteType);
   map.magFilter = map.minFilter = THREE.LinearFilter;
   map.needsUpdate = true;
-  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(palette.navy).lerp(new THREE.Color(palette.glassTeal), 0.35), roughness: 0.55,
-    metalness: 0, envMapIntensity: 0.3 });
+  const clock = { value: 0 };
+  if (!still) onFrame((dt, t) => { clock.value = t; });
+  const mat = new THREE.MeshStandardMaterial({ color: palette.smokedGlass, roughness: 0.24, metalness: 0.28, envMapIntensity: 0.3 });
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.tide = clock;
     sh.uniforms.shallow = { value: map };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vBay;')
       .replace('#include <project_vertex>', `#include <project_vertex>
         vBay = (modelMatrix * vec4(transformed, 1.0)).xz / ${(2 * span).toFixed(1)} + 0.5;`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D shallow;\nvarying vec2 vBay;')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        vec2 q = vBay * ${(2 * span).toFixed(1)};
-        vec2 w = vec2(sin(q.x * 0.83 + q.y * 0.31) + sin(q.x * 0.37 - q.y * 1.13), sin(q.y * 0.97 - q.x * 0.29) + sin(q.y * 0.41 + q.x * 1.07));
-        normal = normalize(normal + 0.006 * (viewMatrix * vec4(w.x, 0.0, w.y, 0.0)).xyz); // a faint fine ripple (view space)`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec2 vBay;
+        uniform sampler2D shallow;
+        uniform float tide;
+        float bayHash(vec2 p) {
+          vec3 a = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+          a += dot(a, a.yzx + 33.33);
+          return fract((a.x + a.y) * a.z);
+        }
+        float chop(vec2 p) {
+          vec2 b = floor(p), f = smoothstep(0.0, 1.0, fract(p));
+          return mix(mix(bayHash(b), bayHash(b + vec2(1,0)), f.x),
+            mix(bayHash(b + vec2(0,1)), bayHash(b + 1.0), f.x), f.y) - 0.5;
+        }`)
+      .replace('#include <normal_fragment_maps>', `
+        // Crossed wave trains, attenuating the short waves below pixel scale.
+        vec2 p = (vBay - 0.5) * ${(2 * span).toFixed(1)};
+        float t = tide * 0.805;
+        vec2 uv = mat2(0.72, -0.69, 0.69, 0.72) * p;
+        // Advect all three scales downwind at the same speed.
+        uv.x += t / 0.28;
+        float swell = chop(uv * vec2(0.052, 0.021));
+        float crest = chop(uv * vec2(0.28, 0.063) + vec2(swell, 2.0 * swell));
+        float grain = chop(uv * 0.44 + crest);
+        float detail = 1.0 - smoothstep(3.0, 16.0, length(fwidth(p)));
+        vec2 slope = vec2(swell + crest, crest - swell) * 0.082 + grain * 0.1 * detail;
+        // A 150 m swell with a 12 second period changes the normal only.
+        float roll = sin(dot(p, vec2(0.030, 0.029)) + tide * 0.523599);
+        slope += vec2(0.72, 0.69) * (0.012 * roll);
+        normal = normalize(normal + mat3(viewMatrix) * vec3(slope.x, 0.0, slope.y));`)
+      .replace('#include <opaque_fragment>', `
         float s = all(greaterThan(vBay, vec2(0.0))) && all(lessThan(vBay, vec2(1.0))) ? texture2D(shallow, vBay).r : 0.0;
-        totalEmissiveRadiance += ${glslColor(palette.coldCyan)} * smoothstep(0.8, 1.0, s) * 0.16 + ${glslColor(palette.pollution)} * 0.05; // and the red sky's glow on it`);
+        float glint = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 4.0);
+        vec3 reflection = reflectedLight.indirectSpecular * 1.35 + reflectedLight.directSpecular * 0.35;
+        outgoingLight = ${glslColor(palette.glassBlue)} * 0.20 + min(reflection, vec3(0.36))
+          + ${glslColor(palette.skyRed)} * glint * 0.075
+          + ${glslColor(palette.coldCyan)} * smoothstep(0.81, 1.0, s) * 0.11;
+        #include <opaque_fragment>`)
+      .replace('#include <fog_fragment>', `
+        vec3 surface = gl_FragColor.rgb;
+        #include <fog_fragment>
+        gl_FragColor.rgb = mix(surface, gl_FragColor.rgb, smoothstep(350.0, 2600.0, vFogDepth));`);
   };
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(2 * RINGS.at(-1)[1], 2 * RINGS.at(-1)[1]).rotateX(-Math.PI / 2), mat);
   sea.position.y = SEA;

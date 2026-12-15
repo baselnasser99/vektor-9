@@ -76,7 +76,7 @@ onFrame(() => {
   for (const { group, at } of details) group.visible = (x - at[0]) ** 2 + y * y * 0.5 + (z - at[1]) ** 2 < DETAIL * DETAIL;
 });
 Object.assign(layout, { gateRoad, expressway }); // the young link, drawn by the desert, and the interchange as drawn (main.js's layout is its own copy)
-const desert = buildDesert(kit, edge, lines, onFrame, layout, warp, edgeInfo);
+const desert = buildDesert(kit, edge, lines, onFrame, layout, warp, edgeInfo, stage.still);
 EYE.copy(camera.position); // street cars near or far by the camera, from the first frame (?bench renders before any frame hook)
 onFrame(() => EYE.copy(camera.position));
 const cars = traffic(kit, roads, onFrame, warp, hub, parked); // roads: carried out of town already (streets.js)
