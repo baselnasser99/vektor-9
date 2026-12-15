@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { cityPlan } from '../../web/src/city.js';
 import { rng } from '../../web/src/geometry.js';
 import { AIRSHIP, airships } from '../../web/src/atmosphere.js';
-import { AIR, AIR_LANES, KIT_VEHICLES, airCount, airLoops, airTraffic, loopAt } from '../../web/src/vehicles.js';
+import { AIR, AIR_LANES, KIT_VEHICLES, SWITCH, airCount, airLoops, airTraffic, loopAt } from '../../web/src/vehicles.js';
 import { KIT_SCENES, fixture, kitModel } from './harness.mjs';
 
 const mats = new Map();
@@ -88,16 +88,21 @@ test('air loops fly only over open blocks: every point of every loop over an ope
   }
 });
 
-test('the number of air cars follows the population, one per 700 residents, up to the cap', () => {
-  for (const [name, snap] of CASES) {
-    const loops = airLoops(cityPlan(snap).layout), pop = snap.tiles.reduce((s, t) => s + (t.p ?? 0), 0);
-    assert.equal(airCount(snap, loops), loops.length ? Math.min(AIR_LANES.cap, Math.round(pop / AIR_LANES.per)) : 0, name);
+test('the number of air cars follows the population, one per 700 / s residents, up to round(220 * s); s defaults to 0.75', () => {
+  assert.equal(SWITCH.air, 0.75);
+  for (const s of [1, 0.75, 0.6]) {
+    for (const [name, snap] of CASES) {
+      const loops = airLoops(cityPlan(snap).layout), pop = snap.tiles.reduce((n, t) => n + (t.p ?? 0), 0);
+      assert.equal(airCount(snap, loops, s), loops.length ? Math.min(Math.round(220 * s), Math.round(pop / (700 / s))) : 0, `${name} at ${s}`);
+    }
+    const snap = base(), scaled = (k) => ({ ...snap, tiles: snap.tiles.map((t) => ({ ...t, p: (t.p ?? 0) * k })) });
+    const loops = airLoops(cityPlan(snap).layout), n = airCount(snap, loops, s);
+    assert.ok(n > 0 && n < Math.round(AIR_LANES.cap * s), `${n} at ${s}`);
+    assert.equal(airCount(scaled(3), loops, s), Math.round(220 * s)); // the cap holds
+    assert.ok(airCount(scaled(0.5), loops, s) < n); // fewer people, fewer cars
   }
-  const snap = base(), scaled = (k) => ({ ...snap, tiles: snap.tiles.map((t) => ({ ...t, p: (t.p ?? 0) * k })) });
-  const loops = airLoops(cityPlan(snap).layout), n = airCount(snap, loops);
-  assert.ok(n > 0 && n < AIR_LANES.cap, `${n}`);
-  assert.equal(airCount(scaled(3), loops), AIR_LANES.cap); // the cap holds
-  assert.ok(airCount(scaled(0.5), loops) < n); // fewer people, fewer cars
+  const snap = base(), loops = airLoops(cityPlan(snap).layout);
+  assert.equal(airCount(snap, loops), airCount(snap, loops, 0.75));
 });
 
 test('air traffic: every car drawn once, the hauler marks only on near haulers; reduced motion registers no motion', () => {

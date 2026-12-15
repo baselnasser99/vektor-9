@@ -91,9 +91,13 @@ function accent(r, y) {
 
 // ---- parts -------------------------------------------------------------------------------------------------------
 
-// A warning lamp on lit buildings only, on machinery, masts and tall corners.
-function lamp(r, x, y, z) {
-  if (r.lit) warningLamp(r.kit, r.g, x, y, z, 0.7);
+// A warning lamp on lit buildings only, on machinery, masts and tall corners; s m across (?rooflamp=0.7|0.45|0.35,
+// exchange item 038a; shortcut: a preview switch, removed once the owner has chosen), lowered so its bottom stays
+// where the 0.7 m lamp's was, on its mount.
+const query = new URLSearchParams(globalThis.location?.search ?? '');
+export const ROOF_LAMP = query.get('rooflamp') && [0.7, 0.45, 0.35].includes(Number(query.get('rooflamp'))) ? Number(query.get('rooflamp')) : 0.35;
+export function lamp(r, x, y, z, s = ROOF_LAMP) {
+  if (r.lit) warningLamp(r.kit, r.g, x, y - (0.7 - s) / 2, z, s);
 }
 
 // A parapet: a low wall round the roof edge, in the facade's edge material.
