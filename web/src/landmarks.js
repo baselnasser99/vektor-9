@@ -23,17 +23,10 @@ import { reelTexture } from './textures.js';
 // (userData.lod 'tower', city.js). Warm light first; cyan on one conduit and the info panels; steady red lamps.
 // stage (stages.js, ADR-0022): 1 the frame, 2 the shell, each its own model from the same script; until complete it
 // stands unlit, without its reactor glow, with the works (towerWorks) round it.
-export function telecomTower(kit, root, x, y, z, stage = 3, relay = new URLSearchParams(globalThis.location?.search).get('relay')) {
-  // Its concrete catches a cold ice-blue rim where it turns away from the eye, so the landmark's silhouette reads
-  // cool against the red sky; done in the shader, no light or geometry.
-  const concrete = kit.concrete(palette.weatheredConcrete).clone();
-  concrete.onBeforeCompile = (s) => {
-    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += ${glslColor(palette.windowIce)} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0) * 0.35;`);
-  };
-  const strong = stage === 3 && (relay === 'c' || relay === 'd');
+export function telecomTower(kit, root, x, y, z, stage = 3) {
+  const graphite = kit.steel(palette.graphite, 0.5);
   const roles = {
-    concrete, steel: kit.steel(palette.gunmetal, 0.5),
+    graphite, steel: kit.steel(palette.gunmetal, 0.5),
     mech: kit.steel(palette.slate, 0.6), panel: kit.steel(palette.charcoal, 0.4), dark: kit.steel(palette.deepNavy, 0.6),
     // Smoked blue-black observation glass (only this tower uses the panorama style), framed in slate mullions.
     glass: facadeMaterial('panorama', { seed: 1, glass: palette.smokedGlass }), orange: kit.steel(palette.amber, 0.6),
@@ -46,39 +39,37 @@ export function telecomTower(kit, root, x, y, z, stage = 3, relay = new URLSearc
     // gunmetal plates, slate supports, cool-grey only on the ring's top edge. The animated reactor shader in the
     // domed centre (the tower's own kind, brightest and slowly turning), the wide drum (a landmark's) and the ring
     // round it (the ordinary kind, dimmest); pulsing power conduits; a soft crimson spill and seams.
-    graphite: kit.steel(palette.graphite, 0.5), shell: kit.steel(palette.crownWhite, 0.4),
+    shell: kit.steel(palette.crownWhite, 0.4),
     // The observation and control drum under it: a dark gunmetal, between the crown and the steel-blue struts.
     deck: kit.steel(palette.drumGunmetal, 0.4),
     core: kit.core(2), chamber: kit.core(1), corering: kit.core(0), conduit: kit.conduit(), lava: kit.core(3),
-    halo: kit.glow(palette.coreCrimson, 0.9),
+    halo: kit.glow(palette.coreCrimson, 4.5),
     // The floating halo round the crown, the horn fins' edges and the bands on the shaft (with the plant levels' bands,
     // the amber role, below): one red light, alive with the reactor.
-    rim: rimMaterial(kit, x, z, strong),
+    rim: rimMaterial(kit, x, z),
   };
   roles.amber = roles.rim; // the bands at the shaft's plant levels: the same red light (one light, exchange item 025)
   if (stage < 3) { // not in use yet: no light in it, plain smoked glass
     const dark = kit.steel(palette.charcoal, 0.6);
     for (const role of ['interior', 'amber', 'white', 'cyan', 'rim']) roles[role] = dark;
     roles.glass = kit.glass(palette.smokedGlass);
+    // The exposed frame catches a cold edge until the metal cladding goes on.
+    roles.concrete = kit.concrete(palette.weatheredConcrete).clone();
+    roles.concrete.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += ${glslColor(palette.windowIce)} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0) * 0.35;`);
+    };
+  } else {
+    // The frame retains its Blender role under the completed tower's graphite finish.
+    Object.assign(roles, {
+      concrete: shaftMaterial(graphite, x, y, z), cladding: roles.panel, edging: roles.steel,
+      legLight: roles.rim, gateLight: roles.rim, signGlow: kit.glow(palette.coreCrimson, 0.9),
+    });
   }
-  // The completed tower alone has the optional fittings. Reuse the crown's materials so
-  // mergeByMaterial folds each fitting into an existing batch, including the reactor pulse.
-  const clad = strong || (stage === 3 && relay === 'b');
-  if (clad) roles.concrete = strong ? shaftMaterial(roles.graphite, x, y, z, relay === 'd') : roles.graphite;
-  Object.assign(roles, {
-    cladding: roles.panel, edging: roles.steel, legLight: roles.rim,
-    gateLight: roles.rim, signGlow: roles.halo,
-  });
-  // Lift the viewing slots and armour seams alone. The sign keeps b's light.
-  if (strong) roles.halo = kit.glow(palette.coreCrimson, 4.5);
   const g = kit.model(towerModel(stage), roles);
-  if (stage === 3 && !clad) {
-    // Invisible meshes would still be baked by mergeByMaterial.
-    for (const name of ['cladding', 'edging', 'legLight', 'gateLight', 'signGlow']) g.getObjectByName(name)?.removeFromParent();
-  }
   g.getObjectByName('detail').userData.lod = 'tower';
   if (stage < 3) g.add(towerWorks(kit, stage));
-  else g.add(reactorGlow(strong), relayRing(kit, x, y, z));
+  else g.add(reactorGlow(), relayRing(kit, x, y, z));
   g.userData.rigid = true; // placed whole at the hub, where the warp is zero anyway: skip it for every vertex
   g.position.set(x, y, z);
   root.add(g);
@@ -141,42 +132,39 @@ function towerWorks(kit, stage) {
   return g;
 }
 
-// The frame is one mesh, including the gate and the feet. Fade in above the podium so
-// both previews keep b's base. Clone only this instance, never the kit's shared steel.
-function shaftMaterial(steel, x, y, z, red) {
+// Keep the edge shader on the tower alone. The base and gate share the frame mesh,
+// so fade the shaft lines in above the podium.
+function shaftMaterial(steel, x, y, z) {
   const m = steel.clone();
-  m.customProgramCacheKey = () => red ? 'relayShaftRed' : 'relayShaftIce';
+  m.customProgramCacheKey = () => 'relayShaftRed';
   m.onBeforeCompile = (s) => {
     s.uniforms.shaftBase = { value: new THREE.Vector3(x, y, z) };
-    if (red) s.uniforms.rTime = facadeTime;
+    s.uniforms.rTime = facadeTime;
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vShaft; uniform vec3 shaftBase;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvShaft = (modelMatrix * vec4(transformed, 1.0)).xyz - shaftBase;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vShaft;
-        ${red ? 'uniform float rTime; ' + REACTOR_PULSE : ''}`)
+        uniform float rTime;
+        ${REACTOR_PULSE}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float shaft = smoothstep(22.0, 27.0, vShaft.y) * (1.0 - smoothstep(185.0, 190.0, vShaft.y));
-        ${red ? `
-          // Trace the side arrises of each tapered leg (telecom_tower.py leg_dw),
-          // and the grazing edges of the round core in the gaps between the legs.
-          float taper = 1.0 - clamp((vShaft.y - 3.5) / 184.5, 0.0, 1.0);
-          float halfWidth = 1.1 + pow(taper, 1.3);
-          vec2 p = vShaft.xz;
-          float side = min(abs(p.x), abs(0.5 * abs(p.x) - 0.8660254 * abs(p.y)));
-          float coreRadius = 6.5 - 3.1 * vShaft.y / 224.0;
-          float shoulder = 8.0 + 10.0 * taper * taper + 0.28 * (2.8 + 3.6 * pow(taper, 1.3));
-          float radial = sqrt(max(0.0, dot(p, p) - side * side));
-          float edge = length(vec2(side - halfWidth, radial - shoulder));
-          float aa = clamp(fwidth(edge), 0.04, 0.55);
-          float leg = 1.0 - smoothstep(0.08, 0.17 + aa, edge);
-          float core = 1.0 - smoothstep(0.12, 0.48, abs(dot(normal, normalize(vViewPosition))));
-          float line = mix(core, leg, smoothstep(coreRadius, coreRadius + 0.25, length(p)));
-          totalEmissiveRadiance += ${glslColor(palette.relayRim)} * shaft * line * reactorPulse(rTime) * 2.6;
-        ` : `
-          totalEmissiveRadiance += ${glslColor(palette.windowIce)} * shaft * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0) * 0.35;
-        `}`);
+        // Trace the side arrises of each tapered leg (telecom_tower.py leg_dw),
+        // and the grazing edges of the round core in the gaps between the legs.
+        float taper = 1.0 - clamp((vShaft.y - 3.5) / 184.5, 0.0, 1.0);
+        float halfWidth = 1.1 + pow(taper, 1.3);
+        vec2 p = vShaft.xz;
+        float side = min(abs(p.x), abs(0.5 * abs(p.x) - 0.8660254 * abs(p.y)));
+        float coreRadius = 6.5 - 3.1 * vShaft.y / 224.0;
+        float shoulder = 8.0 + 10.0 * taper * taper + 0.28 * (2.8 + 3.6 * pow(taper, 1.3));
+        float radial = sqrt(max(0.0, dot(p, p) - side * side));
+        float edge = length(vec2(side - halfWidth, radial - shoulder));
+        float aa = clamp(fwidth(edge), 0.04, 0.55);
+        float leg = 1.0 - smoothstep(0.08, 0.17 + aa, edge);
+        float core = 1.0 - smoothstep(0.12, 0.48, abs(dot(normal, normalize(vViewPosition))));
+        float line = mix(core, leg, smoothstep(coreRadius, coreRadius + 0.25, length(p)));
+        totalEmissiveRadiance += ${glslColor(palette.relayRim)} * shaft * line * reactorPulse(rTime) * 2.6;`);
   };
   return m;
 }
@@ -186,23 +174,23 @@ function shaftMaterial(steel, x, y, z, red) {
 // whole tower lives with its core. Its brightness stays within about a fifth either way of its mean and no swing is
 // faster than once in five seconds; with reduced motion the time never advances. Its reds are kept deep under AgX as
 // the reactor's are. (x, z): the tower's axis.
-function rimMaterial(kit, x, z, strong) {
+function rimMaterial(kit, x, z) {
   const m = kit.glow(palette.relayRim, 1.6).clone();
   m.name = 'relayRim';
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { crownGain: { value: strong ? 4.5 : 1 }, rTime: facadeTime, rAxis: { value: new THREE.Vector2(x, z) } });
+    Object.assign(s.uniforms, { rTime: facadeTime, rAxis: { value: new THREE.Vector2(x, z) } });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRimW;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvRimW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vRimW; uniform float rTime; uniform vec2 rAxis; uniform float crownGain;
+        varying vec3 vRimW; uniform float rTime; uniform vec2 rAxis;
         ${REACTOR_PULSE}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         vec2 rD = vRimW.xz - rAxis;
         float rFlow = 0.5 + 0.5 * sin(atan(rD.y, rD.x) * 3.0 + vRimW.y * 0.08 - rTime * 0.9);
         totalEmissiveRadiance *= reactorPulse(rTime) / 0.875 * (0.82 + 0.16 * rFlow);
-        totalEmissiveRadiance *= mix(1.0, crownGain, smoothstep(190.0, 215.0, vRimW.y));
+        totalEmissiveRadiance *= mix(1.0, 4.5, smoothstep(190.0, 215.0, vRimW.y));
         totalEmissiveRadiance -= vec3(0.0, 0.13, 0.07) * totalEmissiveRadiance.r * 0.8;`);
   };
   m.customProgramCacheKey = () => 'relayRim';
@@ -278,26 +266,24 @@ function relayRing(kit, x, y, z) {
 // about 216 m up) past the armour and fins: a wide soft cone and a narrow hot core round the spire, both flaring out, so the reactor reads from the side as well as from above. An open cone,
 // additive, brightest face-on and soft at its edges, orange at the foot going quickly to scarlet, then crimson, to nothing, faint
 // bands drifting up; it breathes with the crater (REACTOR_PULSE). No flashing; still under reduced motion.
-function reactorGlow(strong) {
+function reactorGlow() {
   const c = (v) => ({ value: new THREE.Color(v) });
   const m = new THREE.ShaderMaterial({
-    uniforms: { reach: { value: strong ? 1 : 0 }, time: facadeTime, orange: c(palette.neonOrange), scarlet: c(palette.coreScarlet), crimson: c(palette.coreCrimson) },
+    uniforms: { time: facadeTime, orange: c(palette.neonOrange), scarlet: c(palette.coreScarlet), crimson: c(palette.coreCrimson) },
     vertexShader: `varying vec2 vUv; varying vec3 vN, vV;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vUv = uv; vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: `uniform float reach, time; uniform vec3 orange, scarlet, crimson; varying vec2 vUv; varying vec3 vN, vV;
+    fragmentShader: `uniform float time; uniform vec3 orange, scarlet, crimson; varying vec2 vUv; varying vec3 vN, vV;
       ${REACTOR_PULSE}
       void main() {
-        float v = clamp(vUv.y, 0.0, 1.0); // 0 at the crater, 1 at the top (clamped: pow of a negative is NaN)
+        float v = clamp(vUv.y, 0.0, 1.0); // 0 at the crater, 1 at the top
         float face = pow(abs(dot(vN, vV)), 1.2);
-        float fade = pow(1.0 - v, 1.4) * smoothstep(0.0, 0.05, v);
-        // Carry the glow higher and farther out across the same two cones. Keep the
-        // lip and the tip soft, with more light in the scarlet middle of the column.
+        // Soft lip and tip, with the strongest light just above the crater.
         float plume = smoothstep(0.0, 0.08, v) * (1.0 - smoothstep(0.25, 1.0, v));
-        fade = mix(fade, plume * 2.8, reach);
+        float fade = plume * 2.8;
         float band = 0.8 + 0.2 * sin(v * 9.0 - time * 1.8);
         vec3 col = mix(mix(orange, scarlet, smoothstep(0.0, 0.2, v)), crimson, smoothstep(0.3, 0.8, v));
         gl_FragColor = vec4(col * face * fade * band * reactorPulse(time) * 2.2, 1.0);

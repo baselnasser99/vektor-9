@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { RING, relayAt, telecomTower } from '../../web/src/landmarks.js';
+import { palette } from '../../web/src/palette.js';
 import { facadeTime } from '../../web/src/facade.js';
 import { CORPS, RELAY_ADS } from '../../web/src/world.js';
 import { kitModel, readGlb } from './harness.mjs';
@@ -54,44 +55,34 @@ test('the ad ring and the living rim only on the complete tower (stage 3)', () =
   }
 });
 
-test('relay previews keep the selected base and strengthen the same crown in c and d', async () => {
+test('the completed tower has a graphite shaft, lit gate, pulsing edges and a bright crown', async () => {
   const scene = (await readGlb('web/assets/models/telecom_tower/telecom_tower.glb')).scene;
-  for (const mode of [undefined, '0', 'b', 'c', 'd', 'other']) {
-    const { kit, roles } = recording(scene), root = new THREE.Group();
-    telecomTower(kit, root, 0, 0.4, 0, 3, mode);
-    const strong = mode === 'c' || mode === 'd', clad = strong || mode === 'b';
-    assert.equal(roles.concrete === roles.graphite, mode === 'b');
-    for (const [name, material] of [['cladding', roles.panel], ['edging', roles.steel], ['legLight', roles.rim],
-      ['gateLight', roles.rim], ['signGlow', roles.signGlow]]) {
-      assert.equal(root.getObjectByName(name)?.material, clad ? material : undefined, name);
-    }
-    assert.equal(roles.halo === roles.signGlow, !strong);
-    const rim = compiled(roles.rim);
-    assert.equal(rim.uniforms.crownGain.value, strong ? 4.5 : 1);
-    assert.match(rim.fragmentShader, /smoothstep\(190.0, 215.0, vRimW.y\)/);
-    const cones = [];
-    root.traverse((o) => { if (o.material?.uniforms?.reach) cones.push(o.material); });
-    assert.equal(cones.length, 2);
-    assert.equal(cones[0].uniforms.time, facadeTime);
-    assert.equal(cones[0].uniforms.reach.value, strong ? 1 : 0);
-    if (!strong) continue;
-    const shaft = compiled(roles.concrete);
-    assert.equal(roles.concrete.name, roles.graphite.name);
-    assert.match(shaft.fragmentShader, /smoothstep\(22.0, 27.0, vShaft.y\)/);
-    if (mode === 'c') {
-      assert.match(shaft.fragmentShader, /pow\(1.0 - saturate.*3.0\) \* 0.35/);
-    } else {
-      assert.equal(shaft.uniforms.rTime, facadeTime);
-      assert.match(shaft.fragmentShader, /line \* reactorPulse\(rTime\)/);
-    }
+  const { kit, roles } = recording(scene), root = new THREE.Group();
+  telecomTower(kit, root, 0, 0.4, 0);
+  for (const [name, material] of [['concrete', roles.concrete], ['cladding', roles.panel], ['edging', roles.steel],
+    ['legLight', roles.rim], ['gateLight', roles.rim], ['signGlow', roles.signGlow]]) {
+    assert.equal(root.getObjectByName(name).material, material, name);
   }
-  for (const mode of ['b', 'c', 'd']) for (const stage of [1, 2]) {
-    const { kit, roles } = recording();
-    telecomTower(kit, new THREE.Group(), 0, 0.4, 0, stage, mode);
-    assert.notEqual(roles.concrete, roles.graphite);
-    assert.equal(compiled(roles.concrete).uniforms.shaftBase, undefined);
-    assert.notEqual(roles.rim.name, 'relayRim');
-  }
+  assert.equal(roles.concrete.name, kit.steel(palette.graphite, 0.5).name);
+  assert.notEqual(roles.concrete, roles.graphite, 'the shaft shader stays local');
+  assert.equal(roles.signGlow, kit.glow(palette.coreCrimson, 0.9));
+  assert.equal(roles.halo, kit.glow(palette.coreCrimson, 4.5));
+  const shaft = compiled(roles.concrete), rim = compiled(roles.rim);
+  assert.match(shaft.vertexShader, /vShaft = .*shaftBase/);
+  assert.match(shaft.fragmentShader, /mix\(core, leg,/);
+  assert.match(shaft.fragmentShader, /line \* reactorPulse\(rTime\)/);
+  assert.match(rim.fragmentShader, /mix\(1.0, 4.5, smoothstep\(190.0, 215.0, vRimW.y\)/);
+  const cones = [];
+  root.traverse((o) => { if (o.material?.fragmentShader?.includes('float plume')) cones.push(o.material); });
+  assert.equal(cones.length, 2);
+  assert.equal(cones[0], cones[1]);
+  assert.match(cones[0].fragmentShader, /fade = plume \* 2.8/);
+  assert.match(cones[0].fragmentShader, /reactorPulse\(time\)/);
+  const clocks = [shaft.uniforms.rTime, rim.uniforms.rTime, cones[0].uniforms.time];
+  for (const clock of clocks) assert.equal(clock, facadeTime);
+  const held = facadeTime.value;
+  root.getObjectByName('relayRing').material.onBeforeRender();
+  for (const clock of clocks) assert.equal(clock.value, held, 'no clock advance on a reduced motion redraw');
 });
 
 test('both run on the shared clock alone: still when it stands still (reduced motion), the ring on its first ad', () => {

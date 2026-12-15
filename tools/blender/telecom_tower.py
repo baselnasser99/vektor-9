@@ -815,7 +815,7 @@ def build_mast():
 
 
 def build_cladding():
-    """Optional finished-tower fittings, kept apart by role so the bare frame remains selectable."""
+    """Finished tower fittings grouped by material role. The construction stages omit these."""
     for role, source in (
         ("cladding", "panel"),
         ("edging", "steel"),
