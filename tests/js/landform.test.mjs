@@ -10,7 +10,7 @@
 // - every lane out of town joined in town, every deck of a drawn interchange carrying a lane joined at both ends;
 // - over a minute of traffic no car out of town but on the bridge, and every car on the link or the bridge on the
 //   surface it drives on (within 5 cm), cars coming in only from the bridge's far end;
-// - the roads rough and never metal, a faint sheen only in rain; the water dull, not a mirror;
+// - the roads rough and never metal, a faint sheen only in rain; bay ripples follow the motion preference.
 // - the rain's volume is fixed over the map, whatever the camera or its target;
 // - out past the rim no field of lit windows: lights only at the handful of outposts (and along the road).
 // At every stage of the seed 11 v8 fixture (its extents and plans on the v4 seed 7 fixture's tiles) and on the whole
@@ -18,6 +18,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import '../../web/src/stage.js'; // install the stage shader chunks before the harness creates a mock document
 import { buildCity, cityPlan } from '../../web/src/city.js';
 import { LINK, OUTPOSTS, REACH, buildDesert, linkRamp } from '../../web/src/desert.js';
 import { HALF } from '../../web/src/gateway.js';
@@ -236,7 +237,7 @@ test('the rain: a fixed volume over the map, whatever the camera or its target',
   for (let i = 0; i < P.count; i += 97) assert.ok(P.getX(i) >= 0 && P.getX(i) <= w && P.getZ(i) >= 0 && P.getZ(i) <= w);
 });
 
-test('materials: the roads rough and not metal, a faint sheen only in rain; the water dull, not a mirror', () => {
+test('materials: the roads rough and not metal, a faint sheen only in rain', () => {
   const made = new Map(), fake = { mat: (name, color, r) => made.get(name) ?? made.set(name, new THREE.MeshStandardMaterial({ metalness: 1, roughness: r })).get(name) };
   // aerial_asphalt_01's roughness channel (arm.webp, green), 5th and 95th percentiles and mean, measured.
   const [p5, p95, mean] = [0.745, 0.804, 0.776], road = asphalt(fake);
@@ -246,7 +247,39 @@ test('materials: the roads rough and not metal, a faint sheen only in rain; the 
   assert.ok(road.roughness * mean >= 0.65 && road.roughness * mean < 0.9 * ROUGH * mean, `in rain 0.9: ${(road.roughness * mean).toFixed(2)}`);
   wet(fake, 0);
   assert.equal(road.roughness, ROUGH, 'dry again');
-  const desert = quiet(() => buildDesert(kit, EDGE, [], () => {}, cityPlan(base).layout)), water = desert.getObjectByName('bay').material;
-  assert.ok(water.roughness >= 0.4 && water.roughness <= 0.6 && water.metalness <= 0.02 && water.envMapIntensity <= 0.4,
-    `water: roughness ${water.roughness}, metalness ${water.metalness}, reflections ${water.envMapIntensity}`);
+});
+
+test('bay uses the shared environment and registers a ripple clock only with motion', () => {
+  for (const still of [true, false]) {
+    const updates = [];
+    const desert = quiet(() => buildDesert(kit, EDGE, [], (fn) => updates.push(fn), cityPlan(base).layout, undefined, null, still));
+    const sea = desert.getObjectByName('bay');
+    assert.equal(sea.position.y, SEA);
+    assert.equal(sea.geometry.index.count, 6);
+    const water = sea.material;
+    assert.ok(water.isMeshStandardMaterial);
+    assert.equal(water.roughness, 0.24);
+    assert.equal(water.metalness, 0.28);
+    assert.equal(water.envMap, null);
+    const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+    water.onBeforeCompile(shader);
+    assert.ok(shader.uniforms.shallow.value.isDataTexture);
+    assert.match(shader.fragmentShader, /reflectedLight\.indirectSpecular/);
+    assert.match(shader.fragmentShader, /sin\(.*tide/);
+    assert.match(shader.fragmentShader, /fwidth\(fine\)/);
+    assert.doesNotMatch(shader.fragmentShader, /float grain/);
+    assert.equal(shader.uniforms.tide.value, 0);
+    assert.equal(updates.length, still ? 0 : 1);
+    for (const fn of updates) fn(0.016, 3);
+    assert.equal(shader.uniforms.tide.value, still ? 0 : 3);
+  }
+});
+
+test('the second directional light compresses only its own specular term', () => {
+  const loop = THREE.ShaderChunk.lights_fragment_begin;
+  const chunk = loop.slice(loop.indexOf('getDirectionalLightInfo('), loop.indexOf('#pragma unroll_loop_end', loop.indexOf('getDirectionalLightInfo(')));
+  assert.match(chunk, /UNROLLED_LOOP_INDEX == 1[\s\S]*beforeFill = reflectedLight\.directSpecular;[\s\S]*RE_Direct\(/);
+  assert.match(chunk, /vec3 fill = reflectedLight\.directSpecular - beforeFill;/);
+  assert.match(chunk, /reflectedLight\.directSpecular = beforeFill \+ fill \/ \(1\.0 \+ peak \/ 0\.045\);/);
+  assert.doesNotMatch(chunk, /directDiffuse\s*=/);
 });
