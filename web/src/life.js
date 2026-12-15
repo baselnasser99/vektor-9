@@ -5,7 +5,7 @@ import { palette } from './palette.js';
 import { box, cyl, part, rng } from './geometry.js';
 import { CAR_COLORS, WIDE, pick } from './world.js';
 import { ZEBRA_W, laneMoves } from './streets.js';
-import { EYE, STREET, fleet, isNear, paint, streetType } from './vehicles.js';
+import { EYE, STREET, carPaint, fleet, isNear, streetType } from './vehicles.js';
 
 const MOVING = [...CAR_COLORS, palette.sodium]; // taxis are commoner on the move than parked
 const CAR = 4.4; // car length
@@ -338,9 +338,11 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   const trippers = cars.filter((c) => c.spot);
   console.info(`traffic: ${cars.length} cars on ${links.length} lanes, ${nodes.filter((N) => N.type === 'signal').length} lit crossings, ${nodes.filter((N) => N.type === 'yield').length} without lights`);
   // The vehicle kit's four types (vehicles.js), moving and parked in one fleet: each car's colour from the same draw
-  // as ever, its type from that colour (a taxi is sodium) and a hash, so no draw is added and traffic is unchanged.
+  // as ever; a sodium draw kept as a taxi or repainted (carPaint) and the type from that colour (a taxi is sodium),
+  // by hashes of the car, so no draw is added and traffic is unchanged.
   cars.forEach((c) => {
-    c.color = paint(pick(rand, MOVING));
+    c.drawn = pick(rand, MOVING);
+    c.color = carPaint(c.drawn, c.id);
     c.type = streetType(c.color, c.id, WIDE.has(c.link?.kind));
   });
   const parkedKit = parkedList(parked), kitCars = fleet(kit, STREET, [...cars, ...parkedKit], -0.65), meshes = kitCars.meshes;
@@ -711,6 +713,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   g.add(...meshes, signals(kit, roads, warp, onFrame, () => t), arms(kit, booths, onFrame));
   g.userData.clock = () => t; // the lights' time, for the pedestrian signals (walkLight)
   g.userData.trips = { cars: trippers, spots }; // for the tests (trips.test.mjs)
+  g.userData.fleet = { cars, parked: parkedKit }; // for the tests (street_cars.test.mjs)
   return g;
 }
 
@@ -753,13 +756,13 @@ function arms(kit, booths, onFrame) {
 
 // Parked cars: in the ring road's bays (streets.js block) and on the plazas (tiles.js plaza), drawn by the traffic's
 // fleet, unlit. parked: [x, z, heading, y, colour] in the world (city.js); y defaults to the road's, colour to one of
-// CAR_COLORS (drawn either way, so the bays keep their colours), painted and typed as the moving cars are.
+// CAR_COLORS (drawn either way, so the draws are unchanged), painted and typed as the moving cars are.
 function parkedList(parked) {
   const rand = rng(91), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   return parked.map((car) => {
-    const c = pick(rand, CAR_COLORS), [x, z, heading, y = 0.65] = car, color = paint(car[4] ?? c);
+    const c = pick(rand, CAR_COLORS), [x, z, heading, y = 0.65] = car, key = Math.round(x) * 31 + Math.round(z), drawn = car[4] ?? c, color = carPaint(drawn, key);
     const at = new THREE.Vector3(x, y, z);
-    return { color, type: streetType(color, Math.round(x) * 31 + Math.round(z)), at, near: null, matrix: m.compose(at, q.setFromAxisAngle(up, heading), one).clone() };
+    return { drawn, key, color, type: streetType(color, key), at, near: null, matrix: m.compose(at, q.setFromAxisAngle(up, heading), one).clone() };
   });
 }
 

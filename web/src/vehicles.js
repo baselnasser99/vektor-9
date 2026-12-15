@@ -31,6 +31,25 @@ const hash = (a, b = 0) => {
 // slate, the nearest kept tone (the draw itself is unchanged).
 export const paint = (color) => (color === palette.cream ? palette.slate : color);
 
+// The street and air mix (exchange item 038a, chosen by the owner): one moving car in 6 a taxi, private paints from
+// set 2 (the dark tones and a few lighter), air density 0.75 (one air car per about 933 residents, at most 165).
+export const MIX = Object.freeze({ taxi: 6, paint: 2, air: 0.75 });
+// Private paints, existing palette entries only; set 2 adds the lighter tones to about 1 car in 8, none lighter than
+// weatheredTitanium. Set 0 keeps the drawn colour (a demoted taxi takes one of today's other moving colours).
+const DARK = [palette.charcoal, palette.gunmetal, palette.graphite, palette.navy, palette.deepRed, palette.facadeTeal];
+export const PAINTS = Object.freeze({ 0: [palette.charcoal, palette.slate, palette.gunmetal], 1: DARK, 2: [...DARK, palette.weatheredTitanium, palette.oliveGrey, palette.slate] });
+const LIGHT = 1 / 8;
+// A street car's colour from its drawn colour and its key k (moving: its id; parked: its position key). A sodium draw
+// stays a taxi with probability 3 / taxi (sodium is 2 draws in 6 on the move, so 1 car in `taxi`); every other car
+// takes a private paint. Hashes only: no draw is added, so traffic is unchanged.
+export function carPaint(drawn, k, taxi = MIX.taxi, set = MIX.paint) {
+  const c = paint(drawn), pick = (list, h) => list[Math.min(list.length - 1, Math.floor(h * list.length))];
+  if (c === palette.sodium && hash(k, 5) < 3 / taxi) return c;
+  if (set === 0) return c === palette.sodium ? pick(PAINTS[0], hash(k, 7)) : c;
+  if (set === 2 && hash(k, 9) < LIGHT) return pick(PAINTS[2].slice(DARK.length), hash(k, 7));
+  return pick(DARK, hash(k, 7));
+}
+
 // A street car's type: a taxi is a car painted the taxi colour (sodium), so the colour draw (life.js MOVING,
 // world.js CAR_COLORS) is unchanged and no draw is added; the others by a hash of the car, vans only where wide.
 export function streetType(color, k, wide = false) {
@@ -152,7 +171,8 @@ export function loopAt(L, s) {
   const a = (s - run) / R;
   return [L.from - R * Math.sin(a), -R * Math.cos(a), Math.PI + a];
 }
-export const airCount = (snap, loops) => (loops.length ? Math.min(AIR_LANES.cap, Math.round(snap.tiles.reduce((s, t) => s + (t.p ?? 0), 0) / AIR_LANES.per)) : 0);
+// One air car per AIR_LANES.per / s residents, at most round(AIR_LANES.cap * s); s the air density (MIX.air).
+export const airCount = (snap, loops, s = MIX.air) => (loops.length ? Math.min(Math.round(AIR_LANES.cap * s), Math.round(snap.tiles.reduce((n, t) => n + (t.p ?? 0), 0) / (AIR_LANES.per / s))) : 0);
 
 export function airTraffic(kit, snap, layout, onFrame, still) {
   const loops = airLoops(layout), count = airCount(snap, loops), cars = [];
