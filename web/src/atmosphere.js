@@ -251,10 +251,16 @@ export function kitAirship(kit, brand) {
   return lod;
 }
 
-// Rain from the snapshot: three-hour spells, dry about three times in four, otherwise a light shower.
-export function rainAmount(snap) {
-  const r = rng(snap.seed * 7919 + Math.floor(snap.tick / 36))();
-  return r < 0.75 ? 0 : 0.2 + 0.8 * ((r - 0.75) / 0.25);
+// Three-hour slots, 36 ticks each. A strict local maximum among seven seeded
+// scores gives about one shower in seven slots and rules out adjacent showers.
+export function rainAmount({ seed, tick }) {
+  const key = seed * 7919 + Math.floor(tick / 36);
+  const draw = rng(key), score = draw();
+  for (let i = 1; i <= 3; i++) {
+    if (rng(key - i)() >= score || rng(key + i)() >= score) return 0;
+  }
+  // A separate draw keeps the intensity independent of the winning score.
+  return 0.2 + 0.8 * draw();
 }
 
 // Rain: streaks fixed in the world, falling on the city. The volume is fixed too: a square over the map (span metres
@@ -271,7 +277,7 @@ export function rainAmount(snap) {
 // view does not need; blur: [metres, times]: beyond that distance a streak lengthens with it, up to that many
 // times, so far rain still reads as streaks; opacity: [base, per unit of rain]; still: the share of count kept
 // under prefers-reduced-motion (stage.js still), where the rain holds still.
-export const RAIN = { count: 20000, speed: 30, streak: 1.5, slant: 0.1, margin: 200, low: [0.75, 60], blur: [25, 12], opacity: [0.1, 0.18], still: 0.25 };
+export const RAIN = { count: 20000, speed: 30, streak: 0.8, slant: 0.1, margin: 200, low: [0.75, 60], blur: [25, 12], opacity: [0.068, 0.1224], still: 0.25 };
 // ?rainspeed=, ?raincount= and ?rainstreak= override the defaults, within these bounds (for tuning by eye).
 const TUNE = { rainspeed: ['speed', 5, 80], raincount: ['count', 500, 150000], rainstreak: ['streak', 0.3, 4] };
 export function rainTuning(params) {
