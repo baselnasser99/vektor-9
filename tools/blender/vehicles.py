@@ -5,8 +5,8 @@ bars front and rear (white ahead, red behind).
 
 Street cars, all on the old car's 1.9 x 4.4 m footprint (lanes, gaps and the traffic numbers do
 not move; a type may be taller, never longer), origin on the road under the car's middle, +z
-ahead: taxi (a lit roof sign), private (low and long-roofed), van (a tall rounded cargo box behind
-a short nose), compact (a tall bubble cabin, a short hood).
+ahead: taxi (a lit roof sign), private (a low fastback), van (a tall rounded cargo box behind
+a short nose), compact (a short upright hatch), crossover (raised roof rails).
 Flying cars, origin under the middle at the bottom, +z ahead: air_taxi (a roof sign, four hover
 pods), flyer (a low private wedge with two tail fins), hauler (a 5.5 m cargo flyer: cab, rounded
 pod, four ducted fans, 3.6 m across them), exec (the HQ's executive car, 2.4 x 5 m, so
@@ -19,7 +19,7 @@ head (white light), tail (red light), sign (taxi light), hover (lift glow), scre
 from the repo root with the pinned build:
     "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b --factory-startup
         --python tools/blender/vehicles.py
-It writes web/assets/models/kit-vehicles/<part>.gltf + .bin through tools/blender/detail.py run().
+It writes web/assets/models/kit-vehicles/<part>.glb through tools/blender/detail.py run().
 Two runs give byte-identical files; copy the printed hashes into the folder's manifest.json.
 """
 
@@ -82,7 +82,7 @@ def shell(slot, stations, n, sq=4.0, smooth=50, x0=0.0):
 
 
 def tyre_point(x, z, r, k, seg):
-    t = 2 * math.pi * k / seg
+    t = math.tau * k / seg - math.pi / 2
     return (x, r + r * math.sin(t), z + r * math.cos(t))
 
 
@@ -110,137 +110,229 @@ def bars(front, back, y, w_head, w_tail, h=0.07):
     block("tail", w_tail, h, 0.06, 0, y + 0.04, back)
 
 
-# Street cars: 1.9 x 4.4 m (z from -2.2 to 2.2), wheels 0.34 m at z +-1.45.
-WHEEL = dict(xs=(-0.82, 0.82), zs=(-1.45, 1.45), r=0.34, w=0.26)
+# Street kit. Profiles run from tail to nose. The first and last 6 cm are
+# reserved for lamps. The wheel faces and arch lips stay inside x = +/-0.95.
+def coach(slot, stations, far=False, cabin=False):
+    """Loft an eight-sided belt with a hard shoulder, or its four-corner LOD."""
+    bm = bmesh.new()
+    rings = []
+    for z, w, low, high in stations:
+        inset = 0.13 if cabin else 0.055
+        h = high - low
+        side = [
+            (w - 0.055, low),
+            (w, low + h * 0.22),
+            (w - (0.07 if cabin else 0), high - h * 0.19),
+            (w - inset, high),
+        ]
+        if far:
+            side = [(w, low), (w - inset, high)]
+        ring = side + [(-x, y) for x, y in reversed(side)]
+        rings.append([bm.verts.new((x, y, z)) for x, y in ring])
+    for a, b in zip(rings, rings[1:], strict=False):
+        for i in range(len(a)):
+            bm.faces.new((a[i - 1], a[i], b[i], b[i - 1]))
+    bm.faces.new(rings[0][::-1])
+    bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    kit.add(bm, slot, smooth_angle=32)
 
 
-def car(body, glass, roof, light_y=0.6):
-    shell("body", body, 10)
-    shell("glass", glass, 8, sq=3.0)
-    shell("body", roof, 8, sq=6.0)
-    wheels(**WHEEL)
-    bars(2.17, -2.17, light_y, 1.5, 1.7)
+def panel(slot, points, outward):
+    """One outward face for flush lenses, wheel inserts and panel reveals."""
+    bm = bmesh.new()
+    face = bm.faces.new([bm.verts.new(p) for p in points])
+    face.normal_update()
+    if face.normal.dot(outward) < 0:
+        face.normal_flip()
+    kit.add(bm, slot)
 
 
-def car_far(top, light_y=0.6):
-    shell(
-        "body",
-        [(-2.2, 0.9, 0.22, top - 0.25), (0.6, 0.95, 0.2, top), (2.2, 0.85, 0.25, 0.65)],
-        4,
-        sq=2.0,
-    )
-    bars(2.16, -2.16, light_y, 1.4, 1.6, h=0.1)
-
-
-# a low sweeping body shared by the taxi and the private car (z, half wide, bottom, top)
-LOW = [
-    (-2.2, 0.78, 0.36, 0.78),
-    (-2.02, 0.93, 0.24, 0.9),
-    (-1.1, 0.95, 0.2, 0.93),
-    (0.7, 0.95, 0.2, 0.88),
-    (1.6, 0.93, 0.22, 0.76),
-    (2.08, 0.85, 0.27, 0.62),
-    (2.2, 0.7, 0.34, 0.52),
-]
-
-
-def taxi():
-    car(
-        LOW,
-        [
-            (-1.75, 0.76, 0.84, 1.12),
-            (-1.05, 0.82, 0.84, 1.36),
-            (0.35, 0.82, 0.84, 1.38),
-            (1.2, 0.74, 0.8, 0.98),
-        ],
-        [(-1.2, 0.66, 1.3, 1.4), (-0.4, 0.72, 1.32, 1.43), (0.4, 0.68, 1.3, 1.41)],
-    )
-    block("sign", 0.62, 0.17, 0.26, 0, 1.49, -0.35)  # the roof sign, lit, standing on the roof
-
-
-def taxi_far():
-    car_far(1.36)
-    block("sign", 0.7, 0.2, 0.3, 0, 1.45, -0.35)
-
-
-def private():
-    body = [(z, hw, y0, y1 - 0.05) for z, hw, y0, y1 in LOW]
-    car(
-        body,
-        [
-            (-2.0, 0.74, 0.8, 0.96),
-            (-1.2, 0.8, 0.8, 1.2),
-            (0.2, 0.8, 0.8, 1.22),
-            (1.3, 0.72, 0.76, 0.86),
-        ],
-        [(-1.4, 0.64, 1.14, 1.23), (-0.5, 0.7, 1.16, 1.26), (0.3, 0.66, 1.14, 1.24)],
-        light_y=0.56,
-    )
-    block("trim", 1.84, 0.05, 3.6, 0, 0.27, 0)  # a dark sill between the wheels
-
-
-def private_far():
-    car_far(1.2, light_y=0.56)
-
-
-def van():
-    shell(
-        "body",
-        [
-            (-2.2, 0.9, 0.28, 2.0),
-            (-2.05, 0.95, 0.22, 2.08),
-            (0.45, 0.95, 0.22, 2.08),
-            (0.75, 0.93, 0.22, 2.0),
-            (1.15, 0.93, 0.23, 1.6),
-            (1.5, 0.93, 0.24, 1.15),
-            (2.05, 0.86, 0.28, 0.82),
-            (2.2, 0.72, 0.34, 0.62),
-        ],
-        10,
-        sq=5.0,
-    )
-    shell(
-        "glass",
-        [(0.5, 0.9, 1.15, 1.85), (0.95, 0.88, 1.05, 1.6), (1.45, 0.82, 0.95, 1.18)],
-        10,
-        sq=3.0,
-    )  # the wraparound screen
-    block("trim", 1.9, 0.06, 2.5, 0, 1.25, -0.8)  # a rubbing strip along the cargo box
-    wheels(**WHEEL)
-    bars(2.17, -2.17, 0.62, 1.5, 1.8)
-
-
-def van_far():
-    shell(
-        "body", [(-2.2, 0.92, 0.25, 2.05), (0.9, 0.95, 0.22, 2.05), (2.2, 0.8, 0.3, 0.8)], 4, sq=2.0
-    )
-    bars(2.23, -2.16, 0.55, 1.2, 1.7, h=0.1)  # the head bar just proud of the blunt nose
-
-
-def compact():
-    car(
-        [
-            (-2.2, 0.84, 0.32, 0.92),
-            (-2.05, 0.94, 0.22, 1.0),
-            (-1.0, 0.95, 0.2, 1.0),
-            (0.9, 0.95, 0.2, 0.95),
-            (1.7, 0.93, 0.22, 0.82),
-            (2.1, 0.85, 0.27, 0.66),
-            (2.2, 0.72, 0.34, 0.55),
-        ],
-        [
-            (-2.0, 0.8, 0.9, 1.4),
-            (-1.3, 0.86, 0.9, 1.6),
-            (0.5, 0.86, 0.9, 1.62),
-            (1.4, 0.78, 0.86, 1.05),
-        ],
-        [(-1.7, 0.72, 1.5, 1.6), (-0.6, 0.78, 1.55, 1.66), (0.5, 0.74, 1.52, 1.62)],
-        light_y=0.66,
+def lens(slot, x, y, width, height, z):
+    dx, dy = width / 2, height / 2
+    panel(
+        slot,
+        [(x - dx, y - dy, z), (x + dx, y - dy, z), (x + dx, y + dy, z), (x - dx, y + dy, z)],
+        (0, 0, z),
     )
 
 
-def compact_far():
-    car_far(1.6, light_y=0.66)
+def running_gear(axle, radius):
+    # Exposed tyre, dished satin wheel with a hexagonal centre and a dark arch.
+    wheels((-0.812, 0.812), (-axle, axle), radius, 0.24, seg=10)
+    for sign in (-1, 1):
+        for z in (-axle, axle):
+
+            def arc(x, r, k, n, sign=sign, z=z):
+                a = math.tau * k / n
+                return (sign * x, radius + r * math.sin(a), z + r * math.cos(a))
+
+            for slot, x, r, n in (("trim", 0.935, 0.68, 10), ("body", 0.938, 0.38, 6)):
+                panel(slot, [arc(x, r * radius, k, n) for k in range(n)], (sign, 0, 0))
+            for k in range(5):
+                panel(
+                    "trim",
+                    [
+                        arc(0.948, radius + 0.014, k, 10),
+                        arc(0.948, radius + 0.014, k + 1, 10),
+                        arc(0.89, radius + 0.077, k + 1, 10),
+                        arc(0.89, radius + 0.077, k, 10),
+                    ],
+                    (sign, 0, 0),
+                )
+
+
+# Tail height, waist height, nose height, axle offset, wheel radius. The
+# compact uses a shorter floor and wheelbase within the common lane envelope.
+CHASSIS = {
+    "taxi": (0.92, 0.96, 0.73, 1.43, 0.33),
+    "private": (0.81, 0.85, 0.62, 1.49, 0.32),
+    "compact": (1.01, 1.02, 0.76, 1.19, 0.32),
+    "van": (1.09, 1.08, 0.93, 1.46, 0.35),
+    "crossover": (1.05, 1.12, 0.84, 1.45, 0.38),
+}
+# Glass stations define the rake, roof span and overhang independently.
+CABINS = {
+    "taxi": [
+        (-1.71, 0.8, 0.88, 1.02),
+        (-1.02, 0.84, 0.90, 1.51),
+        (0.57, 0.84, 0.90, 1.51),
+        (1.43, 0.76, 0.8, 0.93),
+    ],
+    "private": [
+        (-1.97, 0.72, 0.76, 0.87),
+        (-0.64, 0.8, 0.79, 1.26),
+        (0.07, 0.8, 0.79, 1.27),
+        (1.32, 0.72, 0.7, 0.81),
+    ],
+    "compact": [
+        (-1.76, 0.78, 0.94, 1.4),
+        (-1.39, 0.84, 0.96, 1.63),
+        (0.47, 0.84, 0.96, 1.66),
+        (1.36, 0.77, 0.85, 1.02),
+    ],
+    "van": [
+        (0.32, 0.85, 1.01, 1.94),
+        (0.54, 0.86, 1.01, 1.94),
+        (1.05, 0.86, 1.01, 1.89),
+        (1.95, 0.76, 0.88, 1.04),
+    ],
+    "crossover": [
+        (-1.98, 0.81, 1.01, 1.36),
+        (-1.48, 0.86, 1.05, 1.68),
+        (0.42, 0.86, 1.05, 1.65),
+        (1.48, 0.79, 0.93, 1.04),
+    ],
+}
+
+
+def lamps(name, end, front, rear, far):
+    # Each type keeps its light signature through the LOD change.
+    h = 0.105 if far else 0.065
+    if name == "taxi":
+        lens("head", 0, front, 1.49, h, end)
+        lens("tail", 0, rear, 1.52, h, -end)
+        block("sign", 0.76, 0.17, 0.25, 0, 1.59 if far else 1.68, -0.15)
+    else:
+        for s in (-1, 1):
+            lens("head", s * 0.565, front, 0.43, h, end)
+            if name in ("compact", "van"):
+                lens("tail", s * 0.718, rear, 0.102, 0.39, -end)
+            else:
+                lens("tail", s * 0.49, rear, 0.61, h, -end)
+    if far:
+        return
+    for z, y in ((end, front), (-end, rear)):
+        height = 0.42 if z < 0 and name in ("compact", "van") else 0.16
+        block("trim", 1.59, height, 0.065, 0, y, z - math.copysign(0.04, z))
+    for s in (-1, 1):
+        block("tail", 0.06, 0.075, 0.26, s * 0.816, rear, -end + 0.14)
+        if name in ("van", "crossover"):
+            lens("head", s * 0.59, front - 0.1, 0.32, 0.032, end)
+        if name == "private":
+            lens("tail", s * 0.56, rear - 0.085, 0.47, 0.025, -end)
+
+
+def street(name, far=False):
+    tail, waist, nose, axle, r = CHASSIS[name]
+    end = 1.91 if name == "compact" else 2.19
+    floor = 0.25 if name in ("van", "crossover") else 0.18
+    body = [
+        (-end + 0.055, 0.81, 0.32, tail),
+        (-end + 0.29, 0.904, floor, waist),
+        (-0.87, 0.921, floor, waist),
+        (0.81, 0.921, floor, waist),
+        (end - 0.38, 0.91, floor, nose + 0.11),
+        (end - 0.055, 0.8, 0.29, nose),
+    ]
+    glass = CABINS[name]
+    front = nose - 0.113
+    rear = tail - (0.24 if name in ("compact", "van") else 0.13)
+    cargo = [
+        (-2.14, 0.89, 0.99, 1.97),
+        (-1.98, 0.93, 0.99, 2.09),
+        (0.34, 0.93, 0.99, 2.09),
+        (0.46, 0.86, 1, 1.98),
+    ]
+    if far:
+        simple = [body[0], body[3], body[-1]]
+        coach("body", simple, far=True)
+        if name == "van":
+            coach("body", [cargo[0], cargo[-1]], far=True)
+            coach("glass", [glass[0], glass[2], glass[3]], far=True)
+        else:
+            coach("glass", glass, far=True)
+        block("tyre", 1.68, 0.32, 2 * axle + 0.36, 0, 0.16, 0)
+        lamps(name, end, front, rear, True)
+        return
+
+    coach("body", body)
+    coach("glass", glass, cabin=True)
+    # A painted cap over the inset canopy, long on the hatch and short on the coupe.
+    roof = [(z, w - 0.075, top - 0.055, top + 0.054) for z, w, _, top in glass[1:3]]
+    coach("body", roof)
+    running_gear(axle, r)
+    lamps(name, end, front, rear, False)
+    block("trim", 1.31, 0.108, 0.065, 0, 0.399, end - 0.055)
+    block("trim", 1.36, 0.12, 0.085, 0, 0.39, -end + 0.072)
+    for side in (-1, 1):
+        block("trim", 0.055, 0.09, 2 * (axle - r), 0.912 * side, floor + 0.086, 0)
+        if name != "van":
+            block("trim", 0.16, 0.081, 0.18, side * 0.864, waist + 0.076, glass[2][0] + 0.15)
+            # A sloping B pillar over the belt and a short flush handle.
+            z, w, b, t = glass[1]
+            mid = (z + glass[2][0]) / 2
+            panel(
+                "trim",
+                [
+                    (side * (w + 0.01), b, mid),
+                    (side * (w + 0.01), b, mid + 0.11),
+                    (side * (w - 0.066), t, mid - 0.04),
+                    (side * (w - 0.066), t, mid - 0.16),
+                ],
+                (side, 0, 0),
+            )
+            block("trim", 0.02, 0.038, 0.18, side * 0.922, waist - 0.165, mid + 0.25)
+        if name == "crossover":
+            block("trim", 0.064, 0.073, 1.79, side * 0.617, 1.735, -0.56)
+    if name == "van":
+        coach("body", cargo)
+        for s in (-1, 1):
+            block("trim", 0.034, 0.084, 2.36, s * 0.929, 1.23, -0.87)
+            lens("trim", 0.407 * s, 1.47, 0.78, 0.83, -2.145)
+            lens("body", 0.407 * s, 1.47, 0.712, 0.758, -2.15)
+            lens("tail", 0.72 * s, 1.81, 0.11, 0.055, -2.16)
+    elif name == "taxi":
+        block("trim", 0.9, 0.06, 0.35, 0, 1.574, -0.15)
+        for s in (-1, 1):
+            block("trim", 0.025, 0.08, 1.92, s * 0.923, 0.68, 0)
+    elif name == "private":
+        # A dark louvred backlight, following the fastback's rake.
+        for j in range(3):
+            block("trim", 1.23, 0.035, 0.118, 0, 1.0 + j * 0.065, -1.59 + j * 0.22)
+    else:
+        block("trim", 1.56, 0.067, 0.325, 0, glass[1][3] + 0.019, glass[1][0] - 0.135)
+        block("tail", 0.52, 0.039, 0.049, 0, glass[1][3] + 0.01, glass[1][0] - 0.3)
 
 
 # Flying cars: origin under the middle at the bottom, +z ahead; hover pods glow underneath.
@@ -794,10 +886,13 @@ def airship_far():
     block("head", 1.0, 1.0, 1.0, 40.1, 0, 0)
 
 
-STREET = ("taxi", "private", "van", "compact")
+STREET = ("taxi", "private", "van", "compact", "crossover")
 AIR = ("air_taxi", "flyer", "hauler", "exec", "airship")
 if __name__ == "__main__":
     builds = dict(globals())
-    for name in STREET + AIR:
+    for name in STREET:
+        run(name, lambda name=name: street(name), "kit-vehicles")
+        run(f"{name}_far", lambda name=name: street(name, far=True), "kit-vehicles")
+    for name in AIR:
         run(name, builds["exec_car" if name == "exec" else name], "kit-vehicles")
         run(f"{name}_far", builds[f"{name}_far"], "kit-vehicles")

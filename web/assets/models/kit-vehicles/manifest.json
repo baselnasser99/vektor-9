@@ -11,20 +11,22 @@
   "air_taxi_far.glb": "14272090ac58d39151e2a5c9f12926335924a297fd25d49e6044e42d0d6761d5",
   "airship.glb": "17472947ee56b1f8a91eb3ea677e73011143ca7a08cc522fce2eb25bf69db7a5",
   "airship_far.glb": "004d514a1df1fae5bea2c5f0ac9241d077d3cd6dce31b8bf1d4b18f899d6d7b3",
-  "compact.glb": "12b49b4a0d305b98300d14ca651c9b55937b6cb89d4b25a0eba442e890ebd768",
-  "compact_far.glb": "f81463274ec4998b1b34a7a58b7b294bbde381f96956ca63179c5efafdf0cb5c",
+  "compact.glb": "b59870fdd74af9a4564b0b44a19a1b7b596c16b198a0966a27f741458625ca99",
+  "compact_far.glb": "aa51e761ecb25e2f0eaad8dd137b0f7d31d7e17037c3c15229f056169a98cf45",
+  "crossover.glb": "d8640a4222f1e7d79344ec3c1591f7d36df6f7cec5b1a4af315aa666f3150efe",
+  "crossover_far.glb": "3f4ad06bb7638f75f70200064a9c03163ea910268a87a6a8643432255f08a13d",
   "exec.glb": "c0de9c3c7e94a9b430cd223de2886638135b27ef868ff590a3817ed75607a4a4",
   "exec_far.glb": "4ecee91555a8074e2616a09b247f2b213931495a8169cdce192295585b9070ca",
   "flyer.glb": "3dd522b17f14247e8446ccf1d7abcd1eac19bb8607cb7c60503c0e56447f84f9",
   "flyer_far.glb": "109f6ed0374750db8868f2c0d41adcbdd129e363b9105a34c127a4ff5e5cc00e",
   "hauler.glb": "db66f00ba4c58f6646299584d2d6429bc65f2ef2795bb28f0a35cfb28a6cef67",
   "hauler_far.glb": "7b53f6bb595ece84b7549d48647504cbfa544e65fe0d0bcaa51e0495fee38667",
-  "private.glb": "aa1830bebca1b748ced1142ca5da33aa3b292fad62cd5c18037c7719da3931b8",
-  "private_far.glb": "b4fe2dff2556d0d341b6780f204b1622abc7c1e3f344f513a2fa12999f0ecfcf",
-  "taxi.glb": "bb86f8a44b0577de0c4849ed11302d0a3b4223c35423ebc45c62cce4742175bb",
-  "taxi_far.glb": "bfbb253fd10a634b82fbdb4be9859b32ae8a7a48a249a13c9978dfe5677f925e",
-  "van.glb": "73b191f396dda5275b76100d40269dadfd65ad9e6267e419a31086c8ee00babb",
-  "van_far.glb": "60755d30c8ffc9661c61071451468d53a694c136e0e49060f812d353a2a1b515"
+  "private.glb": "183ab7426441dc670d5975451a0bcb12fb8dd82654ea829df2e6b7db152eae2c",
+  "private_far.glb": "ff3bc19ba206e25fdada6f5ef959b4f32d2fe240c76e7d712d79ceb15d1863e0",
+  "taxi.glb": "42b6aeec837ee889ce20a46ed12c2f358c9659ca9e7d3b3294ec72651511d205",
+  "taxi_far.glb": "487f3db85796af9b42901927afa80d7d71d7ae42f8596102e1d2a5058a620c68",
+  "van.glb": "7853b673fdfc861077fe4a466725e2eef251fd51db6b91ed1f24e4aeebbad2e1",
+  "van_far.glb": "47de2ab42eebd27c14111b1d20374147fa789c8a75b2b9ea0b7eed0cf575f4b6"
  },
  "meshes": {
   "air_taxi": {
@@ -138,7 +140,7 @@
   "compact": {
    "body": [
     "body",
-    180
+    136
    ],
    "glass": [
     "glass",
@@ -146,15 +148,19 @@
    ],
    "head": [
     "head",
-    12
+    4
    ],
    "tail": [
     "tail",
-    12
+    40
+   ],
+   "trim": [
+    "trim",
+    208
    ],
    "tyre": [
     "tyre",
-    64
+    112
    ]
   },
   "compact_far": {
@@ -162,12 +168,68 @@
     "body",
     20
    ],
+   "glass": [
+    "glass",
+    28
+   ],
    "head": [
     "head",
-    12
+    4
    ],
    "tail": [
     "tail",
+    4
+   ],
+   "tyre": [
+    "tyre",
+    12
+   ]
+  },
+  "crossover": {
+   "body": [
+    "body",
+    136
+   ],
+   "glass": [
+    "glass",
+    60
+   ],
+   "head": [
+    "head",
+    8
+   ],
+   "tail": [
+    "tail",
+    40
+   ],
+   "trim": [
+    "trim",
+    232
+   ],
+   "tyre": [
+    "tyre",
+    112
+   ]
+  },
+  "crossover_far": {
+   "body": [
+    "body",
+    20
+   ],
+   "glass": [
+    "glass",
+    28
+   ],
+   "head": [
+    "head",
+    4
+   ],
+   "tail": [
+    "tail",
+    4
+   ],
+   "tyre": [
+    "tyre",
     12
    ]
   },
@@ -306,7 +368,7 @@
   "private": {
    "body": [
     "body",
-    180
+    136
    ],
    "glass": [
     "glass",
@@ -314,19 +376,19 @@
    ],
    "head": [
     "head",
-    12
+    4
    ],
    "tail": [
     "tail",
-    12
+    32
    ],
    "trim": [
     "trim",
-    12
+    232
    ],
    "tyre": [
     "tyre",
-    64
+    112
    ]
   },
   "private_far": {
@@ -334,19 +396,27 @@
     "body",
     20
    ],
+   "glass": [
+    "glass",
+    28
+   ],
    "head": [
     "head",
-    12
+    4
    ],
    "tail": [
     "tail",
+    4
+   ],
+   "tyre": [
+    "tyre",
     12
    ]
   },
   "taxi": {
    "body": [
     "body",
-    180
+    136
    ],
    "glass": [
     "glass",
@@ -354,7 +424,7 @@
    ],
    "head": [
     "head",
-    12
+    2
    ],
    "sign": [
     "sign",
@@ -362,11 +432,15 @@
    ],
    "tail": [
     "tail",
-    12
+    26
+   ],
+   "trim": [
+    "trim",
+    232
    ],
    "tyre": [
     "tyre",
-    64
+    112
    ]
   },
   "taxi_far": {
@@ -374,9 +448,13 @@
     "body",
     20
    ],
+   "glass": [
+    "glass",
+    28
+   ],
    "head": [
     "head",
-    12
+    2
    ],
    "sign": [
     "sign",
@@ -384,46 +462,58 @@
    ],
    "tail": [
     "tail",
+    2
+   ],
+   "tyre": [
+    "tyre",
     12
    ]
   },
   "van": {
    "body": [
     "body",
-    156
+    200
    ],
    "glass": [
     "glass",
-    56
+    60
    ],
    "head": [
     "head",
-    12
+    8
    ],
    "tail": [
     "tail",
-    12
+    32
    ],
    "trim": [
     "trim",
-    12
+    172
    ],
    "tyre": [
     "tyre",
-    64
+    112
    ]
   },
   "van_far": {
    "body": [
     "body",
+    32
+   ],
+   "glass": [
+    "glass",
     20
    ],
    "head": [
     "head",
-    12
+    4
    ],
    "tail": [
     "tail",
+    4
+   ],
+   "tyre": [
+    "tyre",
     12
    ]
   }

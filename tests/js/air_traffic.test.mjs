@@ -34,7 +34,7 @@ test('flying cars at most 600 triangles near and 70 far, the airship 2,500 and 4
   }
   assert.ok(triangles(KIT_SCENES['kit-vehicles/airship']) <= 2500);
   assert.ok(triangles(KIT_SCENES['kit-vehicles/airship_far']) <= 400);
-  assert.equal(KIT_VEHICLES.length, 18);
+  assert.equal(KIT_VEHICLES.length, 20);
   const dir = join('web', 'assets', 'models', 'kit-vehicles');
   const bytes = readdirSync(dir).reduce((s, f) => s + statSync(join(dir, f)).size, 0);
   assert.ok(bytes <= 450_000, `${bytes} B`);
