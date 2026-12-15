@@ -50,7 +50,7 @@ const GLOW_RGB = (() => {
 // mist (MIST) is red over the city; light pollution from the city warms the lowest sky.
 const SKY = skyGlsl([[0, palette.skyRed], [0.1, palette.skyDeep], [0.35, palette.skyZenith]],
   { haze: palette.hazeDark, smog: palette.skyHorizon, crimson: palette.skyHorizon, glow: [palette.pollution, 0.22],
-    far: [palette.hazeFar, 900, 2600] });
+    far: [palette.hazeFar, 1100, 3250] });
 
 // Haze in every material's fog: thickest among the streets and thinning with height, so distant streets fade into
 // the night while tall landmarks stay crisp. vFogDir is the fragment's offset from the eye in world space, from the
