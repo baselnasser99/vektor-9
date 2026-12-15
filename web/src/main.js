@@ -1,6 +1,7 @@
 // The city: loads one snapshot and draws every tile with the building kit, at night, with its surroundings
 // and ambient life (traffic, trains, rain, mist, clouds).
 import { css, palette } from './palette.js';
+import { outskirts } from './outskirts.js';
 import { openingCamera } from './opening.js';
 import { createStage } from './stage.js';
 import { loadKit } from './materials.js';
@@ -81,6 +82,7 @@ EYE.copy(camera.position); // street cars near or far by the camera, from the fi
 onFrame(() => EYE.copy(camera.position));
 const cars = traffic(kit, roads, onFrame, warp, hub, parked); // roads: carried out of town already (streets.js)
 scene.add(city, desert, cars, airTraffic(kit, snap, layout, onFrame, stage.still)); // flying cars over the open city
+scene.add(outskirts(kit, layout, edge, snap.seed, onFrame, stage.still));
 // People on the sidewalks, crossing with the cars' lights (P shows the crowd settings).
 scene.add(steam(food, warp, onFrame));
 if (hq) scene.add(hqEye(hq, camera, onFrame), hqFleet(kit, hq, onFrame, stage.still)); // IKARO's eye and hovercars
