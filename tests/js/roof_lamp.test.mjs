@@ -1,4 +1,4 @@
-// Roof warning lamps (roofs.js lamp): ?rooflamp=0.7|0.45|0.35 sets their size (default 0.35, exchange item 038a);
+// Roof warning lamps (roofs.js lamp): 0.35 m since exchange item 038a (0.7 before), other sizes for the check;
 // a smaller lamp is lowered so its bottom face stays where the 0.7 m lamp's was, seated on its mount.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

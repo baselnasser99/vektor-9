@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { cityPlan } from '../../web/src/city.js';
 import { rng } from '../../web/src/geometry.js';
 import { AIRSHIP, airships } from '../../web/src/atmosphere.js';
-import { AIR, AIR_LANES, KIT_VEHICLES, SWITCH, airCount, airLoops, airTraffic, loopAt } from '../../web/src/vehicles.js';
+import { AIR, AIR_LANES, KIT_VEHICLES, MIX, airCount, airLoops, airTraffic, loopAt } from '../../web/src/vehicles.js';
 import { KIT_SCENES, fixture, kitModel } from './harness.mjs';
 
 const mats = new Map();
@@ -89,7 +89,7 @@ test('air loops fly only over open blocks: every point of every loop over an ope
 });
 
 test('the number of air cars follows the population, one per 700 / s residents, up to round(220 * s); s defaults to 0.75', () => {
-  assert.equal(SWITCH.air, 0.75);
+  assert.equal(MIX.air, 0.75);
   for (const s of [1, 0.75, 0.6]) {
     for (const [name, snap] of CASES) {
       const loops = airLoops(cityPlan(snap).layout), pop = snap.tiles.reduce((n, t) => n + (t.p ?? 0), 0);

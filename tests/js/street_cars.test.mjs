@@ -1,6 +1,6 @@
 // The street cars from the vehicle kit (tools/blender/vehicles.py, web/assets/models/kit-vehicles; vehicles.js, life.js
 // traffic): every model on the old car's 1.9 x 4.4 m footprint and within budget, the kit small, the cars typed and
-// painted from their colour draw and a hash (a taxi is sodium, 1 moving car in ?taxi=N; private paints from
+// painted from their colour draw and a hash (a taxi is sodium, 1 moving car in 6; private paints from
 // existing palette entries; nothing painted cream), and the fleet packed: every car, moving
 // and parked, drawn exactly once, near or far by its distance from the camera. That traffic itself is unchanged is
 // the trips, left-turn and ring tests' (the same draws in the same order).
@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { buildCity } from '../../web/src/city.js';
 import { traffic } from '../../web/src/life.js';
 import { palette } from '../../web/src/palette.js';
-import { EYE, KIT_VEHICLES, NEAR, PAINTS, STREET, SWITCH, carPaint, paint, streetType } from '../../web/src/vehicles.js';
+import { EYE, KIT_VEHICLES, NEAR, MIX, PAINTS, STREET, carPaint, paint, streetType } from '../../web/src/vehicles.js';
 import { CAR_COLORS } from '../../web/src/world.js';
 import { KIT_SCENES, fixture, kitModel } from './harness.mjs';
 
@@ -73,8 +73,8 @@ test('a car is a taxi only if painted sodium, and only a sodium draw can be; eve
   assert.deepEqual([...seen].sort(), [...STREET].sort());
 });
 
-test('the switches default to the proposed values: one taxi in 6, dark private paints', () => {
-  assert.deepEqual({ taxi: SWITCH.taxi, paint: SWITCH.paint }, { taxi: 6, paint: 1 });
+test('the chosen mix: one taxi in 6, private paints from set 2, air density 0.75', () => {
+  assert.deepEqual({ ...MIX }, { taxi: 6, paint: 2, air: 0.75 });
 });
 
 test('on the fixture, one moving car in N is a taxi (within 0.03), parked taxis follow 3 / N, and the lighter paints stay near 1 car in 8', () => {
