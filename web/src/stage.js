@@ -299,6 +299,22 @@ export function brightSky(radius, gain) {
   return sky;
 }
 
+// Three sorts the shadow-casting moon first. Limit only the specular term
+// of the second directional light (the broad city bounce). Its diffuse
+// contribution, window emission and the environment term are unchanged.
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(
+  /(getDirectionalLightInfo\( directionalLight, directLight \);[\s\S]*?)(RE_Direct\( directLight,[^;]+;)/,
+  `$1
+  #if defined(STANDARD) && (UNROLLED_LOOP_INDEX == 1)
+    vec3 beforeFill = reflectedLight.directSpecular;
+  #endif
+  $2
+  #if defined(STANDARD) && (UNROLLED_LOOP_INDEX == 1)
+    vec3 fill = reflectedLight.directSpecular - beforeFill;
+    float peak = max(fill.r, max(fill.g, fill.b));
+    reflectedLight.directSpecular = beforeFill + fill / (1.0 + peak / 0.045);
+  #endif`);
+
 function nightScene(span, fog, far) {
   const scene = new THREE.Scene();
   scene.add(skyDome(SKY, far * 0.8));
