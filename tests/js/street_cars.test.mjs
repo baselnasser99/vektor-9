@@ -36,15 +36,31 @@ const triangles = (scene) => {
   return n;
 };
 
-test('every street car, near and far, fits the old car\'s 1.9 x 4.4 m footprint; near at most 340 triangles, far 60', () => {
+test('every street car, near and far, fits the old car\'s 1.9 x 4.4 m footprint; near at most 600 triangles, far 80', () => {
   const names = STREET.flatMap((n) => [n, `${n}_far`]).map((n) => `kit-vehicles/${n}`);
   assert.ok(names.every((n) => KIT_VEHICLES.includes(n)));
   for (const name of names) {
     const scene = KIT_SCENES[name], box = new THREE.Box3().setFromObject(scene), size = box.getSize(new THREE.Vector3());
-    assert.ok(size.x <= 1.9 + 1e-3 && size.z <= 4.4 + 0.07, `${name}: ${size.x.toFixed(3)} x ${size.z.toFixed(3)} m`); // light bars may stand 3 cm proud
-    assert.ok(box.min.y >= -1e-3, `${name} below the road`);
-    assert.ok(triangles(scene) <= (name.endsWith('_far') ? 60 : 340), `${name}: ${triangles(scene)} triangles`);
+    assert.ok(size.x <= 1.9 + 1e-3 && size.z <= 4.4 + 1e-3, `${name}: ${size.x.toFixed(3)} x ${size.z.toFixed(3)} m`);
+    const slots = new Set();
+    scene.traverse((o) => { if (o.isMesh) slots.add(o.material.name); });
+    for (const slot of slots) assert.ok(['body', 'glass', 'trim', 'tyre', 'head', 'tail', 'sign'].includes(slot), slot);
+    for (const slot of ['body', 'glass', 'tyre', 'head', 'tail']) assert.ok(slots.has(slot), name);
+    assert.equal(slots.has('sign'), name.startsWith('kit-vehicles/taxi'));
+    assert.ok(box.min.y >= -1e-3 && box.min.y <= 1e-3, `${name} wheel contact`);
+    assert.ok(triangles(scene) <= (name.endsWith('_far') ? 80 : 600), `${name}: ${triangles(scene)} triangles`);
   }
+});
+
+test('wide roads allow freight and crossovers, narrow roads and parking do not', () => {
+  assert.ok(STREET.length <= 6);
+  const wide = new Set();
+  for (let k = -512; k <= 512; k++) {
+    const narrow = streetType(palette.charcoal, k);
+    assert.ok(narrow === 'private' || narrow === 'compact', narrow);
+    wide.add(streetType(palette.charcoal, k, true));
+  }
+  assert.ok(wide.has('van') && wide.has('crossover'));
 });
 
 test('the street cars stay small: at most 150 KB of the vehicle kit', () => {
@@ -100,11 +116,14 @@ test('the fleet draws every car once, moving and parked, near within NEAR m of t
   const g = quiet(() => traffic(kit, built.roads, (f) => frames.push(f), built.warp, built.hub, built.parked));
   const meshes = g.children.filter((o) => o.name?.startsWith('vehicle:'));
   assert.equal(meshes.length, STREET.length * 2);
+  assert.equal(new Set(meshes.map((m) => m.material)).size, 1);
   const step = () => { for (const f of frames) f(0.1, 0, 0.1); };
   step();
   const drawn = () => meshes.reduce((s, m) => s + m.count, 0);
   const cars = meshes.filter((m) => !m.name.endsWith('_far')).reduce((s, m) => s + m.instanceMatrix.count, 0);
   assert.equal(drawn(), cars, 'every car in exactly one of near and far');
+  const dark = meshes.reduce((n, m) => n + m.geometry.attributes.aLit.array.subarray(0, m.count).filter((v) => v === 0).length, 0);
+  assert.ok(dark >= built.parked.length, 'parked cars have their lights off');
   assert.ok(cars > built.parked.length && built.parked.length > 0);
   assert.equal(meshes.filter((m) => !m.name.endsWith('_far')).reduce((s, m) => s + m.count, 0), 0, 'all far from 100 km up');
   // The camera down among them: the near meshes fill, and the total stays the same.

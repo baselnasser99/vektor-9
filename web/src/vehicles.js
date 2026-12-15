@@ -1,5 +1,5 @@
 // Vehicles from the vehicle kit (tools/blender/vehicles.py, web/assets/models/kit-vehicles), one design language:
-// four street car types (taxi, private, van, compact), all on the 1.9 x 4.4 m footprint, for life.js traffic (moving
+// five street car types (taxi, private, van, compact, crossover), all on the 1.9 x 4.4 m footprint, for life.js traffic (moving
 // and parked); three flying car types (air taxi, flyer, hauler) for airTraffic below; the HQ's executive car
 // (aircars.js) and the airship (atmosphere.js) load their own. fleet draws cars instanced, one material for every
 // part (materials.js vehicles), each type in a near and a far mesh holding only the cars it draws. Ambient,
@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { palette } from './palette.js';
 import { HALF } from './world.js';
 
-export const STREET = ['taxi', 'private', 'van', 'compact'];
+export const STREET = ['taxi', 'private', 'van', 'compact', 'crossover'];
 export const AIR = ['air_taxi', 'flyer', 'hauler'];
 export const KIT_VEHICLES = [...STREET, ...AIR, 'exec', 'airship'].flatMap((n) => [n, `${n}_far`]).map((n) => `kit-vehicles/${n}`);
 // aPart, as materials.js vehicles reads it.
@@ -55,7 +55,9 @@ export function carPaint(drawn, k, taxi = MIX.taxi, set = MIX.paint) {
 export function streetType(color, k, wide = false) {
   if (color === palette.sodium) return 'taxi';
   const h = hash(k, 3);
-  return wide && h < 0.3 ? 'van' : h < 0.62 ? 'private' : h < 0.9 ? 'compact' : 'van';
+  if (wide && h < 0.3) return 'van';
+  if (wide && h < 0.5) return 'crossover';
+  return h >= 0.62 && h < 0.9 ? 'compact' : 'private';
 }
 
 // One kit model merged into one geometry, aPart from each mesh's slot; y: lifted (the street cars' origin is 0.65 m
