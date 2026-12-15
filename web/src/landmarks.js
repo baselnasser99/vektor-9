@@ -23,7 +23,7 @@ import { reelTexture } from './textures.js';
 // (userData.lod 'tower', city.js). Warm light first; cyan on one conduit and the info panels; steady red lamps.
 // stage (stages.js, ADR-0022): 1 the frame, 2 the shell, each its own model from the same script; until complete it
 // stands unlit, without its reactor glow, with the works (towerWorks) round it.
-export function telecomTower(kit, root, x, y, z, stage = 3) {
+export function telecomTower(kit, root, x, y, z, stage = 3, relay = new URLSearchParams(globalThis.location?.search).get('relay')) {
   // Its concrete catches a cold ice-blue rim where it turns away from the eye, so the landmark's silhouette reads
   // cool against the red sky; done in the shader, no light or geometry.
   const concrete = kit.concrete(palette.weatheredConcrete).clone();
@@ -60,7 +60,21 @@ export function telecomTower(kit, root, x, y, z, stage = 3) {
     for (const role of ['interior', 'amber', 'white', 'cyan', 'rim']) roles[role] = dark;
     roles.glass = kit.glass(palette.smokedGlass);
   }
+  // The completed tower alone has the optional fittings. Reuse the crown's materials so
+  // mergeByMaterial folds each fitting into an existing batch, including the reactor pulse.
+  const clad = stage === 3 && (relay === 'a' || relay === 'b');
+  const lit = clad && relay === 'b';
+  if (clad) roles.concrete = roles.graphite;
+  Object.assign(roles, {
+    cladding: roles.panel, edging: roles.steel, legLight: roles.rim,
+    gateLight: roles.rim, signGlow: roles.halo,
+  });
   const g = kit.model(towerModel(stage), roles);
+  if (stage === 3) {
+    // Invisible meshes would still be baked by mergeByMaterial.
+    if (!clad) for (const name of ['cladding', 'edging', 'legLight']) g.getObjectByName(name)?.removeFromParent();
+    if (!lit) for (const name of ['gateLight', 'signGlow']) g.getObjectByName(name)?.removeFromParent();
+  }
   g.getObjectByName('detail').userData.lod = 'tower';
   if (stage < 3) g.add(towerWorks(kit, stage));
   else g.add(reactorGlow(), relayRing(kit, x, y, z));

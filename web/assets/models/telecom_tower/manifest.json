@@ -7,7 +7,7 @@
   "flags": "-c -vpf -vtf -vnf -vp 16 -vt 16 -vn 16 -kn -km -ke -kv -tr"
  },
  "sha256": {
-  "telecom_tower.glb": "7491c55c2c529006946df45568da615e42c942b6a766d5508405b3775711bcc0",
+  "telecom_tower.glb": "e78dac306d474b2823a63c574da990116f61f4adcf8b6ab98cc644f3e23654ee",
   "telecom_tower_s1.glb": "8c44d17d6e45af1c8f2f2e690702b0b9c76b2ef28bfe79c138ba05698f87ff14",
   "telecom_tower_s2.glb": "c2ddc106a74f53ab5cac167ca130144b986aea68285860a7c20ac279587b2083"
  },
@@ -20,6 +20,10 @@
    "amber": [
     "amber",
     1536
+   ],
+   "cladding": [
+    "cladding",
+    984
    ],
    "concrete": [
     "concrete",
@@ -57,6 +61,14 @@
     "steel",
     516
    ],
+   "edging": [
+    "edging",
+    708
+   ],
+   "gateLight": [
+    "gateLight",
+    144
+   ],
    "glass": [
     "glass",
     420
@@ -76,6 +88,10 @@
    "lava": [
     "lava",
     1488
+   ],
+   "legLight": [
+    "legLight",
+    1920
    ],
    "mech": [
     "mech",
@@ -100,6 +116,10 @@
    "shell": [
     "shell",
     3840
+   ],
+   "signGlow": [
+    "signGlow",
+    12
    ],
    "steel": [
     "steel",
