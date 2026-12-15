@@ -92,9 +92,10 @@ test('the tower draws one model per stage, the one main.js loads: the frame, the
 });
 
 test('a crane stands by the tower in stages 1 and 2, none once complete', () => {
-  for (const stage of [1, 2, 3]) {
+  for (const mode of ['0', 'c', 'd']) for (const stage of [1, 2, 3]) {
     const { kit } = recording(), root = new THREE.Group();
-    telecomTower(kit, root, 0, 0.4, 0, stage);
+    telecomTower(kit, root, 0, 0.4, 0, stage, mode);
+    assert.equal(Boolean(root.getObjectByName('relayRing')), stage === 3);
     let cranes = 0;
     root.traverse((o) => { if (o.name === 'crane') cranes++; });
     assert.equal(cranes, stage < 3 ? 1 : 0, `stage ${stage}`);

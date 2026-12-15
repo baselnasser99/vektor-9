@@ -27,7 +27,7 @@ const recording = (scene) => {
     return g;
   } : kitModel(empty), tag = (name) => mats.get(name) ?? mats.set(name, Object.assign(new THREE.MeshStandardMaterial(), { name, emissiveMap: new THREE.Texture() })).get(name);
   const kit = new Proxy({}, {
-    get: (_, k) => (k === 'model' ? (name, roles) => (Object.assign(seen, roles), model(name, roles)) : k === 'foldDetail' ? (g) => g : (...a) => tag(`${String(k)}:${a[0]}`)),
+    get: (_, k) => (k === 'model' ? (name, roles) => (Object.assign(seen, roles), model(name, roles)) : k === 'foldDetail' ? (g) => g : (...a) => tag(`${String(k)}:${a.join()}`)),
   });
   return { kit, roles: seen };
 };
@@ -54,23 +54,42 @@ test('the ad ring and the living rim only on the complete tower (stage 3)', () =
   }
 });
 
-test('relay previews fit only the finished tower and share its existing materials', async () => {
+test('relay previews keep the selected base and strengthen the same crown in c and d', async () => {
   const scene = (await readGlb('web/assets/models/telecom_tower/telecom_tower.glb')).scene;
-  for (const mode of [undefined, '0', 'a', 'b', 'other']) {
+  for (const mode of [undefined, '0', 'b', 'c', 'd', 'other']) {
     const { kit, roles } = recording(scene), root = new THREE.Group();
     telecomTower(kit, root, 0, 0.4, 0, 3, mode);
-    const clad = mode === 'a' || mode === 'b';
-    assert.equal(roles.concrete === roles.graphite, clad);
+    const strong = mode === 'c' || mode === 'd', clad = strong || mode === 'b';
+    assert.equal(roles.concrete === roles.graphite, mode === 'b');
     for (const [name, material] of [['cladding', roles.panel], ['edging', roles.steel], ['legLight', roles.rim],
-      ['gateLight', roles.rim], ['signGlow', roles.halo]]) {
-      const visible = name === 'gateLight' || name === 'signGlow' ? mode === 'b' : clad;
-      assert.equal(root.getObjectByName(name)?.material, visible ? material : undefined, name);
+      ['gateLight', roles.rim], ['signGlow', roles.signGlow]]) {
+      assert.equal(root.getObjectByName(name)?.material, clad ? material : undefined, name);
+    }
+    assert.equal(roles.halo === roles.signGlow, !strong);
+    const rim = compiled(roles.rim);
+    assert.equal(rim.uniforms.crownGain.value, strong ? 4.5 : 1);
+    assert.match(rim.fragmentShader, /smoothstep\(190.0, 215.0, vRimW.y\)/);
+    const cones = [];
+    root.traverse((o) => { if (o.material?.uniforms?.reach) cones.push(o.material); });
+    assert.equal(cones.length, 2);
+    assert.equal(cones[0].uniforms.time, facadeTime);
+    assert.equal(cones[0].uniforms.reach.value, strong ? 1 : 0);
+    if (!strong) continue;
+    const shaft = compiled(roles.concrete);
+    assert.equal(roles.concrete.name, roles.graphite.name);
+    assert.match(shaft.fragmentShader, /smoothstep\(22.0, 27.0, vShaft.y\)/);
+    if (mode === 'c') {
+      assert.match(shaft.fragmentShader, /pow\(1.0 - saturate.*3.0\) \* 0.35/);
+    } else {
+      assert.equal(shaft.uniforms.rTime, facadeTime);
+      assert.match(shaft.fragmentShader, /line \* reactorPulse\(rTime\)/);
     }
   }
-  for (const stage of [1, 2]) {
+  for (const mode of ['b', 'c', 'd']) for (const stage of [1, 2]) {
     const { kit, roles } = recording();
-    telecomTower(kit, new THREE.Group(), 0, 0.4, 0, stage, 'b');
+    telecomTower(kit, new THREE.Group(), 0, 0.4, 0, stage, mode);
     assert.notEqual(roles.concrete, roles.graphite);
+    assert.equal(compiled(roles.concrete).uniforms.shaftBase, undefined);
     assert.notEqual(roles.rim.name, 'relayRim');
   }
 });
