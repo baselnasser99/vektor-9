@@ -79,3 +79,31 @@ test('baked normals are normalized Int8, four a vertex, within rounding of the e
     assert.equal(nor.array[v * 4 + 3], 0);
   }
 });
+
+// Facades keep Float32 normals, the bits main baked (Vector3.applyMatrix3 then normalize): facade.js floors a dot of the
+// normal with the world position into each wall's id, so a byte's error would relight walls. Other buckets go Int8.
+test('facade buckets keep exact Float32 normals; every other bucket is Int8', () => {
+  const root = new THREE.Group(), wall = new THREE.MeshStandardMaterial(), plain = new THREE.MeshStandardMaterial();
+  wall.userData.facade = 'office';
+  for (const m of [wall, plain]) {
+    const part = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), m);
+    part.position.set(310, 4, -290);
+    part.rotation.set(0.3, 1.1, -0.4);
+    part.scale.set(2, 0.5, 1);
+    root.add(part);
+  }
+  const merged = mergeByMaterial(root).children;
+  root.updateMatrixWorld(true);
+  for (const part of root.children) {
+    const nor = merged.find((g) => g.material === part.material).geometry.attributes.normal;
+    if (part.material !== wall) {
+      assert.ok(nor.array instanceof Int8Array && nor.normalized && nor.itemSize === 4);
+      continue;
+    }
+    assert.ok(nor.array instanceof Float32Array && !nor.normalized && nor.itemSize === 3);
+    const q = new THREE.Matrix3().getNormalMatrix(part.matrixWorld), n = new THREE.Vector3(), src = part.geometry.attributes.normal;
+    const want = new Float32Array(src.count * 3);
+    for (let v = 0; v < src.count; v++) n.fromBufferAttribute(src, v).applyMatrix3(q).normalize().toArray(want, v * 3);
+    assert.deepEqual(nor.array, want);
+  }
+});

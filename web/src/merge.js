@@ -96,8 +96,11 @@ function bake(buckets, warp) {
     // Only the attributes every part has, so any two geometries can merge; vertex colors only where the
     // material uses them (the desert ground).
     // Normals as normalized bytes, four to a vertex (the fourth is padding, so each starts on 4 bytes as GPUs fetch them):
-    // a third of the Float32 size, within 1/254 per component, and the shader normalizes them again.
-    const pos = new Float32Array(verts * 3), nor = new Int8Array(verts * 4), uvs = new Float32Array(verts * 2);
+    // a third of the Float32 size, within 1/254 per component, and the shader normalizes them again. Facades keep Float32:
+    // facade.js turns the normal into each wall's id (dot with the world position, floored), and 1/254 at 300 m moves it
+    // by a metre, so walls changed which rooms were lit.
+    const exact = !!material.userData.facade, stride = exact ? 3 : 4;
+    const pos = new Float32Array(verts * 3), nor = new (exact ? Float32Array : Int8Array)(verts * stride), uvs = new Float32Array(verts * 2);
     const colors = material.vertexColors && new Float32Array(verts * 3);
     const building = material.userData.facade && new Float32Array(verts);
     const index = new (verts > 65535 ? Uint32Array : Uint16Array)(count);
@@ -111,7 +114,7 @@ function bake(buckets, warp) {
       console.assert(q.some((v) => v !== 0), `merge: a ${material.name || material.type} part is scaled flat; build it with a real size`);
       // Placements are affine, so the divide below is by exactly 1 and skipping it changes no bits.
       const affine = m[3] === 0 && m[7] === 0 && m[11] === 0 && m[15] === 1;
-      for (let i = 0, o = base * 3, k = base * 4; i < count * 3; i += 3, o += 3, k += 4) {
+      for (let i = 0, o = base * 3, k = base * stride; i < count * 3; i += 3, o += 3, k += stride) {
         // Same arithmetic as Vector3.applyMatrix4, applyMatrix3 and normalize, so positions match to the bit.
         const x = p[i], y = p[i + 1], z = p[i + 2], a = n[i], b = n[i + 1], c = n[i + 2];
         const w = affine ? 1 : 1 / (m[3] * x + m[7] * y + m[11] * z + m[15]);
@@ -119,10 +122,10 @@ function bake(buckets, warp) {
         pos[o + 1] = (m[1] * x + m[5] * y + m[9] * z + m[13]) * w;
         pos[o + 2] = (m[2] * x + m[6] * y + m[10] * z + m[14]) * w;
         const nx = q[0] * a + q[3] * b + q[6] * c, ny = q[1] * a + q[4] * b + q[7] * c, nz = q[2] * a + q[5] * b + q[8] * c;
-        const s = 127 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
-        nor[k] = Math.round(nx * s);
-        nor[k + 1] = Math.round(ny * s);
-        nor[k + 2] = Math.round(nz * s);
+        const s = (exact ? 1 : 127) / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+        nor[k] = exact ? nx * s : Math.round(nx * s);
+        nor[k + 1] = exact ? ny * s : Math.round(ny * s);
+        nor[k + 2] = exact ? nz * s : Math.round(nz * s);
       }
       // shortcut: normals are not bent with the warp; fine while its slopes stay gentle (under ~0.5).
       if (warp && !userData.rigid) for (let o = base * 3; o < (base + count) * 3; o += 3) {
@@ -141,7 +144,7 @@ function bake(buckets, warp) {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, stride, !exact));
     geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     if (colors) geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     if (building) geo.setAttribute('aBuilding', new THREE.BufferAttribute(building, 1));
