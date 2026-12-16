@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { STYLES, facadeDetail, facadeMaterial, facadeVariant, lightingIdentity, LOOK_STEP, VARIANT_STEP } from '../../web/src/facade.js';
@@ -13,18 +14,18 @@ function compile(style, lit = true) {
 
 const source = compile('office').fragmentShader;
 
-test('one shared shader, only residential materials opt in', () => {
+test('one shared shader, only apartment and luxury materials opt in', () => {
   for (const style of Object.keys(STYLES)) {
     const { uniforms, fragmentShader } = compile(style);
     assert.equal(fragmentShader, source);
-    assert.equal(uniforms.fDetail.value, style === 'residential' ? 2 : 0);
+    assert.equal(uniforms.fDetail.value, style === 'residential' ? 2 : style === 'luxury' ? 1 : 0);
     assert.equal(compile(style, false).uniforms.fLight.value.y, 0);
   }
-  assert.match(source, /if \(eligible && fDetail == 2\.0 && m.y < bandHeight\)/);
+  assert.match(source, /if \(eligible && m.y < bandHeight\)/);
 });
 
 test('the slab profile is independent of horizontal UV at rounded and round wall joins', () => {
-  const band = source.split('if (eligible && fDetail == 2.0 && m.y < bandHeight) {')[1].split('}')[0];
+  const band = source.split('if (eligible && m.y < bandHeight) {')[1].split('}')[0];
   assert.doesNotMatch(band, /vFU|\.x\b|\bpx\b|column|joint/);
   assert.match(band, /min\(m.y, bandHeight - m.y\)/);
   for (const radius of [2, 5]) {
@@ -51,16 +52,15 @@ test('merged lot ids preserve the original grid, tone, lighting hash and scope',
       const tag = Math.floor(rest / LOOK_STEP);
       assert.equal(variant, code);
       assert.equal(rest % LOOK_STEP + (tag % 8) * 65536, 1 + col + look * 65536);
-      assert.equal(Math.floor(tag / 8), !keep && family === 'apartment' ? 2 : 0, String(family));
+      assert.equal(Math.floor(tag / 8), keep ? 0 : family === 'apartment' ? 2 : family === 'luxury' ? 1 : 0, String(family));
       if (!keep) seen.add(variant);
     }
     if (['office', 'mega', 'apartment', 'luxury'].includes(family)) assert.equal(seen.size, 16);
   }
 });
 
-test('all four apartment grids stop at the sill or retain the deeper existing slab', () => {
-  const home = STYLES.residential;
-  for (const variant of [{}, ...home.variants]) {
+test('apartment and luxury grids stop at the sill or retain the deeper existing slab', () => {
+  for (const home of [STYLES.residential, STYLES.luxury]) for (const variant of [{}, ...home.variants]) {
     const { floor, win, slab, band } = { ...home, ...variant };
     const sill = win[2] * floor;
     for (const depth of [slab, Math.max(slab, (band?.[1] ?? 0) * floor)]) {
@@ -70,4 +70,26 @@ test('all four apartment grids stop at the sill or retain the deeper existing sl
     }
   }
   assert.match(source, /max\(slabHeight, min\(0.21 \* fl, o0.y\)\)/);
+});
+
+test('luxury furnishings have no preview switch and only affect lit luxury panes', () => {
+  const module = readFileSync(new URL('../../web/src/facade.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(module, /URLSearchParams|location\.search|fLuxury|['"]lux['"]/);
+  assert.match(source, /if \(level > 0\.0\) \{[^{}]*eligible && fDetail == 1\.0[^}]*fHome\(/);
+});
+
+test('40 percent of luxury rooms get a mirrored, offset home layout with a lamp', () => {
+  const home = source.split('float fHome(')[1].split('void facade(')[0];
+  assert.match(home, /vec3 r = fRand\(k, 37u\)/);
+  assert.match(home, /if \(r\.x >= 0\.40 \|\| px >= 0\.085\) return 0\.0/);
+  assert.match(home, /r\.y < 0\.5 \? p\.x : 1\.0 - p\.x/);
+  assert.match(home, /0\.14 \* \(fract\(2\.0 \* r\.y\) - 0\.5\)/);
+  const [sofa, bed, shelf] = home.split('if (r.z < 0.3333) {')[1].split(/} else(?: if \(r\.z < 0\.6667\))? {/);
+  assert.match(sofa, /body = u < 0\.30 .*u < 0\.24 && y < 0\.36/);
+  assert.match(bed, /x < 0\.16 \? 0\.44 : x < 0\.33 \? 0\.30 : 0\.23/);
+  assert.match(bed, /abs\(x - 0\.81\) < 0\.10 && y < 0\.28/);
+  assert.match(shelf, /body = u < 0\.22 && y < 0\.72 .*[\s\S]*abs\(y - 0\.46\) < 0\.025/);
+  assert.match(shelf, /}\s*\/\/[^\n]*\n  float h = r\.z >= 0\.3333 && r\.z < 0\.6667 \? 0\.55 : 0\.70/);
+  assert.match(home, /body = body \|\| \(y < h && .*y > h - 0\.15/);
+  assert.match(home, /1\.0 - smoothstep\(0\.025, 0\.085, px\)/);
 });
