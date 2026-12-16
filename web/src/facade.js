@@ -307,25 +307,35 @@ float fRoom(ivec3 k, float kind, float chance, float screens, inout vec3 color) 
   return tier < 0.45 ? 0.3 + 0.4 * tier : tier < 0.87 ? 0.6 + 0.7 * (tier - 0.45) : 1.2 + tier * 0.4;
 }
 
-// A plane just behind the pane. The same room hash chooses the layout, handedness and lateral shift.
-// Coordinates are fractions of the opening. Stop before the smallest features shrink below a pixel.
-float fFurniture(vec2 q, vec3 h, float px) {
-  float x = (q.x - 0.5) * (h.z < 0.5 ? -1.0 : 1.0) + 0.32 * (h.y - 0.5);
-  float y = q.y;
+// Signed box distances in opening coordinates. Filter each silhouette over a pixel
+// so its broad shapes survive beyond the point where a thin desk leg would shimmer.
+float fBox(vec2 p, vec2 centre, vec2 halfSize) {
+  vec2 d = abs(p - centre) - halfSize;
+  return max(d.x, d.y);
+}
+float fFurniture(vec2 q, vec3 h, float pixel) {
+  q.x = (q.x - 0.5) * (h.z < 0.5 ? -1.0 : 1.0) + 0.26 * (h.y - 0.5);
   float layoutPick = h.x - 0.75; // The low end of h.x already selects blinds.
-  bool solid;
+  float d;
   if (layoutPick < 1.0 / 12.0) {
-    bool desk = abs(x) < 0.33 && (abs(y - 0.22) < 0.026 || (y < 0.22 && abs(x) > 0.25));
-    bool screen = abs(x + 0.09) < 0.15 && abs(y - 0.38) < 0.10;
-    solid = desk || screen || (abs(x + 0.09) < 0.03 && y > 0.22 && y < 0.30);
+    d = fBox(q, vec2(0.0, 0.28), vec2(0.37, 0.041));
+    d = min(d, fBox(vec2(abs(q.x), q.y), vec2(0.30, 0.14), vec2(0.055, 0.14)));
+    d = min(d, fBox(q, vec2(-0.08, 0.50), vec2(0.19, 0.125)));
+    d = min(d, fBox(q, vec2(-0.08, 0.35), vec2(0.035, 0.05)));
   } else if (layoutPick < 2.0 / 12.0) {
-    bool chair = abs(x - 0.19) < 0.11 && y < 0.41 && (y > 0.12 || abs(x - 0.19) < 0.035);
-    solid = chair || (abs(x + 0.12) < 0.25 && (abs(y - 0.25) < 0.03 || (x < -0.22 && y < 0.25)));
+    d = fBox(q, vec2(-0.12, 0.30), vec2(0.27, 0.04));
+    d = min(d, fBox(q, vec2(-0.30, 0.14), vec2(0.08, 0.14)));
+    d = min(d, fBox(q, vec2(0.19, 0.34), vec2(0.14, 0.17)));
+    d = min(d, fBox(q, vec2(0.19, 0.10), vec2(0.045, 0.10)));
   } else {
-    solid = abs(x + 0.10) < 0.20 && y < 0.64 &&
-      (abs(x + 0.10) > 0.15 || x < -0.16 || mod(y, 0.20) < 0.05);
+    q.x += 0.10;
+    d = fBox(q, vec2(0.0, 0.35), vec2(0.24, 0.35));
+    vec2 slot = vec2(q.x - 0.04, abs(q.y - 0.37));
+    d = max(d, -fBox(slot, vec2(0.0, 0.15), vec2(0.135, 0.10)));
   }
-  return solid ? mix(0.16, 1.0, smoothstep(0.012, 0.04, px)) : 1.0;
+  float aa = max(0.001, 0.55 * pixel);
+  float coverage = 1.0 - smoothstep(-aa, aa, d);
+  return 1.0 - 0.92 * coverage * (1.0 - smoothstep(0.055, 0.14, pixel));
 }
 
 // The fake room behind a pane: from the glass point g, a ray into a bay-wide, storey-high box of depth gGrid.w;
@@ -366,6 +376,7 @@ void facade(inout vec3 albedo) {
   float bay = gGrid.x, fl = gGrid.y, kind = fLight.z;
   vec2 c = vec2(vFU / bay, (vFPos.y - gGrid.z) / fl);
   float fwidthY = fwidth(c.y), px = max(fwidth(c.x), fwidthY); // cells per pixel
+  float panePixel = max(fwidth(c.x) / gWin.x, fwidthY / gWin.y);
   float side = 1.0 - smoothstep(0.5, 0.8, abs(N.y)); // walls only; roofs and soffits stay plain
   if (side <= 0.0) return;
   T.y = 0.0;
@@ -405,14 +416,15 @@ void facade(inout vec3 albedo) {
     bool framed = pane && (edge < gBars.z || (gBars.x > 1.5 && bar < gBars.z * 0.6)) && detail > 0.2;
     if (slab || column) { outAlbedo = glassy ? gFrame : wall * 0.72; shine = 0.0; }
     // Bevel the existing slab once, including the deeper periodic slabs. Height alone crosses UV joins.
-    if (eligible && fDetail == 2.0 && slab) {
-      float edgeY = min(m.y, slabHeight - m.y);
-      float bevel = 1.0 - smoothstep(0.01, min(0.14, slabHeight * 0.5), edgeY);
-      float fade = 1.0 - smoothstep(0.012, 0.065, fwidthY);
+    float bandHeight = max(slabHeight, min(0.21 * fl, o0.y));
+    if (eligible && fDetail == 2.0 && m.y < bandHeight) {
+      float edgeY = min(m.y, bandHeight - m.y);
+      float bevel = 1.0 - smoothstep(0.08, 0.36, edgeY / bandHeight);
+      float fade = 1.0 - smoothstep(0.025, 0.12, fwidthY);
       outAlbedo = mix(outAlbedo, mix(gFrame, fWall[ti], bevel), fade);
       shine = 0.85 * fade;
       fRough = 0.28;
-      fBend.y = sign(m.y - slabHeight * 0.5) * bevel * fade * 0.24;
+      fBend.y = sign(m.y - bandHeight * 0.5) * bevel * fade * 0.24;
     }
     if (open && !pane) { outAlbedo = wall * (V.y > 0.0 ? 0.35 : 0.6); shine = 0.0; } // reveal: the lintel shades, the sill catches light
     if (framed) { outAlbedo = gFrame; shine = 0.15; }
@@ -422,10 +434,10 @@ void facade(inout vec3 albedo) {
         float shade = fInside(g, vec3(-vt, -V.y, vn), k, detail);
         // Blinds: in some lit rooms a pale blind covers the top of the pane, lit from behind.
         if (level > 0.0 && h.x < 0.28 * fInterior && g.y > o1.y - (o1.y - o0.y) * (0.25 + 0.5 * h.y)) shade = 0.5;
-        if (eligible && fDetail == 1.0 && h.x >= 0.75 && px < 0.04) {
-          vec2 q = (g - o0 - vec2(vt, V.y) * 0.32 / vn) / (o1 - o0);
+        if (eligible && fDetail == 1.0 && h.x >= 0.75 && panePixel < 0.14) {
+          vec2 q = (g - o0 - vec2(vt, V.y) * 0.20 / vn) / (o1 - o0);
           if (all(greaterThanEqual(q, vec2(0.0))) && all(lessThanEqual(q, vec2(1.0))))
-            shade *= mix(1.0, fFurniture(q, h, px), fInterior);
+            shade *= mix(1.0, fFurniture(q, h, panePixel), fInterior);
         }
         float fresnel = 0.04 + 0.96 * pow(1.0 - vn, 5.0);
         // Rooms differ a little in brightness and hue (bulbs, blinds, screens), so a lit floor is not one flat colour.

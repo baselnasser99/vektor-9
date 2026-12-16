@@ -20,8 +20,8 @@ test('one shared shader, only office and residential materials opt in', () => {
     assert.equal(uniforms.fDetail.value, ({ office: 1, residential: 2 })[style] ?? 0);
     assert.equal(compile(style, false).uniforms.fLight.value.y, 0);
   }
-  assert.match(source, /if \(level > 0\.0\) \{[^}]*eligible && fDetail == 1\.0 && h\.x >= 0\.75 && px < 0\.04/);
-  assert.match(source, /if \(eligible && fDetail == 2\.0 && slab\)/);
+  assert.match(source, /if \(level > 0\.0\) \{[^}]*eligible && fDetail == 1\.0 && h\.x >= 0\.75 && panePixel < 0\.14/);
+  assert.match(source, /if \(eligible && fDetail == 2\.0 && m.y < bandHeight\)/);
 });
 
 // Mirror fRand(k, 9u) using unsigned 32 bit arithmetic.
@@ -54,9 +54,9 @@ test('the stable pane hash selects three sparse layouts independently of time', 
 });
 
 test('the slab profile is independent of horizontal UV at rounded and round wall joins', () => {
-  const band = source.split('if (eligible && fDetail == 2.0 && slab) {')[1].split('}')[0];
+  const band = source.split('if (eligible && fDetail == 2.0 && m.y < bandHeight) {')[1].split('}')[0];
   assert.doesNotMatch(band, /vFU|\.x\b|\bpx\b|column|joint/);
-  assert.match(band, /min\(m.y, slabHeight - m.y\)/);
+  assert.match(band, /min\(m.y, bandHeight - m.y\)/);
   for (const radius of [2, 5]) {
     const { position, normal, uv } = prism(10, 14, 10, radius).attributes;
     const end = Array.from({ length: position.count }, (_, i) => i).find(i => normal.getY(i) !== 0) - 2;
@@ -87,4 +87,17 @@ test('merged lot ids preserve the original grid, tone, lighting hash and scope',
     }
     if (['office', 'mega', 'apartment', 'luxury'].includes(family)) assert.equal(seen.size, 16);
   }
+});
+
+test('a face on office pane at 64 m keeps furniture and bands stop at the sill', () => {
+  const focal = 688 / (2 * Math.tan(Math.PI / 9));
+  const [, start, end] = source.match(/smoothstep\(([\d.]+), ([\d.]+), pixel\)/).map(Number);
+  for (const v of [{}, ...STYLES.office.variants]) {
+    const { bay, floor, win } = { ...STYLES.office, ...v };
+    const pixel = 64 / (focal * Math.min(bay * win[0], floor * win[1]));
+    const t = Math.max(0, Math.min(1, (pixel - start) / (end - start)));
+    assert.ok(1 - t * t * (3 - 2 * t) > 0.75);
+  }
+  assert.ok(end <= 1 / 7);
+  assert.match(source, /max\(slabHeight, min\(0.21 \* fl, o0.y\)\)/);
 });
