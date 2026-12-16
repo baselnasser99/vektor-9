@@ -8,7 +8,7 @@ import { market } from './market.js';
 import { building, familyOf, massingVariant } from './families.js';
 import { mergeByMaterial } from './merge.js';
 import { treeField } from './trees.js';
-import { LOOK_STEP, VARIANT_STEP, facadeVariant, lightingIdentity } from './facade.js';
+import { LOOK_STEP, VARIANT_STEP, facadeDetail, facadeVariant, lightingIdentity } from './facade.js';
 import { buildStreets, carriesInterchange } from './streets.js';
 import { exoframe, flagship, retrofit, roofworks } from './landmarks.js';
 import { railGround, railway, verge, works } from './terrain.js';
@@ -269,7 +269,7 @@ export function buildCity(kit, snap) {
     lot.position.set(cx, 0, cz);
     // Its windows' light tones (facade.js): the tile, plus the building's lighting identity; 0 is anything outside a lot.
     // Then its facade variant, from its place alone.
-    lot.userData.building = i + 1 + LOOK_STEP * lightingIdentity(t, family, col, row, snap.seed, signature.has(i))
+    lot.userData.building = i + 1 + LOOK_STEP * (lightingIdentity(t, family, col, row, snap.seed, signature.has(i)) + facadeDetail(family, keep))
       + VARIANT_STEP * facadeVariant(col, row, snap.seed, family, keep);
     lot.add(g);
     root.add(lot);

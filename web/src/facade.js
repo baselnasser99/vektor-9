@@ -76,11 +76,6 @@ export const VARIED = new Set(['apartment', 'office', 'luxury', 'mega']);
 // the diagonals across the whole city).
 export function facadeVariant(col, row, mapSeed, family, keep = false) {
   if (keep || !VARIED.has(family)) return 0;
-  // Reserve zero for kept lots. Escape a natural zero as grid zero tone one, with bit 4 below.
-  return rawVariant(col, row, mapSeed) || (family === 'luxury' ? 0 : 4);
-}
-
-function rawVariant(col, row, mapSeed) {
   const r = rng(Math.imul(col + 1, 73856093) ^ Math.imul(row + 1, 19349663) ^ Math.imul(mapSeed + 7, 83492791));
   const grid = Math.floor(r() * 4);
   return grid + 4 * Math.floor(r() * 4);
@@ -89,10 +84,16 @@ function rawVariant(col, row, mapSeed) {
 // Lighting identities (fPick in the shader). A lot's identity rides in its building id (city.js), id + LOOK_STEP x look.
 export const LOOKS = { crimson: 0, blue: 1, warm: 2, dark: 3, landmark: 4 };
 export const LOOK_STEP = 32768; // above any tile index; ids stay whole numbers in a float (exact up to 2^24)
-// Five bits below the variant. Ordinary looks occupy bits 0 to 2. Bit 3 marks mega
-// sections and bit 4 restores grid zero tone zero. Protected lots ignore both flags.
-// A landmark has look 4 and always uses protected code zero. All ids fit in 24 bits.
+// Three look bits, then two detail bits, then four variant bits. Exact in a Float32.
 export const VARIANT_STEP = 32 * LOOK_STEP;
+
+// Megastructures share office and apartment materials. Only their office sections get detail.
+// Kept lots need an explicit opt out since ordinary buildings also draw grid zero and tone zero.
+export function facadeDetail(family, keep) {
+  if (keep) return 0;
+  if (family === 'office' || family === 'mega') return 8;
+  return family === 'apartment' ? 16 : 0;
+}
 
 // Smooth value noise over the tile grid, about one bump every `cell` tiles: districts, not salt and pepper.
 function field(col, row, cell, salt) {
@@ -120,11 +121,9 @@ export function lightingIdentity(t, family, col, row, mapSeed, landmark = false)
     family === 'old' ? 1.5 : t.k === 'market' || t.k === 'lot' ? 0.7 : 0.13, // warm
     family === 'industrial' ? 3 : 0.2 + 0.9 * ramp(0.55, 0.8, grime) * (1 - ramp(10, 20, t.f)), // dark
   ];
-  const flags = (family === 'mega' ? 8 : 0) +
-    (VARIED.has(family) && family !== 'luxury' && rawVariant(col, row, mapSeed) === 0 ? 16 : 0);
   let x = r * (w[0] + w[1] + w[2] + w[3]);
-  for (let i = 0; i < 3; i++) { if (x < w[i]) return flags + i; x -= w[i]; }
-  return flags + 3;
+  for (let i = 0; i < 3; i++) { if (x < w[i]) return i; x -= w[i]; }
+  return 3;
 }
 
 // Shared by every facade: seconds for slow light changes, how lit homes and offices are at this hour.
@@ -353,10 +352,9 @@ void facade(inout vec3 albedo) {
   float variant = vFB > 0.5 ? floor(vFB / ${VARIANT_STEP.toFixed(1)}) : 0.0;
   int gi = int(mod(variant, 4.0)), ti = int(variant / 4.0);
   gId = vFB - variant * ${VARIANT_STEP.toFixed(1)};
-  // Strip the packing flags before the lighting identity or floor hash sees the id.
+  // Restore the original lighting id before hashing floors. Detail zero never opts in.
   float tag = floor(gId / 32768.0);
-  if (tag >= 16.0) ti = 0;
-  bool eligible = variant > 0.0 && (fDetail == 1.0 || mod(tag, 16.0) < 8.0);
+  bool eligible = fDetail > 0.0 && floor(tag / 8.0) == fDetail;
   gId = mod(gId, 32768.0) + mod(tag, 8.0) * 65536.0;
   gGrid = fGrid[gi]; gWin = fWin[gi]; gBars = fBars[gi]; gBand = fBand[gi];
   gGlass = fGlass[ti]; gFrame = fFrame[ti];

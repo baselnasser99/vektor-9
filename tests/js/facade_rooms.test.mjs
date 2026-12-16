@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { STYLES, facadeMaterial, facadeVariant, lightingIdentity, LOOK_STEP, VARIANT_STEP } from '../../web/src/facade.js';
+import { STYLES, facadeDetail, facadeMaterial, facadeVariant, lightingIdentity, LOOK_STEP, VARIANT_STEP } from '../../web/src/facade.js';
 import { prism } from '../../web/src/geometry.js';
 
 function compile(style, lit = true) {
@@ -68,27 +68,23 @@ test('the slab profile is independent of horizontal UV at rounded and round wall
 });
 
 test('merged lot ids preserve the original grid, tone, lighting hash and scope', () => {
-  assert.match(source, /variant > 0\.0 && \(fDetail == 1\.0 \|\| mod\(tag, 16\.0\) < 8\.0\)/);
-  for (const family of ['office', 'mega', 'apartment', 'luxury', 'industrial', 'old']) {
+  assert.match(source, /fDetail > 0\.0 && floor\(tag \/ 8\.0\) == fDetail/);
+  assert.match(source, /mod\(gId, 32768\.0\) \+ mod\(tag, 8\.0\) \* 65536\.0/);
+  for (const family of ['office', 'mega', 'apartment', 'luxury', 'industrial', 'old', 'hq', false]) {
     const seen = new Set();
     for (let col = 0; col < 256; col++) for (const keep of [false, true]) {
       const t = { s: col, f: 24, k: 'house' };
-      const look = lightingIdentity(t, family, col, 1, 11);
+      const look = lightingIdentity(t, family, col, 1, 11, keep && col % 2 === 0);
       const code = facadeVariant(col, 1, 11, family, keep);
-      const id = Math.fround(1 + col + LOOK_STEP * look + VARIANT_STEP * code);
+      const id = Math.fround(1 + col + LOOK_STEP * (look + facadeDetail(family, keep)) + VARIANT_STEP * code);
       const variant = Math.floor(id / VARIANT_STEP), rest = id % VARIANT_STEP;
       const tag = Math.floor(rest / LOOK_STEP);
-      const actual = tag >= 16 ? 0 : variant;
-      const expected = keep || ['old', 'industrial'].includes(family) ? 0 : facadeVariant(col, 1, 11, 'luxury');
-      assert.equal(actual, expected);
-      assert.equal(rest % LOOK_STEP, 1 + col);
-      assert.equal(tag % 8, look % 8);
-      const rooms = variant > 0 && ['office', 'mega'].includes(family);
-      const bands = variant > 0 && tag % 16 < 8 && ['apartment', 'mega'].includes(family);
-      assert.equal(rooms, !keep && ['office', 'mega'].includes(family));
-      assert.equal(bands, !keep && family === 'apartment');
-      if (!keep) seen.add(actual);
+      assert.equal(variant, code);
+      assert.equal(rest % LOOK_STEP + (tag % 8) * 65536, 1 + col + look * 65536);
+      assert.equal(Math.floor(tag / 8) === 1, !keep && ['office', 'mega'].includes(family));
+      assert.equal(Math.floor(tag / 8) === 2, !keep && family === 'apartment');
+      if (!keep) seen.add(variant);
     }
-    if (!['old', 'industrial'].includes(family)) assert.equal(seen.size, 16);
+    if (['office', 'mega', 'apartment', 'luxury'].includes(family)) assert.equal(seen.size, 16);
   }
 });
