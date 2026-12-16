@@ -62,3 +62,20 @@ test('parts repeated in a detail group are instanced there, the rest baked uncha
   assert.equal(baked.length, 1);
   for (const name of ['position', 'normal', 'uv']) assert.deepEqual(baked[0].geometry.attributes[name].array, plain.children[0].geometry.attributes[name].array, name);
 });
+
+// Merged normals are normalized bytes, padded to four a vertex, each component within 1/254 of the exact normal.
+test('baked normals are normalized Int8, four a vertex, within rounding of the exact normals', () => {
+  const root = new THREE.Group(), part = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8), new THREE.MeshStandardMaterial());
+  part.rotation.set(0.3, 1.1, -0.4);
+  part.scale.set(2, 0.5, 1);
+  root.add(part);
+  const nor = mergeByMaterial(root).children[0].geometry.attributes.normal;
+  assert.ok(nor.array instanceof Int8Array && nor.normalized && nor.itemSize === 4);
+  root.updateMatrixWorld(true);
+  const q = new THREE.Matrix3().getNormalMatrix(part.matrixWorld), n = new THREE.Vector3(), src = part.geometry.attributes.normal;
+  for (let v = 0; v < src.count; v++) {
+    n.fromBufferAttribute(src, v).applyMatrix3(q).normalize();
+    for (const [k, c] of ['x', 'y', 'z'].entries()) assert.ok(Math.abs(nor.getComponent(v, k) - n[c]) <= 1 / 254 + 1e-6, `vertex ${v} ${c}`);
+    assert.equal(nor.array[v * 4 + 3], 0);
+  }
+});
