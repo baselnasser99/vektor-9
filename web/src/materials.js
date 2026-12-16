@@ -293,6 +293,7 @@ export function worldSurface(m, facade = false, { scale = 1, land = false } = {}
           radiance *= mix(${g(PANEL.env)}, 1.0, fShine);
         #endif`);
   };
+  if (!facade) m.userData.instancing = true; // reads instanceMatrix above (merge.js instanceable)
   m.customProgramCacheKey = () => `${prevKey}:world${panels ? ':panels' : ''}${scale !== 1 ? `:s${scale}` : ''}${land ? ':land' : ''}`;
   return m;
 }

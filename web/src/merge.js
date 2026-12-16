@@ -11,8 +11,17 @@ import * as THREE from 'three';
 // Groups marked userData.instanced (detail kit parts, parts.js kitPart) are not baked: every mesh in them sharing a
 // geometry and a material becomes one InstancedMesh in the always-drawn group, placed by its world matrix.
 // shortcut: instances are not warped, so they must sit under a rigid group (a settled lot); assert below.
+// Inside a lod group, a geometry and material that recur at least INSTANCE_AT times in that group (balconies, rails, the
+// sectors' pipes and brackets) become one InstancedMesh in it instead of being baked: same matrices, a fraction of the
+// vertices, and still shown and hidden with the group. Only rigid parts (no warp) whose material draws instances as
+// it would the baked copy (instanceable below); the rest is baked as before, in the same order.
 // Groups marked userData.building (a number) give it to every facade vertex inside as aBuilding (facade.js), so a
 // building's windows share their light tones.
+export const INSTANCE_AT = 50;
+// Plain three materials take instanceMatrix themselves; a custom shader must say it does (materials.js worldSurface).
+// No facades (aBuilding is baked per vertex), vertex colours (baked) or transparency (sorted as one).
+export const instanceable = (m) => !m.transparent && !m.vertexColors && !m.userData.facade &&
+  (m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile || !!m.userData.instancing);
 export function mergeByMaterial(root, warp) {
   root.updateMatrixWorld(true);
   const sets = new Map(); // lod key (undefined: always drawn) -> material -> meshes
@@ -41,20 +50,35 @@ export function mergeByMaterial(root, warp) {
     buckets.get(o.material).push(o);
   });
   const out = bake(sets.get(undefined) ?? new Map(), warp);
-  for (const [geometry, byMat] of instances) for (const [material, at] of byMat) {
-    const mesh = new THREE.InstancedMesh(geometry, material, at.length);
-    at.forEach((m, k) => mesh.setMatrixAt(k, m));
-    mesh.computeBoundingSphere(); // over every instance, for culling
-    mesh.castShadow = !material.transparent;
-    mesh.receiveShadow = true;
-    out.add(mesh);
-  }
+  for (const [geometry, byMat] of instances) for (const [material, at] of byMat) out.add(instanced(geometry, material, at));
   out.userData.lods = [...sets].filter(([key]) => key !== undefined).map(([key, buckets]) => {
+    const repeats = []; // [material, geometry, meshes]
+    for (const [material, meshes] of buckets) {
+      if (!instanceable(material)) continue;
+      const uses = new Map();
+      for (const o of meshes) if (!warp || o.userData.rigid) uses.set(o.geometry, (uses.get(o.geometry) ?? 0) + 1);
+      const many = new Set([...uses].filter(([, n]) => n >= INSTANCE_AT).map(([g]) => g));
+      if (!many.size) continue;
+      for (const geometry of many) repeats.push([material, geometry, meshes.filter((o) => o.geometry === geometry && (!warp || o.userData.rigid))]);
+      const rest = meshes.filter((o) => !many.has(o.geometry) || (warp && !o.userData.rigid));
+      if (rest.length) buckets.set(material, rest);
+      else buckets.delete(material);
+    }
     const g = bake(buckets, warp);
+    for (const [material, geometry, meshes] of repeats) g.add(instanced(geometry, material, meshes.map((o) => o.matrixWorld)));
     g.userData.lod = key;
     return g;
   });
   return out;
+}
+
+function instanced(geometry, material, at) {
+  const mesh = new THREE.InstancedMesh(geometry, material, at.length);
+  at.forEach((m, k) => mesh.setMatrixAt(k, m));
+  mesh.computeBoundingSphere(); // over every instance, for culling
+  mesh.castShadow = !material.transparent;
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 // three calls it on the attribute once its buffer is on the GPU.
