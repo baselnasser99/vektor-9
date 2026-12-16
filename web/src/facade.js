@@ -87,9 +87,6 @@ export const LOOK_STEP = 32768; // above any tile index; ids stay whole numbers 
 // Three look bits, then two detail bits, then four variant bits. Exact in a Float32.
 export const VARIANT_STEP = 32 * LOOK_STEP;
 
-const preview = new URLSearchParams(globalThis.location?.search).get('lux');
-const luxury = preview === 'a' ? 1 : preview === 'b' ? 2 : 0;
-
 // Kept lots need an explicit opt out since ordinary buildings also draw grid zero and tone zero.
 export function facadeDetail(family, keep) {
   if (keep) return 0;
@@ -185,8 +182,7 @@ export function facadeMaterial(style, { lit = true, seed = 1, color = palette.sl
     fBand: { value: grids.map((g) => new THREE.Vector2(...g.band)) },
     fWall: { value: tones.map((t) => c(t[0])) }, fGlass: { value: tones.map((t) => c(t[1])) }, fFrame: { value: tones.map((t) => c(t[2])) },
     fLight: { value: new THREE.Vector4(s.lit * FACADE.lit, lit ? FACADE.brightness : 0, s.kind, seed) },
-    fLuxury: { value: luxury },
-    fDetail: { value: style === 'residential' ? 2 : style === 'luxury' && luxury ? 1 : 0 },
+    fDetail: { value: style === 'residential' ? 2 : style === 'luxury' ? 1 : 0 },
     fInterior: { value: FACADE.interior }, fSkin: { value: s.glass ? 1 : 0 },
     fBlood: { value: c(palette.winBlood) }, fCrimson: { value: c(palette.winCrimson) }, fScarlet: { value: c(palette.winScarlet) },
     fHigh: { value: c(palette.winHighlight) }, fIce: { value: c(palette.winIce) }, fWhite: { value: c(palette.windowWhite) },
@@ -227,7 +223,7 @@ const VARYINGS = `varying vec3 vFPos; varying vec3 vFN; varying float vFU; flat 
 const FRAGMENT = /* glsl */ `
 uniform vec4 fGrid[4], fWin[4], fBars[4], fLight;
 uniform vec2 fBand[4];
-uniform float fLuxury, fDetail, fInterior, fTime, fHomes, fOffices, fSkin, fLookDef;
+uniform float fDetail, fInterior, fTime, fHomes, fOffices, fSkin, fLookDef;
 uniform sampler2D fPop; uniform vec4 fPopMap; // the population map (popTexture) and its place: on, x0, z0, 1 / span
 float fPopAt(vec3 p) { return fPopMap.x < 0.5 ? 1.0 : mix(${FACADE.pop[0].toFixed(2)}, ${FACADE.pop[1].toFixed(2)}, texture2D(fPop, (p.xz - fPopMap.yz) * fPopMap.w).r); }
 uniform vec3 fWall[4], fGlass[4], fFrame[4], fBlood, fCrimson, fScarlet, fHigh, fIce, fWhite, fAmber, fCool;
@@ -331,8 +327,7 @@ float fInside(vec2 g, vec3 d, ivec3 k, float detail) {
 // A shallow plane behind the glass keeps the silhouette in front of the side walls.
 float fHome(vec2 p, ivec3 k, float px) {
   vec3 r = fRand(k, 37u);
-  bool full = fLuxury > 1.5;
-  if (r.x >= (full ? 0.40 : 0.28) || px >= 0.085) return 0.0;
+  if (r.x >= 0.40 || px >= 0.085) return 0.0;
   float x = (r.y < 0.5 ? p.x : 1.0 - p.x) + 0.14 * (fract(2.0 * r.y) - 0.5);
   float y = p.y;
   bool body;
@@ -351,11 +346,9 @@ float fHome(vec2 p, ivec3 k, float px) {
         || abs(y - 0.46) < 0.025 || (x < 0.30 && y < 0.39) || (x > 0.35 && y < 0.60));
   }
   // Tapered shade on a floor lamp, or a short bedside lamp.
-  if (full || r.z < 0.3333) {
-    float h = r.z >= 0.3333 && r.z < 0.6667 ? 0.55 : 0.70;
-    float u = abs(x - 0.81);
-    body = body || (y < h && (u < 0.022 || (y > h - 0.15 && u < 0.07 + 0.28 * (h - y))));
-  }
+  float h = r.z >= 0.3333 && r.z < 0.6667 ? 0.55 : 0.70;
+  float u = abs(x - 0.81);
+  body = body || (y < h && (u < 0.022 || (y > h - 0.15 && u < 0.07 + 0.28 * (h - y))));
   return body && y >= 0.0 ? 0.96 * (1.0 - smoothstep(0.025, 0.085, px)) : 0.0;
 }
 

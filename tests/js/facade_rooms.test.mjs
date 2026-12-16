@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { STYLES, facadeDetail, facadeMaterial, facadeVariant, lightingIdentity, LOOK_STEP, VARIANT_STEP } from '../../web/src/facade.js';
@@ -13,11 +14,11 @@ function compile(style, lit = true) {
 
 const source = compile('office').fragmentShader;
 
-test('one shared shader, only apartments opt in by default', () => {
+test('one shared shader, only apartment and luxury materials opt in', () => {
   for (const style of Object.keys(STYLES)) {
     const { uniforms, fragmentShader } = compile(style);
     assert.equal(fragmentShader, source);
-    assert.equal(uniforms.fDetail.value, style === 'residential' ? 2 : 0);
+    assert.equal(uniforms.fDetail.value, style === 'residential' ? 2 : style === 'luxury' ? 1 : 0);
     assert.equal(compile(style, false).uniforms.fLight.value.y, 0);
   }
   assert.match(source, /if \(eligible && m.y < bandHeight\)/);
@@ -71,20 +72,24 @@ test('apartment and luxury grids stop at the sill or retain the deeper existing 
   assert.match(source, /max\(slabHeight, min\(0.21 \* fl, o0.y\)\)/);
 });
 
-test('luxury preview uses the shared shader and only lights furnished panes', async (t) => {
-  const location = globalThis.location;
-  t.after(() => { if (location === undefined) delete globalThis.location; else globalThis.location = location; });
-  for (const [key, value] of [['0', 0], ['a', 1], ['b', 2], ['unknown', 0]]) {
-    globalThis.location = { search: '?lux=' + key };
-    const mod = await import('../../web/src/facade.js?preview=' + key);
-    for (const style of Object.keys(STYLES)) {
-      const shader = { uniforms: {}, vertexShader: '#include <common>', fragmentShader: '#include <common>' };
-      mod.facadeMaterial(style, { lit: false }).onBeforeCompile(shader);
-      assert.equal(shader.fragmentShader, source);
-      assert.equal(shader.uniforms.fLuxury.value, value);
-      assert.equal(shader.uniforms.fDetail.value, style === 'residential' ? 2 : style === 'luxury' && value ? 1 : 0);
-      assert.equal(shader.uniforms.fLight.value.y, 0);
-    }
-  }
+test('luxury furnishings have no preview switch and only affect lit luxury panes', () => {
+  const module = readFileSync(new URL('../../web/src/facade.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(module, /URLSearchParams|location\.search|fLuxury|['"]lux['"]/);
   assert.match(source, /if \(level > 0\.0\) \{[^{}]*eligible && fDetail == 1\.0[^}]*fHome\(/);
+});
+
+test('40 percent of luxury rooms get a mirrored, offset home layout with a lamp', () => {
+  const home = source.split('float fHome(')[1].split('void facade(')[0];
+  assert.match(home, /vec3 r = fRand\(k, 37u\)/);
+  assert.match(home, /if \(r\.x >= 0\.40 \|\| px >= 0\.085\) return 0\.0/);
+  assert.match(home, /r\.y < 0\.5 \? p\.x : 1\.0 - p\.x/);
+  assert.match(home, /0\.14 \* \(fract\(2\.0 \* r\.y\) - 0\.5\)/);
+  const [sofa, bed, shelf] = home.split('if (r.z < 0.3333) {')[1].split(/} else(?: if \(r\.z < 0\.6667\))? {/);
+  assert.match(sofa, /body = u < 0\.30 .*u < 0\.24 && y < 0\.36/);
+  assert.match(bed, /x < 0\.16 \? 0\.44 : x < 0\.33 \? 0\.30 : 0\.23/);
+  assert.match(bed, /abs\(x - 0\.81\) < 0\.10 && y < 0\.28/);
+  assert.match(shelf, /body = u < 0\.22 && y < 0\.72 .*[\s\S]*abs\(y - 0\.46\) < 0\.025/);
+  assert.match(shelf, /}\s*\/\/[^\n]*\n  float h = r\.z >= 0\.3333 && r\.z < 0\.6667 \? 0\.55 : 0\.70/);
+  assert.match(home, /body = body \|\| \(y < h && .*y > h - 0\.15/);
+  assert.match(home, /1\.0 - smoothstep\(0\.025, 0\.085, px\)/);
 });
