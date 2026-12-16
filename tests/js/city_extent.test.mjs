@@ -178,7 +178,7 @@ for (const [name, open, drawn] of [['genesis', CASES.genesis, false], ['most', C
       const p = m.geometry.attributes.position, nm = m.geometry.attributes.normal;
       for (let i = 0; i < p.count; i++) {
         const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
-        assert.ok(Number.isFinite(x + y + z) && Math.abs(n.fromBufferAttribute(nm, i).length() - 1) < 1e-3, `vertex ${i}`);
+        assert.ok(Number.isFinite(x + y + z) && Math.abs(n.fromBufferAttribute(nm, i).length() - 1) < 0.01, `vertex ${i}`); // normals in bytes (merge.js)
         if (cells.some(([x0, x1, z0, z1]) => x >= x0 - 1e-6 && x <= x1 + 1e-6 && z >= z0 - 1e-6 && z <= z1 + 1e-6)) assert.ok(y <= -0.12 + 1e-6, `ground at ${x}, ${y}, ${z} under the asphalt`);
       }
     }

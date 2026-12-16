@@ -33,22 +33,26 @@ export function holo(color, alpha, u, { flicker = false, clip = false } = {}) {
   const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: alpha, blending: THREE.AdditiveBlending,
     depthWrite: false, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uTime: u.time, uGlitch: u.glitch, uNoise: u.noise, uEye: u.eye, uOpen: u.open });
+    // flicker and clip as uniforms, not shader text, so every holo shares one program.
+    Object.assign(s.uniforms, { uTime: u.time, uGlitch: u.glitch, uNoise: u.noise, uEye: u.eye, uOpen: u.open,
+      uFlicker: { value: flicker ? 1 : 0 }, uClip: { value: clip ? 1 : 0 } });
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLocal, vEye;\nvarying float vFlick;\nuniform float uTime, uGlitch;\nuniform mat4 uEye;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLocal, vEye;\nvarying float vFlick;\nuniform float uTime, uGlitch, uFlicker;\nuniform mat4 uEye;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vLocal = position;
         float hp = fract(sin(dot(floor(position.xy * 1.5), vec2(12.9898, 78.233))) * 43758.5453);
-        vFlick = ${flicker ? '0.35 + 0.65 * (0.5 + 0.5 * sin(uTime * 1.3 + hp * 6.28))' : '1.0'};
+        vFlick = uFlicker > 0.5 ? 0.35 + 0.65 * (0.5 + 0.5 * sin(uTime * 1.3 + hp * 6.28)) : 1.0;
         // The glitch: one thin horizontal slice slips a little sideways for a moment.
         float slice = step(abs(position.y - (fract(uGlitch * 7.13) - 0.5) * ${H.toFixed(1)}), 0.3);
         transformed.x += slice * step(0.5, uGlitch) * 0.25;
         vEye = (uEye * modelMatrix * vec4(transformed, 1.0)).xyz;`);
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLocal, vEye;\nvarying float vFlick;\nuniform float uTime, uNoise, uOpen;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLocal, vEye;\nvarying float vFlick;\nuniform float uTime, uNoise, uOpen, uClip;')
       .replace('#include <opaque_fragment>', `
-        ${clip ? `float across = max(0.0, 1.0 - pow(abs(vEye.x) / ${(W / 2 * 0.95).toFixed(2)}, 2.0)), lid = ${(H / 2 * 0.92).toFixed(2)} * uOpen;
-        if (vEye.y > lid * pow(across, 0.62) || vEye.y < -lid * ${LOW.toFixed(2)} * pow(across, 0.75)) discard;` : ''}
+        if (uClip > 0.5) {
+          float across = max(0.0, 1.0 - pow(abs(vEye.x) / ${(W / 2 * 0.95).toFixed(2)}, 2.0)), lid = ${(H / 2 * 0.92).toFixed(2)} * uOpen;
+          if (vEye.y > lid * pow(across, 0.62) || vEye.y < -lid * ${LOW.toFixed(2)} * pow(across, 0.75)) discard;
+        }
         // Fine scanlines drifting up; during interference they waver sideways a little and the light dips slightly.
         float waver = sin(vLocal.x * 3.0 + uTime * 9.0) * uNoise * 0.8;
         float scan = 0.72 + 0.28 * sin(vEye.y * 22.0 - uTime * 2.2 + waver);
@@ -58,7 +62,7 @@ export function holo(color, alpha, u, { flicker = false, clip = false } = {}) {
         outgoingLight *= (scan * breathe + band * 0.6 + sweep) * vFlick * (1.0 - 0.15 * uNoise);
         #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `holo:${flicker}:${clip}`;
+  m.customProgramCacheKey = () => 'holo';
   return m;
 }
 

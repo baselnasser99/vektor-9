@@ -42,7 +42,8 @@ test('the ground is sampled in world space, with its bands (worldSurface), not a
   ground.onBeforeCompile(shader, {});
   assert.match(shader.fragmentShader, /sShade\(map, sY/, 'top faces from the world plan');
   assert.match(shader.fragmentShader, /float dune = /, 'the dune bands');
-  assert.match(shader.fragmentShader, /p \/ 70\.0/, 'tiles five times the concrete\'s (14 m)');
+  assert.equal(shader.uniforms.sLand.value, 1, 'the dune bands drawn (a uniform: one program with the concrete, materials.js)');
+  assert.equal(shader.uniforms.sTile.value.x, 70, 'tiles five times the concrete\'s (14 m)');
 });
 
 test('no near-black boulders: rocks only in the land tones, every rock in an outcrop of two or more', () => {

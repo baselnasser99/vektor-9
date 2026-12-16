@@ -45,13 +45,14 @@ function problems(...roots) {
   for (const r of roots) r.traverse((m) => {
     if (!m.isMesh || seen.has(m.geometry)) return;
     seen.add(m.geometry);
-    const g = m.geometry, P = g.attributes.position.array, N = g.attributes.normal?.array, I = g.index?.array, what = m.material.name || m.material.type;
+    const g = m.geometry, P = g.attributes.position.array, N = g.attributes.normal, I = g.index?.array, what = m.material.name || m.material.type;
+    const tolerance = N?.normalized ? 0.01 : 1e-3; // merged normals are bytes (merge.js bake): each component within 1/254
     const at = (v) => [P[v * 3], P[v * 3 + 1], P[v * 3 + 2]].map((c) => +c.toFixed(3)).join(', ');
     if (!N) wrong.push(`${what}: no normals`);
     for (let v = 0; v < P.length / 3; v++) {
-      const l = N && Math.hypot(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]);
+      const l = N && Math.hypot(N.getX(v), N.getY(v), N.getZ(v));
       if (![P[v * 3], P[v * 3 + 1], P[v * 3 + 2]].every(Number.isFinite)) wrong.push(`${what}: vertex ${v} not finite`);
-      else if (N && !(Math.abs(l - 1) < 1e-3)) wrong.push(`${what}: normal of length ${l.toFixed(3)} at (${at(v)})`);
+      else if (N && !(Math.abs(l - 1) < tolerance)) wrong.push(`${what}: normal of length ${l.toFixed(3)} at (${at(v)})`);
     }
     const n = I ? I.length : P.length / 3;
     for (let t = 0; t < n; t += 3) {

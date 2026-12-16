@@ -220,6 +220,9 @@ export function worldSurface(m, facade = false, { scale = 1, land = false } = {}
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey();
   m.onBeforeCompile = (shader, renderer) => {
     prev.call(m, shader, renderer);
+    // Uniforms, not shader text, so every scale and the desert's land share one program (values as the text had them).
+    Object.assign(shader.uniforms, { sTile: { value: new THREE.Vector3(+f1(T.fine), +f1(T.mirror), +f1(T.macro)) },
+      sBlot: { value: +f1(40 * scale) }, sLand: { value: land ? 1 : 0 } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSW, vSN;')
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -231,6 +234,8 @@ export function worldSurface(m, facade = false, { scale = 1, land = false } = {}
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vSW, vSN;
+        uniform vec3 sTile; // fine, mirror and macro tiles (metres)
+        uniform float sBlot, sLand;
         float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float sNoise(vec2 p) {
           vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -243,10 +248,10 @@ export function worldSurface(m, facade = false, { scale = 1, land = false } = {}
         vec3 sShade(sampler2D tex, vec2 p, vec2 dx, vec2 dy, float mean) { // tex: the map, declared only after this
           const mat2 turn = mat2(0.8, -0.6, 0.6, 0.8); // 37 degrees
           vec2 m = vec2(-1.0, 1.0); // mirrored: the canvas's streaks stay upright
-          vec3 fine = 0.5 * (textureGrad(tex, p / ${f1(T.fine)}, dx / ${f1(T.fine)}, dy / ${f1(T.fine)}).rgb
-            + textureGrad(tex, m * p / ${f1(T.mirror)} + 0.5, m * dx / ${f1(T.mirror)}, m * dy / ${f1(T.mirror)}).rgb);
+          vec3 fine = 0.5 * (textureGrad(tex, p / sTile.x, dx / sTile.x, dy / sTile.x).rgb
+            + textureGrad(tex, m * p / sTile.y + 0.5, m * dx / sTile.y, m * dy / sTile.y).rgb);
           // blurred (lod 3): sharp, its streaks would draw slanted lines
-          float macro = sLum(textureLod(tex, turn * p / ${f1(T.macro)} + 0.31, 3.0).rgb) / mean;
+          float macro = sLum(textureLod(tex, turn * p / sTile.z + 0.31, 3.0).rgb) / mean;
           return fine * clamp(1.0 + (macro - 1.0) * 2.5, 0.6, 1.4);
         }`)
       .replace('#include <map_fragment>', `
@@ -262,8 +267,8 @@ export function worldSurface(m, facade = false, { scale = 1, land = false } = {}
           else if (sW < 0.001) sTex = sShade(map, sZ, sZdx, sZdy, sMean);
           else sTex = mix(sShade(map, sZ, sZdx, sZdy, sMean), sShade(map, sX, sXdx, sXdy, sMean), sW);
         }
-        sTex *= 0.9 + 0.2 * ${facade ? 'sHash(vec2(vFB, 3.1))' : `sNoise(vSW.xz / ${f1(40 * scale)})`};
-        ${land ? `{
+        sTex *= 0.9 + 0.2 * ${facade ? 'sHash(vec2(vFB, 3.1))' : 'sNoise(vSW.xz / sBlot)'};
+        if (sLand > 0.5) {
           vec2 q = vSW.xz;
           const mat2 turn2 = mat2(0.42, -0.91, 0.91, 0.42);
           vec2 q2 = turn2 * q / 31.0;
@@ -272,7 +277,7 @@ export function worldSurface(m, facade = false, { scale = 1, land = false } = {}
           float wash = smoothstep(0.58, 0.78, sNoise(q / 420.0 + 7.3)), drift = smoothstep(0.6, 0.82, sNoise(q / 180.0 + 3.1));
           float rip = sin(dot(q, vec2(0.6, 0.8)) / 0.35 + 3.0 * sNoise(q / 9.0)) * (1.0 - smoothstep(0.05, 0.4, length(fwidth(q))));
           sTex *= mix(1.0, second, 0.55) * (1.0 + 0.2 * dune) * (1.0 - 0.38 * wash) * (1.0 + 0.28 * drift) * (1.0 + 0.07 * rip);
-        }` : ''}
+        }
         ${panels ? `// metal panels 3 m wide and a storey tall, a dark joint between (faded out far away), each panel its own
         // sheen; their colour the concrete's average (its last mip), so with the wall's tone the wall keeps today's colour
         vec2 sPanelUv = vec2(vFU / 3.0, vSW.y / ${f1(F)}), sCell = floor(sPanelUv);
@@ -293,33 +298,36 @@ export function worldSurface(m, facade = false, { scale = 1, land = false } = {}
           radiance *= mix(${g(PANEL.env)}, 1.0, fShine);
         #endif`);
   };
-  m.customProgramCacheKey = () => `${prevKey}:world${panels ? ':panels' : ''}${scale !== 1 ? `:s${scale}` : ''}${land ? ':land' : ''}`;
+  if (!facade) m.userData.instancing = true; // reads instanceMatrix above (merge.js instanceable)
+  m.customProgramCacheKey = () => `${prevKey}:world${panels ? ':panels' : ''}`;
   return m;
 }
 
 // Paving on a worldSurface material's top faces: a relief and roughness set (nor, arm) sampled from above in world
 // space, `tile` metres a set (concrete_tiles: slabs of about 60 cm, their joints from its AO); kerb stones: a dark
 // joint every `joint` metres along x and z, faded out far away, and a lighter worn top.
-function paved(m, set, tile, joint = 0) {
+export function paved(m, set, tile, joint = 0) {
   const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey();
   m.onBeforeCompile = (shader, renderer) => {
     prev.call(m, shader, renderer);
     if (set) Object.assign(shader.uniforms, { pNor: { value: set.normalMap }, pArm: { value: set.roughnessMap } });
+    // Uniforms, not shader text, so every tile and joint share one program (values as the text had them; joint 0: none).
+    Object.assign(shader.uniforms, { pTile: { value: +tile.toFixed(2) }, pJoint: { value: +joint.toFixed(2) } });
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${set ? 'uniform sampler2D pNor, pArm;' : ''}`)
+      .replace('#include <common>', `#include <common>\nuniform float pTile, pJoint;\n${set ? 'uniform sampler2D pNor, pArm;' : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float pTop = smoothstep(0.7, 0.9, abs(vSN.y));
-        ${set ? `vec2 pUv = vSW.xz / ${tile.toFixed(2)};
+        ${set ? `vec2 pUv = vSW.xz / pTile;
         vec3 pArmV = texture2D(pArm, pUv).rgb;
         roughnessFactor = mix(roughnessFactor, clamp(pArmV.g * 1.1, 0.3, 1.0), pTop);
         diffuseColor.rgb *= mix(1.0, 0.45 + 0.55 * smoothstep(0.45, 0.88, pArmV.r), pTop); // the slab joints (its AO)` : ''}
-        ${joint ? `{
-          vec2 jq = vSW.xz / ${joint.toFixed(2)}, jw = fwidth(jq);
+        if (pJoint > 0.0) {
+          vec2 jq = vSW.xz / pJoint, jw = fwidth(jq);
           vec2 jd = (0.5 - abs(fract(jq) - 0.5)) / max(jw, vec2(1e-4));
           float j = (1.0 - smoothstep(0.5, 1.5, min(jd.x, jd.y))) * (1.0 - smoothstep(0.15, 0.5, max(jw.x, jw.y)));
           diffuseColor.rgb *= (1.0 - 0.55 * j) * (1.0 + 0.25 * smoothstep(0.85, 1.0, vSN.y));
           roughnessFactor = mix(roughnessFactor, 1.0, j);
-        }` : ''}`)
+        }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         ${set ? `if (pTop > 0.01) { // the slabs' relief, from above (tangent +x, bitangent -z)
           vec3 pt = texture2D(pNor, pUv).xyz * 2.0 - 1.0; pt.xy *= 1.6;
@@ -327,7 +335,7 @@ function paved(m, set, tile, joint = 0) {
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(pw, 0.0)).xyz), pTop));
         }` : ''}`);
   };
-  m.customProgramCacheKey = () => `${prevKey}:paved:${tile}:${joint}:${!!set}`;
+  m.customProgramCacheKey = () => `${prevKey}:paved:${!!set}`;
   return m;
 }
 
