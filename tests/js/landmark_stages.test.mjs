@@ -31,16 +31,16 @@ test('no extent means complete; so does no planned HQ site', () => {
 // A kit that records which models are stacked (the detail kit's parts as the harness has them), with named stand-in
 // materials.
 const recording = () => {
-  const models = [], mats = new Map(), empty = () => { // a group that makes any named child asked for (as kit models have)
+  const models = [], slots = new Map(), mats = new Map(), empty = () => { // a group that makes any named child asked for (as kit models have)
     const g = new THREE.Group(), find = g.getObjectByName.bind(g);
     g.getObjectByName = (n) => find(n) ?? g.add(Object.assign(new THREE.Group(), { name: n })).children.at(-1);
     return g;
   };
   const model = kitModel(empty), tag = (name) => mats.get(name) ?? mats.set(name, Object.assign(new THREE.MeshStandardMaterial(), { name, emissiveMap: new THREE.Texture() })).get(name);
   const kit = new Proxy({}, {
-    get: (_, k) => (k === 'model' ? (name, roles) => (models.push(name), model(name, roles)) : k === 'foldDetail' ? (g) => g : (...a) => tag(`${String(k)}:${a[0]}`)),
+    get: (_, k) => (k === 'model' ? (name, roles) => (models.push(name), slots.set(name, roles), model(name, roles)) : k === 'foldDetail' ? (g) => g : (...a) => tag(`${String(k)}:${a[0]}`)),
   });
-  return { kit, models };
+  return { kit, models, slots };
 };
 
 test('the HQ stacks the bases and first shafts, then up through the hangars with the plaza, then everything', () => {
@@ -93,8 +93,23 @@ test('the tower draws one model per stage, the one main.js loads: the frame, the
 
 test('a crane stands by the tower in stages 1 and 2, none once complete', () => {
   for (const stage of [1, 2, 3]) {
-    const { kit } = recording(), root = new THREE.Group();
+    const { kit, slots } = recording(), root = new THREE.Group();
     telecomTower(kit, root, 0, 0.4, 0, stage);
+    const roles = slots.get(towerModel(stage));
+    if (stage < 3) {
+      assert.match(roles.concrete.name, /^concrete:/);
+      const shader = { fragmentShader: '#include <emissivemap_fragment>' };
+      roles.concrete.onBeforeCompile(shader);
+      assert.match(shader.fragmentShader, /pow\(1.0 - saturate.*3.0\) \* 0.35/);
+      for (const slot of ['interior', 'amber', 'white', 'cyan']) assert.equal(roles[slot], roles.rim);
+      assert.match(roles.rim.name, /^steel:/);
+      assert.equal(roles.legLight, undefined);
+      assert.equal(roles.gateLight, undefined);
+    } else {
+      assert.equal(roles.concrete.name, roles.graphite.name);
+      assert.equal(roles.gateLight.name, 'relayRim');
+    }
+    assert.equal(Boolean(root.getObjectByName('relayRing')), stage === 3);
     let cranes = 0;
     root.traverse((o) => { if (o.name === 'crane') cranes++; });
     assert.equal(cranes, stage < 3 ? 1 : 0, `stage ${stage}`);

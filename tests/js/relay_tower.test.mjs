@@ -10,20 +10,25 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { RING, relayAt, telecomTower } from '../../web/src/landmarks.js';
+import { palette } from '../../web/src/palette.js';
 import { facadeTime } from '../../web/src/facade.js';
 import { CORPS, RELAY_ADS } from '../../web/src/world.js';
 import { kitModel, readGlb } from './harness.mjs';
 
 // A kit that records the roles the tower's model is given; its materials are named placeholders.
-const recording = () => {
+const recording = (scene) => {
   const mats = new Map(), seen = {}, empty = () => {
     const g = new THREE.Group(), find = g.getObjectByName.bind(g);
     g.getObjectByName = (n) => find(n) ?? g.add(Object.assign(new THREE.Group(), { name: n })).children.at(-1);
     return g;
   };
-  const model = kitModel(empty), tag = (name) => mats.get(name) ?? mats.set(name, Object.assign(new THREE.MeshStandardMaterial(), { name, emissiveMap: new THREE.Texture() })).get(name);
+  const model = scene ? (_, roles) => {
+    const g = scene.clone();
+    g.traverse((o) => { if (o.isMesh) o.material = roles[o.material.name]; });
+    return g;
+  } : kitModel(empty), tag = (name) => mats.get(name) ?? mats.set(name, Object.assign(new THREE.MeshStandardMaterial(), { name, emissiveMap: new THREE.Texture() })).get(name);
   const kit = new Proxy({}, {
-    get: (_, k) => (k === 'model' ? (name, roles) => (Object.assign(seen, roles), model(name, roles)) : k === 'foldDetail' ? (g) => g : (...a) => tag(`${String(k)}:${a[0]}`)),
+    get: (_, k) => (k === 'model' ? (name, roles) => (Object.assign(seen, roles), model(name, roles)) : k === 'foldDetail' ? (g) => g : (...a) => tag(`${String(k)}:${a.join()}`)),
   });
   return { kit, roles: seen };
 };
@@ -48,6 +53,36 @@ test('the ad ring and the living rim only on the complete tower (stage 3)', () =
     if (done) assert.equal(roles.amber, roles.rim, 'the plant levels\' bands are the same red light');
     assert.ok(!roles.ad.emissiveMap?.image, `stage ${stage}: the curved display is a dark panel`);
   }
+});
+
+test('the completed tower has a graphite shaft, lit gate, pulsing edges and a bright crown', async () => {
+  const scene = (await readGlb('web/assets/models/telecom_tower/telecom_tower.glb')).scene;
+  const { kit, roles } = recording(scene), root = new THREE.Group();
+  telecomTower(kit, root, 0, 0.4, 0);
+  for (const [name, material] of [['concrete', roles.concrete], ['cladding', roles.panel], ['edging', roles.steel],
+    ['legLight', roles.rim], ['gateLight', roles.rim], ['signGlow', roles.signGlow]]) {
+    assert.equal(root.getObjectByName(name).material, material, name);
+  }
+  assert.equal(roles.concrete.name, kit.steel(palette.graphite, 0.5).name);
+  assert.notEqual(roles.concrete, roles.graphite, 'the shaft shader stays local');
+  assert.equal(roles.signGlow, kit.glow(palette.coreCrimson, 0.9));
+  assert.equal(roles.halo, kit.glow(palette.coreCrimson, 4.5));
+  const shaft = compiled(roles.concrete), rim = compiled(roles.rim);
+  assert.match(shaft.vertexShader, /vShaft = .*shaftBase/);
+  assert.match(shaft.fragmentShader, /mix\(core, leg,/);
+  assert.match(shaft.fragmentShader, /line \* reactorPulse\(rTime\)/);
+  assert.match(rim.fragmentShader, /mix\(1.0, 4.5, smoothstep\(190.0, 215.0, vRimW.y\)/);
+  const cones = [];
+  root.traverse((o) => { if (o.material?.fragmentShader?.includes('float plume')) cones.push(o.material); });
+  assert.equal(cones.length, 2);
+  assert.equal(cones[0], cones[1]);
+  assert.match(cones[0].fragmentShader, /fade = plume \* 2.8/);
+  assert.match(cones[0].fragmentShader, /reactorPulse\(time\)/);
+  const clocks = [shaft.uniforms.rTime, rim.uniforms.rTime, cones[0].uniforms.time];
+  for (const clock of clocks) assert.equal(clock, facadeTime);
+  const held = facadeTime.value;
+  root.getObjectByName('relayRing').material.onBeforeRender();
+  for (const clock of clocks) assert.equal(clock.value, held, 'no clock advance on a reduced motion redraw');
 });
 
 test('both run on the shared clock alone: still when it stands still (reduced motion), the ring on its first ad', () => {

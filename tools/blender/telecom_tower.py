@@ -814,6 +814,83 @@ def build_mast():
         ring("mech", 2.2, 0.12, y, 32, 4)
 
 
+def build_cladding():
+    """Finished tower fittings grouped by material role. The construction stages omit these."""
+    for role, source in (
+        ("cladding", "panel"),
+        ("edging", "steel"),
+        ("legLight", "rim"),
+        ("gateLight", "rim"),
+        ("signGlow", "halo"),
+    ):
+        kit.ROLES[role] = kit.ROLES[source]
+
+    for a in LEG_ANGLES:
+        # One cassette between recessed joints. Follow the taper with a mid-section and leave
+        # the joints open. The two luminous reveals sit on the outer corners of the face.
+        for start in range(0, int(RING[0]), int(JOINT)):
+            lo, hi = max(FOOT + 0.35, start + 0.22), min(start + JOINT - 0.22, RING[0])
+            faces, lights = [], [[], []]
+            for y in (lo, (lo + hi) / 2, hi):
+                d, w = leg_dw(y)
+                c = radial(a, leg_r(y), y)
+                u, v = d / 2, w * 0.2
+                faces.append(
+                    section(
+                        c,
+                        a,
+                        [
+                            (u + x, sign * v)
+                            for x, sign in [(0.12, 1), (-0.14, 1), (-0.14, -1), (0.12, -1)]
+                        ],
+                    )
+                )
+                for side, line in zip((-1, 1), lights, strict=True):
+                    line.append(
+                        section(
+                            c,
+                            a,
+                            [
+                                (u + x, side * v + t)
+                                for x, t in [(0.16, 0.08), (0, 0.08), (0, -0.08), (0.16, -0.08)]
+                            ],
+                        )
+                    )
+            loft("cladding", faces)
+            for line in lights:
+                loft("legLight", line)
+            block(
+                "edging",
+                0.22,
+                0.24,
+                leg_dw(lo)[1] * 0.4,
+                at(facing(a), *radial(a, leg_out(lo) + 0.07, lo + 0.12)),
+            )
+
+        # Low marker strips on the three exposed sides of each pile cap.
+        for side in (-1, 1):
+            p = offset(radial(a, LEG_R[0], 0.75), a, side * 4.1)
+            block("gateLight", 8.6, 0.2, 0.1, at(facing(a), *p))
+        block("gateLight", 0.1, 0.2, 6.8, at(facing(a), *radial(a, 23.2, 0.75)))
+
+    # Portal jambs frame the information screens. The backlit inset sits behind the white type.
+    a = ENTRANCE
+
+    def plate(role, side, r, y, depth, height, width):
+        p = offset(radial(a, r, y), a, side)
+        block(role, depth, height, width, at(facing(a), *p))
+
+    for side in (-1, 1):
+        plate("cladding", side * 6.4, 21.1, 6.8, 0.1, 13.2, 2.1)
+        plate("edging", side * 7.48, 21.12, 6.8, 0.22, 13.6, 0.22)
+        plate("gateLight", side * 5.28, 21.19, 6.98, 0.19, 13.64, 0.2)
+        for y in (1.6, 5, 8.4, 11.8):
+            plate("edging", side * 6.4, 21.16, y, 0.08, 0.16, 2.1)
+    plate("gateLight", 0, 21.25, 13.9, 0.12, 0.2, 10.76)
+    plate("signGlow", 0, 21.21, 15, 0.04, 1.96, 14.6)
+    plate("edging", 0, 21.2, 16.17, 0.24, 0.2, 15)
+
+
 def build_base():
     """Industrial-civic hub at the foot, inside the legs' reach: pile caps with steel shoes and
     gussets under the legs; the glazed lobby ring and its upper drum; a monumental portal at the
@@ -937,6 +1014,7 @@ def build(lod=0, stage=3):
         build_reactor,
         build_mast,
         build_base,
+        build_cladding,
     ):
         if stage == 3 or step.__name__[6:] in STAGE_STEPS[stage]:
             step()
