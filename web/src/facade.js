@@ -76,6 +76,11 @@ export const VARIED = new Set(['apartment', 'office', 'luxury', 'mega']);
 // the diagonals across the whole city).
 export function facadeVariant(col, row, mapSeed, family, keep = false) {
   if (keep || !VARIED.has(family)) return 0;
+  // Reserve zero for kept lots. Escape a natural zero as grid zero tone one, with bit 4 below.
+  return rawVariant(col, row, mapSeed) || (family === 'luxury' ? 0 : 4);
+}
+
+function rawVariant(col, row, mapSeed) {
   const r = rng(Math.imul(col + 1, 73856093) ^ Math.imul(row + 1, 19349663) ^ Math.imul(mapSeed + 7, 83492791));
   const grid = Math.floor(r() * 4);
   return grid + 4 * Math.floor(r() * 4);
@@ -83,8 +88,11 @@ export function facadeVariant(col, row, mapSeed, family, keep = false) {
 
 // Lighting identities (fPick in the shader). A lot's identity rides in its building id (city.js), id + LOOK_STEP x look.
 export const LOOKS = { crimson: 0, blue: 1, warm: 2, dark: 3, landmark: 4 };
-export const LOOK_STEP = 65536; // above any tile index; ids stay whole numbers in a float (exact up to 2^24)
-export const VARIANT_STEP = 8 * LOOK_STEP; // the facade variant rides above the identity: 15 x 8 x 65536 stays under 2^24
+export const LOOK_STEP = 32768; // above any tile index; ids stay whole numbers in a float (exact up to 2^24)
+// Five bits below the variant. Ordinary looks occupy bits 0 to 2. Bit 3 marks mega
+// sections and bit 4 restores grid zero tone zero. Protected lots ignore both flags.
+// A landmark has look 4 and always uses protected code zero. All ids fit in 24 bits.
+export const VARIANT_STEP = 32 * LOOK_STEP;
 
 // Smooth value noise over the tile grid, about one bump every `cell` tiles: districts, not salt and pepper.
 function field(col, row, cell, salt) {
@@ -112,9 +120,11 @@ export function lightingIdentity(t, family, col, row, mapSeed, landmark = false)
     family === 'old' ? 1.5 : t.k === 'market' || t.k === 'lot' ? 0.7 : 0.13, // warm
     family === 'industrial' ? 3 : 0.2 + 0.9 * ramp(0.55, 0.8, grime) * (1 - ramp(10, 20, t.f)), // dark
   ];
+  const flags = (family === 'mega' ? 8 : 0) +
+    (VARIED.has(family) && family !== 'luxury' && rawVariant(col, row, mapSeed) === 0 ? 16 : 0);
   let x = r * (w[0] + w[1] + w[2] + w[3]);
-  for (let i = 0; i < 3; i++) { if (x < w[i]) return i; x -= w[i]; }
-  return 3;
+  for (let i = 0; i < 3; i++) { if (x < w[i]) return flags + i; x -= w[i]; }
+  return flags + 3;
 }
 
 // Shared by every facade: seconds for slow light changes, how lit homes and offices are at this hour.
@@ -175,6 +185,7 @@ export function facadeMaterial(style, { lit = true, seed = 1, color = palette.sl
     fBand: { value: grids.map((g) => new THREE.Vector2(...g.band)) },
     fWall: { value: tones.map((t) => c(t[0])) }, fGlass: { value: tones.map((t) => c(t[1])) }, fFrame: { value: tones.map((t) => c(t[2])) },
     fLight: { value: new THREE.Vector4(s.lit * FACADE.lit, lit ? FACADE.brightness : 0, s.kind, seed) },
+    fDetail: { value: style === 'office' ? 1 : style === 'residential' ? 2 : 0 },
     fInterior: { value: FACADE.interior }, fSkin: { value: s.glass ? 1 : 0 },
     fBlood: { value: c(palette.winBlood) }, fCrimson: { value: c(palette.winCrimson) }, fScarlet: { value: c(palette.winScarlet) },
     fHigh: { value: c(palette.winHighlight) }, fIce: { value: c(palette.winIce) }, fWhite: { value: c(palette.windowWhite) },
@@ -215,7 +226,7 @@ const VARYINGS = `varying vec3 vFPos; varying vec3 vFN; varying float vFU; flat 
 const FRAGMENT = /* glsl */ `
 uniform vec4 fGrid[4], fWin[4], fBars[4], fLight;
 uniform vec2 fBand[4];
-uniform float fInterior, fTime, fHomes, fOffices, fSkin, fLookDef;
+uniform float fDetail, fInterior, fTime, fHomes, fOffices, fSkin, fLookDef;
 uniform sampler2D fPop; uniform vec4 fPopMap; // the population map (popTexture) and its place: on, x0, z0, 1 / span
 float fPopAt(vec3 p) { return fPopMap.x < 0.5 ? 1.0 : mix(${FACADE.pop[0].toFixed(2)}, ${FACADE.pop[1].toFixed(2)}, texture2D(fPop, (p.xz - fPopMap.yz) * fPopMap.w).r); }
 uniform vec3 fWall[4], fGlass[4], fFrame[4], fBlood, fCrimson, fScarlet, fHigh, fIce, fWhite, fAmber, fCool;
@@ -297,6 +308,27 @@ float fRoom(ivec3 k, float kind, float chance, float screens, inout vec3 color) 
   return tier < 0.45 ? 0.3 + 0.4 * tier : tier < 0.87 ? 0.6 + 0.7 * (tier - 0.45) : 1.2 + tier * 0.4;
 }
 
+// A plane just behind the pane. The same room hash chooses the layout, handedness and lateral shift.
+// Coordinates are fractions of the opening. Stop before the smallest features shrink below a pixel.
+float fFurniture(vec2 q, vec3 h, float px) {
+  float x = (q.x - 0.5) * (h.z < 0.5 ? -1.0 : 1.0) + 0.32 * (h.y - 0.5);
+  float y = q.y;
+  float layoutPick = h.x - 0.75; // The low end of h.x already selects blinds.
+  bool solid;
+  if (layoutPick < 1.0 / 12.0) {
+    bool desk = abs(x) < 0.33 && (abs(y - 0.22) < 0.026 || (y < 0.22 && abs(x) > 0.25));
+    bool screen = abs(x + 0.09) < 0.15 && abs(y - 0.38) < 0.10;
+    solid = desk || screen || (abs(x + 0.09) < 0.03 && y > 0.22 && y < 0.30);
+  } else if (layoutPick < 2.0 / 12.0) {
+    bool chair = abs(x - 0.19) < 0.11 && y < 0.41 && (y > 0.12 || abs(x - 0.19) < 0.035);
+    solid = chair || (abs(x + 0.12) < 0.25 && (abs(y - 0.25) < 0.03 || (x < -0.22 && y < 0.25)));
+  } else {
+    solid = abs(x + 0.10) < 0.20 && y < 0.64 &&
+      (abs(x + 0.10) > 0.15 || x < -0.16 || mod(y, 0.20) < 0.05);
+  }
+  return solid ? mix(0.16, 1.0, smoothstep(0.012, 0.04, px)) : 1.0;
+}
+
 // The fake room behind a pane: from the glass point g, a ray into a bay-wide, storey-high box of depth gGrid.w;
 // returns the brightness of whichever face it meets first (back wall with furniture, side wall, floor, ceiling).
 float fInside(vec2 g, vec3 d, ivec3 k, float detail) {
@@ -321,6 +353,11 @@ void facade(inout vec3 albedo) {
   float variant = vFB > 0.5 ? floor(vFB / ${VARIANT_STEP.toFixed(1)}) : 0.0;
   int gi = int(mod(variant, 4.0)), ti = int(variant / 4.0);
   gId = vFB - variant * ${VARIANT_STEP.toFixed(1)};
+  // Strip the packing flags before the lighting identity or floor hash sees the id.
+  float tag = floor(gId / 32768.0);
+  if (tag >= 16.0) ti = 0;
+  bool eligible = variant > 0.0 && (fDetail == 1.0 || mod(tag, 16.0) < 8.0);
+  gId = mod(gId, 32768.0) + mod(tag, 8.0) * 65536.0;
   gGrid = fGrid[gi]; gWin = fWin[gi]; gBars = fBars[gi]; gBand = fBand[gi];
   gGlass = fGlass[ti]; gFrame = fFrame[ti];
   albedo *= fWall[ti]; // the wall's colour (roofs and soffits too)
@@ -330,7 +367,7 @@ void facade(inout vec3 albedo) {
   vec3 T = cross(dpy, N) * dFdx(vFU) + cross(N, dpx) * dFdy(vFU); // the direction u grows in along the wall
   float bay = gGrid.x, fl = gGrid.y, kind = fLight.z;
   vec2 c = vec2(vFU / bay, (vFPos.y - gGrid.z) / fl);
-  float px = max(fwidth(c.x), fwidth(c.y)); // cells per pixel
+  float fwidthY = fwidth(c.y), px = max(fwidth(c.x), fwidthY); // cells per pixel
   float side = 1.0 - smoothstep(0.5, 0.8, abs(N.y)); // walls only; roofs and soffits stay plain
   if (side <= 0.0) return;
   T.y = 0.0;
@@ -356,7 +393,8 @@ void facade(inout vec3 albedo) {
     // Facade divisions: a floor slab at the bottom of every storey, a column every few bays.
     bool column = gBars.y > 0.5 && mod(cell.x, gBars.y) < 0.5 && m.x < 0.28;
     // A floor slab at the bottom of every storey; every few floors a deeper solid band, if the grid has one.
-    bool slab = m.y < (gBand.x > 0.5 && mod(cell.y, gBand.x) < 0.5 ? max(gBars.w, gBand.y * fl) : gBars.w);
+    float slabHeight = gBand.x > 0.5 && mod(cell.y, gBand.x) < 0.5 ? max(gBars.w, gBand.y * fl) : gBars.w;
+    bool slab = m.y < slabHeight;
     vec2 o0 = vec2((1.0 - gWin.x) * 0.5 * bay, gWin.z * fl), o1 = o0 + vec2(gWin.x * bay, gWin.y * fl);
     vec3 V = normalize(cameraPosition - vFPos);
     float vt = dot(V, T), vn = max(dot(V, N), 0.08);
@@ -368,6 +406,16 @@ void facade(inout vec3 albedo) {
     float bar = abs(fract((g.x - o0.x) / (o1.x - o0.x) * gBars.x + 0.5) - 0.5) * (o1.x - o0.x) / gBars.x;
     bool framed = pane && (edge < gBars.z || (gBars.x > 1.5 && bar < gBars.z * 0.6)) && detail > 0.2;
     if (slab || column) { outAlbedo = glassy ? gFrame : wall * 0.72; shine = 0.0; }
+    // Bevel the existing slab once, including the deeper periodic slabs. Height alone crosses UV joins.
+    if (eligible && fDetail == 2.0 && slab) {
+      float edgeY = min(m.y, slabHeight - m.y);
+      float bevel = 1.0 - smoothstep(0.01, min(0.14, slabHeight * 0.5), edgeY);
+      float fade = 1.0 - smoothstep(0.012, 0.065, fwidthY);
+      outAlbedo = mix(outAlbedo, mix(gFrame, fWall[ti], bevel), fade);
+      shine = 0.85 * fade;
+      fRough = 0.28;
+      fBend.y = sign(m.y - slabHeight * 0.5) * bevel * fade * 0.24;
+    }
     if (open && !pane) { outAlbedo = wall * (V.y > 0.0 ? 0.35 : 0.6); shine = 0.0; } // reveal: the lintel shades, the sill catches light
     if (framed) { outAlbedo = gFrame; shine = 0.15; }
     else if (pane) {
@@ -376,6 +424,11 @@ void facade(inout vec3 albedo) {
         float shade = fInside(g, vec3(-vt, -V.y, vn), k, detail);
         // Blinds: in some lit rooms a pale blind covers the top of the pane, lit from behind.
         if (level > 0.0 && h.x < 0.28 * fInterior && g.y > o1.y - (o1.y - o0.y) * (0.25 + 0.5 * h.y)) shade = 0.5;
+        if (eligible && fDetail == 1.0 && h.x >= 0.75 && px < 0.04) {
+          vec2 q = (g - o0 - vec2(vt, V.y) * 0.32 / vn) / (o1 - o0);
+          if (all(greaterThanEqual(q, vec2(0.0))) && all(lessThanEqual(q, vec2(1.0))))
+            shade *= mix(1.0, fFurniture(q, h, px), fInterior);
+        }
         float fresnel = 0.04 + 0.96 * pow(1.0 - vn, 5.0);
         // Rooms differ a little in brightness and hue (bulbs, blinds, screens), so a lit floor is not one flat colour.
         light *= (0.8 + 0.4 * h.y) * vec3(1.0, 0.88 + 0.24 * h.z, 0.92 + 0.16 * h.x);
