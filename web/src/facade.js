@@ -87,11 +87,10 @@ export const LOOK_STEP = 32768; // above any tile index; ids stay whole numbers 
 // Three look bits, then two detail bits, then four variant bits. Exact in a Float32.
 export const VARIANT_STEP = 32 * LOOK_STEP;
 
-// Megastructures share office and apartment materials. Only their office sections get detail.
+// Keep both detail bits in the city.js packing for the next luxury tower pass.
 // Kept lots need an explicit opt out since ordinary buildings also draw grid zero and tone zero.
 export function facadeDetail(family, keep) {
   if (keep) return 0;
-  if (family === 'office' || family === 'mega') return 8;
   return family === 'apartment' ? 16 : 0;
 }
 
@@ -184,7 +183,7 @@ export function facadeMaterial(style, { lit = true, seed = 1, color = palette.sl
     fBand: { value: grids.map((g) => new THREE.Vector2(...g.band)) },
     fWall: { value: tones.map((t) => c(t[0])) }, fGlass: { value: tones.map((t) => c(t[1])) }, fFrame: { value: tones.map((t) => c(t[2])) },
     fLight: { value: new THREE.Vector4(s.lit * FACADE.lit, lit ? FACADE.brightness : 0, s.kind, seed) },
-    fDetail: { value: style === 'office' ? 1 : style === 'residential' ? 2 : 0 },
+    fDetail: { value: style === 'residential' ? 2 : 0 },
     fInterior: { value: FACADE.interior }, fSkin: { value: s.glass ? 1 : 0 },
     fBlood: { value: c(palette.winBlood) }, fCrimson: { value: c(palette.winCrimson) }, fScarlet: { value: c(palette.winScarlet) },
     fHigh: { value: c(palette.winHighlight) }, fIce: { value: c(palette.winIce) }, fWhite: { value: c(palette.windowWhite) },
@@ -307,37 +306,6 @@ float fRoom(ivec3 k, float kind, float chance, float screens, inout vec3 color) 
   return tier < 0.45 ? 0.3 + 0.4 * tier : tier < 0.87 ? 0.6 + 0.7 * (tier - 0.45) : 1.2 + tier * 0.4;
 }
 
-// Signed box distances in opening coordinates. Filter each silhouette over a pixel
-// so its broad shapes survive beyond the point where a thin desk leg would shimmer.
-float fBox(vec2 p, vec2 centre, vec2 halfSize) {
-  vec2 d = abs(p - centre) - halfSize;
-  return max(d.x, d.y);
-}
-float fFurniture(vec2 q, vec3 h, float pixel) {
-  q.x = (q.x - 0.5) * (h.z < 0.5 ? -1.0 : 1.0) + 0.26 * (h.y - 0.5);
-  float layoutPick = h.x - 0.75; // The low end of h.x already selects blinds.
-  float d;
-  if (layoutPick < 1.0 / 12.0) {
-    d = fBox(q, vec2(0.0, 0.28), vec2(0.37, 0.041));
-    d = min(d, fBox(vec2(abs(q.x), q.y), vec2(0.30, 0.14), vec2(0.055, 0.14)));
-    d = min(d, fBox(q, vec2(-0.08, 0.50), vec2(0.19, 0.125)));
-    d = min(d, fBox(q, vec2(-0.08, 0.35), vec2(0.035, 0.05)));
-  } else if (layoutPick < 2.0 / 12.0) {
-    d = fBox(q, vec2(-0.12, 0.30), vec2(0.27, 0.04));
-    d = min(d, fBox(q, vec2(-0.30, 0.14), vec2(0.08, 0.14)));
-    d = min(d, fBox(q, vec2(0.19, 0.34), vec2(0.14, 0.17)));
-    d = min(d, fBox(q, vec2(0.19, 0.10), vec2(0.045, 0.10)));
-  } else {
-    q.x += 0.10;
-    d = fBox(q, vec2(0.0, 0.35), vec2(0.24, 0.35));
-    vec2 slot = vec2(q.x - 0.04, abs(q.y - 0.37));
-    d = max(d, -fBox(slot, vec2(0.0, 0.15), vec2(0.135, 0.10)));
-  }
-  float aa = max(0.001, 0.55 * pixel);
-  float coverage = 1.0 - smoothstep(-aa, aa, d);
-  return 1.0 - 0.92 * coverage * (1.0 - smoothstep(0.055, 0.14, pixel));
-}
-
 // The fake room behind a pane: from the glass point g, a ray into a bay-wide, storey-high box of depth gGrid.w;
 // returns the brightness of whichever face it meets first (back wall with furniture, side wall, floor, ceiling).
 float fInside(vec2 g, vec3 d, ivec3 k, float detail) {
@@ -376,7 +344,6 @@ void facade(inout vec3 albedo) {
   float bay = gGrid.x, fl = gGrid.y, kind = fLight.z;
   vec2 c = vec2(vFU / bay, (vFPos.y - gGrid.z) / fl);
   float fwidthY = fwidth(c.y), px = max(fwidth(c.x), fwidthY); // cells per pixel
-  float panePixel = max(fwidth(c.x) / gWin.x, fwidthY / gWin.y);
   float side = 1.0 - smoothstep(0.5, 0.8, abs(N.y)); // walls only; roofs and soffits stay plain
   if (side <= 0.0) return;
   T.y = 0.0;
@@ -434,11 +401,6 @@ void facade(inout vec3 albedo) {
         float shade = fInside(g, vec3(-vt, -V.y, vn), k, detail);
         // Blinds: in some lit rooms a pale blind covers the top of the pane, lit from behind.
         if (level > 0.0 && h.x < 0.28 * fInterior && g.y > o1.y - (o1.y - o0.y) * (0.25 + 0.5 * h.y)) shade = 0.5;
-        if (eligible && fDetail == 1.0 && h.x >= 0.75 && panePixel < 0.14) {
-          vec2 q = (g - o0 - vec2(vt, V.y) * 0.20 / vn) / (o1 - o0);
-          if (all(greaterThanEqual(q, vec2(0.0))) && all(lessThanEqual(q, vec2(1.0))))
-            shade *= mix(1.0, fFurniture(q, h, panePixel), fInterior);
-        }
         float fresnel = 0.04 + 0.96 * pow(1.0 - vn, 5.0);
         // Rooms differ a little in brightness and hue (bulbs, blinds, screens), so a lit floor is not one flat colour.
         light *= (0.8 + 0.4 * h.y) * vec3(1.0, 0.88 + 0.24 * h.z, 0.92 + 0.16 * h.x);

@@ -13,44 +13,14 @@ function compile(style, lit = true) {
 
 const source = compile('office').fragmentShader;
 
-test('one shared shader, only office and residential materials opt in', () => {
+test('one shared shader, only residential materials opt in', () => {
   for (const style of Object.keys(STYLES)) {
     const { uniforms, fragmentShader } = compile(style);
     assert.equal(fragmentShader, source);
-    assert.equal(uniforms.fDetail.value, ({ office: 1, residential: 2 })[style] ?? 0);
+    assert.equal(uniforms.fDetail.value, style === 'residential' ? 2 : 0);
     assert.equal(compile(style, false).uniforms.fLight.value.y, 0);
   }
-  assert.match(source, /if \(level > 0\.0\) \{[^}]*eligible && fDetail == 1\.0 && h\.x >= 0\.75 && panePixel < 0\.14/);
   assert.match(source, /if \(eligible && fDetail == 2\.0 && m.y < bandHeight\)/);
-});
-
-// Mirror fRand(k, 9u) using unsigned 32 bit arithmetic.
-function hash(x, y, z) {
-  const v = [x + 9, y + 63, z + 117].map(a => (Math.imul(a, 1664525) + 1013904223) >>> 0);
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < 3; i++) v[i] = (v[i] + Math.imul(v[(i + 1) % 3], v[(i + 2) % 3])) >>> 0;
-    if (!pass) for (let i = 0; i < 3; i++) v[i] ^= v[i] >>> 16;
-  }
-  return v.map(a => (a >>> 8) / 16777216);
-}
-
-test('the stable pane hash selects three sparse layouts independently of time', () => {
-  assert.match(source, /vec3 h = fRand\(k, 9u\);/);
-  const body = source.slice(source.indexOf('float fFurniture'), source.indexOf('// The fake room'));
-  assert.doesNotMatch(body, /fTime|fPop|fRand/);
-  assert.match(body, /h\.z < 0\.5/);
-  assert.match(body, /h\.y - 0\.5/);
-  const cuts = [...body.matchAll(/layoutPick < (\d+)\.0 \/ 12\.0/g)].map(m => Number(m[1]) / 12);
-  assert.deepEqual(cuts, [1 / 12, 2 / 12]);
-  const counts = [0, 0, 0, 0];
-  for (let i = 0; i < 12000; i++) {
-    const room = [i % 16, Math.floor(i / 16), -71];
-    const [x] = hash(...room);
-    assert.equal(hash(...room)[0], x);
-    counts[x < 0.75 ? 3 : cuts.filter(c => x - 0.75 >= c).length]++;
-  }
-  for (const n of counts.slice(0, 3)) assert.ok(n > 850 && n < 1150);
-  assert.ok(Math.abs(counts[3] / 12000 - 0.75) < 0.02);
 });
 
 test('the slab profile is independent of horizontal UV at rounded and round wall joins', () => {
@@ -81,23 +51,23 @@ test('merged lot ids preserve the original grid, tone, lighting hash and scope',
       const tag = Math.floor(rest / LOOK_STEP);
       assert.equal(variant, code);
       assert.equal(rest % LOOK_STEP + (tag % 8) * 65536, 1 + col + look * 65536);
-      assert.equal(Math.floor(tag / 8) === 1, !keep && ['office', 'mega'].includes(family));
-      assert.equal(Math.floor(tag / 8) === 2, !keep && family === 'apartment');
+      assert.equal(Math.floor(tag / 8), !keep && family === 'apartment' ? 2 : 0, String(family));
       if (!keep) seen.add(variant);
     }
     if (['office', 'mega', 'apartment', 'luxury'].includes(family)) assert.equal(seen.size, 16);
   }
 });
 
-test('a face on office pane at 64 m keeps furniture and bands stop at the sill', () => {
-  const focal = 688 / (2 * Math.tan(Math.PI / 9));
-  const [, start, end] = source.match(/smoothstep\(([\d.]+), ([\d.]+), pixel\)/).map(Number);
-  for (const v of [{}, ...STYLES.office.variants]) {
-    const { bay, floor, win } = { ...STYLES.office, ...v };
-    const pixel = 64 / (focal * Math.min(bay * win[0], floor * win[1]));
-    const t = Math.max(0, Math.min(1, (pixel - start) / (end - start)));
-    assert.ok(1 - t * t * (3 - 2 * t) > 0.75);
+test('all four apartment grids stop at the sill or retain the deeper existing slab', () => {
+  const home = STYLES.residential;
+  for (const variant of [{}, ...home.variants]) {
+    const { floor, win, slab, band } = { ...home, ...variant };
+    const sill = win[2] * floor;
+    for (const depth of [slab, Math.max(slab, (band?.[1] ?? 0) * floor)]) {
+      const height = Math.max(depth, Math.min(0.21 * floor, sill));
+      assert.ok(height >= depth);
+      assert.ok(height <= sill || height === depth);
+    }
   }
-  assert.ok(end <= 1 / 7);
   assert.match(source, /max\(slabHeight, min\(0.21 \* fl, o0.y\)\)/);
 });
