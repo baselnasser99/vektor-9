@@ -13,18 +13,18 @@ function compile(style, lit = true) {
 
 const source = compile('office').fragmentShader;
 
-test('one shared shader, only residential materials opt in', () => {
+test('one shared shader, only apartments opt in by default', () => {
   for (const style of Object.keys(STYLES)) {
     const { uniforms, fragmentShader } = compile(style);
     assert.equal(fragmentShader, source);
     assert.equal(uniforms.fDetail.value, style === 'residential' ? 2 : 0);
     assert.equal(compile(style, false).uniforms.fLight.value.y, 0);
   }
-  assert.match(source, /if \(eligible && fDetail == 2\.0 && m.y < bandHeight\)/);
+  assert.match(source, /if \(eligible && m.y < bandHeight\)/);
 });
 
 test('the slab profile is independent of horizontal UV at rounded and round wall joins', () => {
-  const band = source.split('if (eligible && fDetail == 2.0 && m.y < bandHeight) {')[1].split('}')[0];
+  const band = source.split('if (eligible && m.y < bandHeight) {')[1].split('}')[0];
   assert.doesNotMatch(band, /vFU|\.x\b|\bpx\b|column|joint/);
   assert.match(band, /min\(m.y, bandHeight - m.y\)/);
   for (const radius of [2, 5]) {
@@ -51,16 +51,15 @@ test('merged lot ids preserve the original grid, tone, lighting hash and scope',
       const tag = Math.floor(rest / LOOK_STEP);
       assert.equal(variant, code);
       assert.equal(rest % LOOK_STEP + (tag % 8) * 65536, 1 + col + look * 65536);
-      assert.equal(Math.floor(tag / 8), !keep && family === 'apartment' ? 2 : 0, String(family));
+      assert.equal(Math.floor(tag / 8), keep ? 0 : family === 'apartment' ? 2 : family === 'luxury' ? 1 : 0, String(family));
       if (!keep) seen.add(variant);
     }
     if (['office', 'mega', 'apartment', 'luxury'].includes(family)) assert.equal(seen.size, 16);
   }
 });
 
-test('all four apartment grids stop at the sill or retain the deeper existing slab', () => {
-  const home = STYLES.residential;
-  for (const variant of [{}, ...home.variants]) {
+test('apartment and luxury grids stop at the sill or retain the deeper existing slab', () => {
+  for (const home of [STYLES.residential, STYLES.luxury]) for (const variant of [{}, ...home.variants]) {
     const { floor, win, slab, band } = { ...home, ...variant };
     const sill = win[2] * floor;
     for (const depth of [slab, Math.max(slab, (band?.[1] ?? 0) * floor)]) {
@@ -70,4 +69,22 @@ test('all four apartment grids stop at the sill or retain the deeper existing sl
     }
   }
   assert.match(source, /max\(slabHeight, min\(0.21 \* fl, o0.y\)\)/);
+});
+
+test('luxury preview uses the shared shader and only lights furnished panes', async (t) => {
+  const location = globalThis.location;
+  t.after(() => { if (location === undefined) delete globalThis.location; else globalThis.location = location; });
+  for (const [key, value] of [['0', 0], ['a', 1], ['b', 2], ['unknown', 0]]) {
+    globalThis.location = { search: '?lux=' + key };
+    const mod = await import('../../web/src/facade.js?preview=' + key);
+    for (const style of Object.keys(STYLES)) {
+      const shader = { uniforms: {}, vertexShader: '#include <common>', fragmentShader: '#include <common>' };
+      mod.facadeMaterial(style, { lit: false }).onBeforeCompile(shader);
+      assert.equal(shader.fragmentShader, source);
+      assert.equal(shader.uniforms.fLuxury.value, value);
+      assert.equal(shader.uniforms.fDetail.value, style === 'residential' ? 2 : style === 'luxury' && value ? 1 : 0);
+      assert.equal(shader.uniforms.fLight.value.y, 0);
+    }
+  }
+  assert.match(source, /if \(level > 0\.0\) \{[^{}]*eligible && fDetail == 1\.0[^}]*fHome\(/);
 });
