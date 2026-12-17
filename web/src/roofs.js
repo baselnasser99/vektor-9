@@ -5,6 +5,7 @@
 // stepped crowns, cooling units, masts, terraces and utility gear, in the facade's own materials; the only sloped
 // roof is a flat-topped mansard on the odd old building. Small parts go to the near-camera detail layer (c.d).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { palette } from './palette.js';
 import { box, cyl, part, prism, rng } from './geometry.js';
 import { F } from './world.js';
@@ -114,12 +115,41 @@ function rim(r, w, d, y, mat) {
   }
 }
 
+// Shared folded steel lip and swept rotor. Both sit on the dark top plate.
+function fanParts(radius) {
+  const lip = new THREE.LatheGeometry([
+    new THREE.Vector2(radius, 0), new THREE.Vector2(radius * 0.91, 0.16),
+    new THREE.Vector2(radius * 0.79, 0.16), new THREE.Vector2(radius * 0.76, 0),
+  ], 10);
+  const vertices = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    for (const [r, angle] of [[0, a], [0.72, a + 0.7], [0.64, a]]) {
+      vertices.push(radius * r * Math.cos(angle), 0.025, radius * r * Math.sin(angle));
+    }
+  }
+  const rotor = new THREE.BufferGeometry();
+  rotor.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  rotor.setAttribute('uv', new THREE.Float32BufferAttribute(vertices.filter((_, i) => i % 3 !== 1), 2));
+  rotor.computeVertexNormals();
+  rotor.setIndex(Array.from({ length: 18 }, (_, i) => i));
+  const trim = mergeGeometries([lip.translate(0.16, 1.16, 0), rotor.translate(0.16, 1.16, 0)]);
+  const shell = mergeGeometries([
+    box(1.86, 1.04, 1.46, 0).clone().translate(0, 0.52, 0),
+    box(2, 0.12, 1.6, 0).clone().translate(0, 1.1, 0),
+  ]);
+  return { shell, trim };
+}
+
+const fan = fanParts(0.69);
+
 // Packaged cooling units with a fan on top, in a row along x from x0, n of them.
 function coolers(r, n, x0, z, step = 2.4) {
   const { steel, slab } = r.m;
   for (let k = 0; k < n; k++) {
-    part(r.d, box(2, 1.2, 1.6, 0), slab, x0 + k * step, 0.6, z);
-    part(r.d, cyl(0.55, 0.55, 0.12, 6), steel, x0 + k * step, 1.26, z);
+    const x = x0 + k * step;
+    part(r.d, fan.shell, steel, x, 0, z);
+    part(r.d, fan.trim, slab, x, 0, z).rotation.y = (r.seed + k) % 2 ? 0 : Math.PI;
   }
 }
 
@@ -317,7 +347,9 @@ const ROOFS = {
     const k = crownOf(r), { a, W, D, u } = k, ph = 1.2, along = u[0] < 0.5, [l, t] = along ? [W, D * 0.4] : [W * 0.4, D];
     part(r.g, box(l, ph, t, 0), k.dark, 0, ph / 2, 0);
     for (const [s, top] of [[-1, a], [1, ph + 1.5 + (a - ph - 1.5) * (0.55 + 0.3 * u[1])]]) {
-      mast(r, k, along ? s * W * 0.32 : 0, along ? 0 : s * D * 0.32, ph, top, 0.3 + 0.3 * u[2], 0.1, 0.8);
+      const x = along ? s * W * 0.32 : 0, z = along ? 0 : s * D * 0.32;
+      const radius = Math.min(l / 2 - Math.abs(x), t / 2 - Math.abs(z), 1.4);
+      mast(r, k, x, z, ph, top, radius, Math.min(radius, 0.36), 0.8);
     }
     return false;
   },
