@@ -208,7 +208,7 @@ const LODS = [{ n: 7, ws: 9, hs: 6, fine: true }, { n: 5, ws: 6, hs: 4, fine: fa
 
 // The shader: poses every vertex from the person's numbers. Angles in radians; forward is +z.
 const VERTEX_HEAD = /* glsl */ `
-uniform bool uWalkV2; uniform highp sampler2D uPeople; uniform float uTime, uFar; uniform vec3 uCols[${COLOURS.length}];
+uniform highp sampler2D uPeople; uniform float uTime, uFar; uniform vec3 uCols[${COLOURS.length}];
 attribute float aPerson, aBone, aSlot;
 varying vec3 vCol; varying vec3 vEmit;
 vec3 rx(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
@@ -263,9 +263,9 @@ const POSE = /* glsl */ `
   float twist = 0.07 * walk * sn, lean = 0.05 * walk + p4.y + 0.012 * sin(t * 1.4) + 0.05 * dev + sit * (0.02 + 0.42 * fwd - 0.16 * back);
   float hy = p2.x + talk * 0.12 * sin(t * 0.9), hp = p4.z + 0.4 * dev + 0.18 * eat * (1.0 - mouth) + 0.28 * work + talk * 0.05 * sin(t * 1.7) - sit * (0.32 * fwd - 0.12 * back) * (1.0 - dev);
   vec3 P = position, N = normal;
-  if (uWalkV2 && b >= 11) P.y = 0.96 + (P.y - 0.96) * mix(0.68, 1.06, fract(seed * 13.7));
+  if (b >= 11) P.y = 0.96 + (P.y - 0.96) * mix(0.68, 1.06, fract(seed * 13.7));
   if (sl == 8) P = mix(vec3(-${SX}, ${EY - 0.32}, 0.03), P, dev); // the phone, folded into the hand when not in use
-  if (uWalkV2 && sl == 8) P.z -= 0.018 * dev; // seat the screen against the palm before the forearm rotates
+  if (sl == 8) P.z -= 0.018 * dev; // seat the screen against the palm before the forearm rotates
   if (b == 4 || b == 6) { vec3 e = vec3(side * ${SX}, ${EY}, 0.0); P = e + rx(P - e, -eb); N = rx(N, -eb); }
   if (b >= 3 && b <= 6) { vec3 s = vec3(side * ${SX}, ${SY}, 0.0); P = s + rz(rx(P - s, -ua), side * ab); N = rz(rx(N, -ua), side * ab); }
   if (b == 8 || b == 10) { vec3 k = vec3(side * ${HX}, ${KY}, 0.0); P = k + rx(P - k, kn); N = rx(N, kn); }
@@ -275,17 +275,15 @@ const POSE = /* glsl */ `
   if (b == 2) { vec3 n = vec3(0.0, ${NY}, 0.0); P = n + ry(rx(P - n, hp), hy); N = ry(rx(N, hp), hy); }
   if (b >= 1 && b <= 6) { vec3 w = vec3(0.0, ${WY}, 0.0); P = w + ry(rx(P - w, lean), twist); N = ry(rx(N, lean), twist); }
   // The body bobs twice a stride and shifts its weight; sitting lowers the hips onto the seat.
-  P += vec3((0.012 * walk * sn + (1.0 - walk) * (1.0 - sit) * 0.015 * sin(t * 0.31)), walk * 0.03 * (cos(2.0 * ph) * 0.5 + 0.5) - sit * (uWalkV2 ? 0.391 : 0.43), -sit * 0.05);
+  P += vec3((0.012 * walk * sn + (1.0 - walk) * (1.0 - sit) * 0.015 * sin(t * 0.31)), walk * 0.03 * (cos(2.0 * ph) * 0.5 + 0.5) - sit * 0.391, -sit * 0.05);
   // Fading in and out (spawning, and beyond the crowd's distance), by shrinking to the feet: far off it is a pixel.
   float fade = p3.w * (1.0 - smoothstep(uFar * 0.82, uFar, distance(p0.xyz, cameraPosition)));
   vec3 size = vec3(p1.w, p1.z, p1.w);
-  if (uWalkV2) {
-    size *= vec3(1.24, 1.06, 1.24);
-    // Preserve the seated hip height, shoe plane and reach to the table.
-    size.yz = mix(size.yz, vec2(1.0), sit);
-    size.x = mix(size.x, min(size.x, 1.24), sit);
-    size.z = mix(size.z, 1.0, work);
-  }
+  size *= vec3(1.24, 1.06, 1.24);
+  // Preserve the seated hip height, shoe plane and reach to the table.
+  size.yz = mix(size.yz, vec2(1.0), sit);
+  size.x = mix(size.x, min(size.x, 1.24), sit);
+  size.z = mix(size.z, 1.0, work);
   P = ry(P * size * fade, p0.w) + p0.xyz;
   N = ry(normalize(N / size), p0.w);
   pedP = P;
@@ -300,17 +298,15 @@ const POSE = /* glsl */ `
   // dark clothes still read as people at night; lit parts glow.
   vEmit = sl == 7 ? uCols[iGlow] * p4.w * 1.6 : sl == 8 ? uCols[${colour('coldCyan')}] * dev * 0.9
     : sl == 9 ? uCols[${colour('reflective')}] * 0.14 : vCol * 0.22;
-  if (uWalkV2) {
-    if (sl == 1 || sl == 6) vEmit += vCol * 1.4 + uCols[${colour('reflective')}] * 0.045;
-    else if (sl >= 7) vEmit *= 2.0;
-  }`;
+  if (sl == 1 || sl == 6) vEmit += vCol * 1.4 + uCols[${colour('reflective')}] * 0.045;
+  else if (sl >= 7) vEmit *= 2.0;`;
 
 // One material for every module and level: a standard lit surface, posed and coloured by the shader above.
-function material(data, time, far, walkV2) {
+function material(data, time, far) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.78, metalness: 0.05 });
   const cols = { value: COLOURS.map((name) => new THREE.Color(palette[name])) };
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uWalkV2: { value: walkV2 }, uPeople: { value: data }, uTime: time, uFar: far, uCols: cols });
+    Object.assign(shader.uniforms, { uPeople: { value: data }, uTime: time, uFar: far, uCols: cols });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}`)
       .replace('#include <beginnormal_vertex>', POSE)
@@ -326,10 +322,10 @@ function material(data, time, far, walkV2) {
 
 // Every module at every level, as instanced meshes drawing the people listed in their aPerson attribute.
 // Returns { group, meshes: [module][lod] -> { mesh, ids, count } }, the data texture and the shared uniforms.
-export function figures(capacity, walkV2 = false) {
+export function figures(capacity) {
   const data = new THREE.DataTexture(new Float32Array(TEXELS * 4 * capacity), TEXELS, capacity, THREE.RGBAFormat, THREE.FloatType);
   data.magFilter = data.minFilter = THREE.NearestFilter;
-  const time = { value: 0 }, far = { value: 450 }, mat = material(data, time, far, walkV2), group = new THREE.Group();
+  const time = { value: 0 }, far = { value: 450 }, mat = material(data, time, far), group = new THREE.Group();
   const meshes = NAMES.map((name) => LODS.map((q) => {
     const geo = build(MODULES[name][1], q);
     if (!geo) return null;
