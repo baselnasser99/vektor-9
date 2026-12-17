@@ -155,6 +155,8 @@ Generated in the browser, never simulated on the server, always consistent with 
 - Planned: rooftop people (none in blacked-out districts), the elevated monorail, flying vehicles, crane motion, steam from vents and plants.
 - With `prefers-reduced-motion`, the frame loop does not run: rain, traffic, highway streams and people stay still and the city is drawn only when the camera moves.
 
+- **Door visits and taxi rides** (prototype, `?life=1`, off by default). Short walks link powered shop and residential entrances and open market bays along the same sidewalk. People fade at the threshold. A passenger can raise a hand at the kerb, walk to the rear door of a yellow taxi and fade into it. Other passengers step out and walk to a building. Only an outer lane on a straight stretch of a main street or boulevard can serve a passenger. The taxi eases towards the kerb, holds its place in the queue and signals in amber before moving off. At most three taxis serve passengers at once. Reduced motion disables these trips.
+
 ## 6. Motion and accessibility (non-negotiable)
 
 - No flashing above 3 times per second, anywhere. Blinking lights stay at or below 1 per second.

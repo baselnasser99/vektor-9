@@ -261,6 +261,10 @@ const POSE = /* glsl */ `
   else { ua = mix(ua, 0.32, eat); eb = mix(eb, 1.35, eat); }
   ua = mix(ua, 0.34 + 0.08 * sin(t * 2.3 + side * 1.7), work); eb = mix(eb, 1.2 + 0.18 * sin(t * 3.1 + side * 2.4), work);
   float twist = 0.07 * walk * sn, lean = 0.05 * walk + p4.y + 0.012 * sin(t * 1.4) + 0.05 * dev + sit * (0.02 + 0.42 * fwd - 0.16 * back);
+  if (side < 0.0) {
+    ua = mix(ua, 2.35 + 0.1 * sin(t * 4.0), p6.z);
+    eb = mix(eb, 0.65, p6.z);
+  }
   float hy = p2.x + talk * 0.12 * sin(t * 0.9), hp = p4.z + 0.4 * dev + 0.18 * eat * (1.0 - mouth) + 0.28 * work + talk * 0.05 * sin(t * 1.7) - sit * (0.32 * fwd - 0.12 * back) * (1.0 - dev);
   vec3 P = position, N = normal;
   if (b >= 11) P.y = 0.96 + (P.y - 0.96) * mix(0.68, 1.06, fract(seed * 13.7));
