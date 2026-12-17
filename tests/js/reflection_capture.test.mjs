@@ -2,6 +2,7 @@
 // position, not the origin, so a capture above the Relay Tower is not taken from inside its base.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { captureAt } from '../../web/src/stage.js';
 
@@ -31,4 +32,11 @@ test('the capture renders all six faces from the given position, outside an obje
   eyes.length = 0;
   captureAt(renderer, pmrem, scene, [0, 0, 0], 900);
   assert.ok(eyes.every((eye) => base.containsPoint(eye)), 'control: at the origin the capture sits inside it');
+});
+
+test('captureReflections always captures at its point: no switch, no capture at the origin', () => {
+  const src = readFileSync('web/src/stage.js', 'utf8'), body = src.slice(src.indexOf('captureReflections('), src.indexOf('bench:'));
+  assert.ok(!src.includes('reflpos'), 'the preview switch is gone');
+  assert.match(body, /scene\.environment = captureAt\(renderer, pmrem, scene, at, far\)\.texture/);
+  assert.ok(!body.includes('fromScene(scene,'), 'the origin capture is gone');
 });

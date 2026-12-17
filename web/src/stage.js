@@ -175,8 +175,8 @@ export function createStage({ span, fog, camera: [cx, cy, cz], target: [tx, ty, 
       await renderer.compileAsync(scene, camera);
       renderer.setRenderTarget(null);
       target.dispose();
-      // r170 fromScene takes no position: it captures at the origin, inside the Relay Tower's base. ?reflpos=1 captures at `at`.
-      scene.environment = (REFL_AT ? captureAt(renderer, pmrem, scene, at, far) : pmrem.fromScene(scene, 0.02, 0.5, far)).texture;
+      // At `at`, not with fromScene: r170 fromScene takes no position and captured at the origin, inside the Relay Tower's base.
+      scene.environment = captureAt(renderer, pmrem, scene, at, far).texture;
       blank.dispose();
       if (sky) scene.remove(sky), sky.geometry.dispose(), sky.material.dispose();
       scene.environmentIntensity = LOOK.env;
@@ -302,8 +302,7 @@ export function brightSky(radius, gain) {
 
 // The reflection capture at a point (047): a cube camera there renders the scene into a 256 px half-float cube (the size
 // fromScene uses), which PMREM filters; the cube is freed after, so it costs one transient target. fromScene's 0.02 rad
-// pre-blur has no fromCubemap equivalent, so these reflections are a touch sharper. ?reflpos=1 until the owner judges it.
-const REFL_AT = query.get('reflpos') === '1';
+// pre-blur has no fromCubemap equivalent, so these reflections are a touch sharper.
 export function captureAt(renderer, pmrem, scene, at, far) {
   const cube = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.5, far, cube);
   eye.position.set(...at);

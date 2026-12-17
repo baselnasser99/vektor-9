@@ -118,6 +118,6 @@ test('the capture sky: palette colours, named, and taken out of the scene after 
   assert.equal(sky.name, 'captureSky');
   assert.ok(sky.geometry.attributes.color.array.every(Number.isFinite));
   const src = readFileSync('web/src/stage.js', 'utf8'), body = src.slice(src.indexOf('captureReflections('), src.indexOf('bench:'));
-  assert.ok(body.indexOf('scene.add(sky)') < body.indexOf('fromScene') && body.indexOf('fromScene') < body.indexOf('scene.remove(sky)'),
+  assert.ok(body.indexOf('scene.add(sky)') < body.indexOf('captureAt(') && body.indexOf('captureAt(') < body.indexOf('scene.remove(sky)'),
     'the sky is added before the capture and removed after it');
 });
