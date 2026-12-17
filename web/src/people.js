@@ -353,6 +353,8 @@ function places(k, snap, layout, net, info, seats, food, lamps, v2) {
         members[0].heading = Math.atan2(dx, dz) + (rand() - 0.5) * 0.6;
         members.push({ x: x + dx, z: z + dz, heading: Math.atan2(-dx, -dz) + (rand() - 0.5) * 0.6 });
       }
+      // The narrow ring sidewalk has no spare entrance strip.
+      if (v2 && sd.kind === 'ring') continue;
       add(members, two ? ['talk'] : ['device', 'stand', 'look', 'up'], t.k === 'house' && t.f >= 16);
     }
     if ((sd.kind === 'street' || sd.kind === 'boulevard') && rand() < 0.55) { // waiting at the kerb for a ride
@@ -371,7 +373,8 @@ function places(k, snap, layout, net, info, seats, food, lamps, v2) {
   }
   for (let g = Math.round(info.dens * 1.5 + rand()); g > 0; g--) { // small groups on the sidewalks
     const sd = pick(rand, sides), [x, z] = place(sd, sd.at(1 + Math.floor(rand() * 6)) + (rand() - 0.5) * 8, 2.5);
-    add(ring(x, z, 2 + Math.floor(rand() * 3), 0.6), ['talk']);
+    const members = ring(x, z, 2 + Math.floor(rand() * 3), 0.6);
+    if (!v2 || sd.kind !== 'ring') add(members, ['talk']);
   }
   // The pedestrian walks this sector owns (east and north of it): groups in the middle, people on the benches.
   for (const [L, axis] of [[bx + 1, 'z'], [by + 1, 'x']]) {
@@ -593,12 +596,26 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   const paved = (x, z) => net.ground(x, z) === 0.18 &&
     net.ground(x - 0.35, z) === 0.18 && net.ground(x + 0.35, z) === 0.18 &&
     net.ground(x, z - 0.35) === 0.18 && net.ground(x, z + 0.35) === 0.18;
+  // Keep the landing and the first few metres of the approach open.
+  function landing(x, z) {
+    for (const l of layout.cross) {
+      if (!l.side || Math.abs(x - l.c) > kerbOf(l) + 7) continue;
+      for (const m of layout.cross) {
+        if (m.side && (!l.mid || !m.mid) && Math.abs(z - m.c) <= kerbOf(m) + 7) return true;
+      }
+    }
+    return false;
+  }
   const slotsOf = (s) => {
     if (s.slots) return s.slots;
     const open = ({ x, z }) => layout.openTile(layout.tileAt(x), layout.tileAt(z)); // no one stands on closed land (ADR-0021)
     const rand = rng(snap.seed * 7919 + s.k * 104729 + 17), spots = places(s.k, snap, layout, net, s, seats, food, lamps, v2).filter((sp) => sp.members.every(open));
     if (v2) for (let i = spots.length - 1; i >= 0; i--) {
       const spot = spots[i];
+      if (spot.members.some((m) => !m.seat && landing(m.x, m.z))) {
+        spots.splice(i, 1);
+        continue;
+      }
       if (spot.acts[0] === 'talk') {
         if (!spot.members.every(({ x, z }) => paved(x, z))) spots.splice(i, 1);
         continue;
@@ -654,6 +671,8 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         p.dx = p.dz = 0;
         p.limit = Infinity;
         p.radius = halfWidth(p);
+        p.blocked = 0;
+        p.retry = 1.5 * ((p.id * 37) % 100) / 100; // stagger the grid queries
         p.bucket = p.bypass = null;
         p.bx = p.bz = p.passX = p.passZ = p.pass = 0;
       }
@@ -681,6 +700,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     if (circle) {
       // Reserve the whole conversation, including its empty centre, or none.
       const leader = made[0];
+      leader.groupSize = made.length;
       leader.radius = circle.radius + Math.max(...made.map(halfWidth));
       if (occupied(leader, circle.x, circle.z)) {
         for (const p of made) free.push(p.id);
@@ -712,21 +732,45 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     if (fresh) {
       // Two neighbours can share the first stretch, then choose independent routes.
       const pair = neighbour?.start?.frame === frame && Math.abs(neighbour.lane - 2.45) > 0.3 && rand() < 0.24;
-      const a = pair ? neighbour.start.a : pick(rand, homeCorners(p.home));
-      const e = pair ? neighbour.start.e : pick(rand, adj[a].filter((x) => x.kind !== 'cross'));
+      const corners = homeCorners(p.home);
+      let a = pair ? neighbour.start.a : pick(rand, corners);
+      let e = pair ? neighbour.start.e : pick(rand, adj[a].filter((x) => x.kind !== 'cross'));
+      if (v2 && !pair) {
+        // Distribute the first legs over the sector's open sidewalks. Random
+        // ties keep opposing directions and the order of arrival varied.
+        const load = p.home.departures ??= new Map();
+        for (const corner of corners) for (const edge of adj[corner]) {
+          if (edge.kind !== 'side' || (load.get(edge) ?? 0) >= (load.get(e) ?? 0)) continue;
+          a = corner;
+          e = edge;
+        }
+        load.set(e, (load.get(e) ?? 0) + 1);
+      }
       if (pair) {
         p.lane = neighbour.lane < 2.45 ? 3.0 : 1.9;
         p.speed = neighbour.speed;
         p.paired = true;
       }
       const [x0, z0] = net.node(a, p.lane), [x1, z1] = e.path(p)[0] ?? net.node(e.to, p.lane);
+      let best = Infinity, fraction;
       for (let tries = 0; ; tries++) {
         const f = pair ? neighbour.start.f : rand();
         p.ux = x0 + (x1 - x0) * f;
         p.uz = z0 + (z1 - z0) * f;
-        if (!v2) break;
-        if (pair || tries === 7 || !occupied(p)) {
-          if (e.kind === 'side' && !pair && f < 0.65) p.start = { a, e, f, frame };
+        if (!v2 || pair) break;
+        if (!occupied(p)) {
+          const score = nearby(p.ux, p.uz, 5) + (landing(p.ux, p.uz) ? 3 : 0);
+          if (score < best) {
+            best = score;
+            fraction = f;
+          }
+        }
+        if (!best || tries === 7) {
+          if (fraction !== undefined) {
+            p.ux = x0 + (x1 - x0) * fraction;
+            p.uz = z0 + (z1 - z0) * fraction;
+            if (e.kind === 'side' && fraction < 0.65) p.start = { a, e, f: fraction, frame };
+          }
           break;
         }
       }
@@ -754,7 +798,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       const id = X + Z * G;
       if (X >= 0 && Z >= 0 && X < G && Z < G && id !== p.tail && dist[p.tail * N + id] < Infinity) near.push(id);
     }
-    const busy = p.home.busy && busyNodes.filter((id) => id !== p.tail && dist[p.tail * N + id] < Infinity);
+    const busy = !v2 && p.home.busy && busyNodes.filter((id) => id !== p.tail && dist[p.tail * N + id] < Infinity);
     p.goal = busy?.length && rand() < 0.4 ? pick(rand, busy) : near.length ? pick(rand, near) : p.tail;
     // Office workers near the headquarters often go in (doors are never full).
     const byHq = hq && Math.abs((hq.sector % S) - bx) <= 1 && Math.abs(Math.floor(hq.sector / S) - by) <= 1;
@@ -991,7 +1035,63 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     p.phase = (p.phase + (s / ((v2 ? 1.35 + 0.42 * p.look.seed : 1.5) * p.look.height * (p.look.fast ? 1.1 : 1))) * Math.PI * 2) % (Math.PI * 2);
     return s;
   }
+  const detourCuts = v2 && layout.expressway ? blockCuts(layout).paving : [];
+  // Take a local trip along the same pavement, then resume at the same point.
+  // Never skip a route point, step into a side street or bypass a ramp stop.
+  function detour(p) {
+    let best = 0, x, z;
+    const length = 15 + p.rand() * 23;
+    for (const l of layout.lines) for (const axis of [0, 1]) {
+      const across = axis ? p.ux : p.uz, along = axis ? p.uz : p.ux;
+      if (Math.abs(across - l.c) > l.w / 2 || Math.abs(across - l.c) < kerbOf(l)) continue;
+      for (const sign of [-1, 1]) {
+        if (sign * (axis ? p.dirz : p.dirx) > 0.25) continue;
+        let d = 0, end = length;
+        for (const m of layout.cross) {
+          const limit = sign * (m.c - along);
+          if (limit > 0) end = Math.min(end, limit - kerbOf(m) - 0.5);
+        }
+        while (d + 0.5 <= end) {
+          const u = along + sign * (d + 0.5), a = axis ? across : u, b = axis ? u : across;
+          if (!paved(a, b) || detourCuts.some((cut) => insideRing(cut, a, b))) break;
+          d += 0.5;
+        }
+        if (d < 4) continue;
+        const u = along + sign * d, a = axis ? across : u, b = axis ? u : across;
+        const score = d / (1 + nearby(a, b, 5));
+        if (score > best) {
+          best = score;
+          x = a;
+          z = b;
+        }
+      }
+    }
+    if (!best) return;
+    const stop = [x, z, null];
+    stop.local = true;
+    if (p.pts[p.k].local) p.pts[p.k] = stop;
+    else if (p.pts[p.k - 1]?.local) {
+      p.k--;
+      p.pts[p.k] = stop;
+    } else p.pts.splice(p.k, 0, stop, [p.ux, p.uz, null]);
+    p.blocked = 0;
+    p.limit = Infinity;
+  }
   function walking(p, dt, t) {
+    if (v2 && !p.pts[p.k][3] && !p.approach) {
+      p.blocked = p.v < 0.1 ? p.blocked + dt : 0;
+      if ((p.retry -= dt) <= 0) {
+        p.retry = 1.5;
+        const [x, z] = p.pts[p.k];
+        const distance = Math.hypot(x - p.ux, z - p.uz);
+        if (p.blocked > 3) detour(p);
+        else if (distance > 7 && !p.pts[p.k].local && !p.pts[p.k - 1]?.local) {
+          const ahead = Math.min(distance, 9) / distance;
+          const ax = p.ux + (x - p.ux) * ahead, az = p.uz + (z - p.uz) * ahead;
+          if (nearby(ax, az, 5) >= 3 || (distance < 12 && landing(x, z) && nearby(x, z, 7) >= 3)) detour(p);
+        }
+      }
+    }
     let [tx, tz, wait] = p.pts[p.k];
     if (p.pts[p.k][3]) zebraUse.set(p.pts[p.k][3], t); // on a zebra (its far kerb is the point it walks to): turning cars wait
     if (wait && canCross(wait, t)) wait = null; // walk now: no need to stop
@@ -1005,14 +1105,22 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       p.dirx = dx / d;
       p.dirz = dz / d;
     }
+    if (v2 && wait?.light && !p.pts[p.k][3] && p.limit < 0.1 && d < 2.2) {
+      // Queue in the next row. Keep the original stop and recheck at the kerb.
+      p.mode = 'wait';
+      p.wait = wait;
+      setAct(p, 'look');
+      return;
+    }
     if (d - s > (wait || (v2 && p.approach) ? 0.04 : 0.4)) return;
     p.k++;
+    if (v2) p.blocked = 0;
     if (wait) {
       p.mode = 'wait';
       p.wait = wait;
       setAct(p, p.rand() < 0.45 ? 'device' : 'look');
       p.yawT = (p.rand() - 0.5) * 1.2;
-    } else if (p.k < p.pts.length - 1 && p.rand() < 0.012 * CROWD.idle) { // a short stop on the way
+    } else if (p.k < p.pts.length - 1 && (!v2 || !landing(p.ux, p.uz)) && p.rand() < 0.012 * CROWD.idle) { // a short stop on the way
       p.mode = 'idle';
       p.resume = true;
       p.timer = 2 + p.rand() * 5;
@@ -1047,6 +1155,12 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       const eats = p.seat.table || p.seat.stall, queuing = p.seat.rank > 1;
       p.timer = queuing ? 120 : (p.seat.stall ? 10 + p.rand() * 20 : 15 + p.rand() * 45) * CROWD.idle;
       setAct(p, pick(p.rand, queuing ? ['look', 'device'] : eats ? ['eat', 'eat', 'device', 'look'] : ['device', 'look', 'rest', 'doze']));
+      return;
+    }
+    if (v2 && p.k >= p.pts.length && landing(p.ux, p.uz)) {
+      // Corners are through routes. Continue to a different block instead of
+      // stopping immediately opposite the queue on the far kerb.
+      startWalk(p, false);
       return;
     }
     if (p.k >= p.pts.length) { // there: stay a while
@@ -1099,12 +1213,26 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     if (!p.bucket) grid.set(key, p.bucket = []);
     p.bucket.push(p);
   }
+  // Local density at spawn and on the stretch ahead, never a crowd scan.
+  function nearby(x, z, radius) {
+    const n = Math.ceil(radius / 2.5);
+    let count = 0;
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const list = grid.get(cell(x + i * 2.5, z + j * 2.5));
+      if (list) for (const q of list) {
+        if ((q.rx - x) ** 2 + (q.rz - z) ** 2 < radius * radius) count += q.groupSize ?? 1;
+      }
+    }
+    return count;
+  }
   function occupied(p, x = p.ux, z = p.uz) {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
       const list = grid.get(cell(x + i * 2.5, z + j * 2.5));
       if (list) for (const q of list) {
         if (q.dying || Math.abs((p.floor ?? 0) - (q.floor ?? 0)) > 2) continue;
-        const gap = Math.max(p.static && q.static ? 0.68 : 0.85, p.radius + q.radius + 0.04);
+        // Separate unrelated groups so a walking lane remains between them.
+        const separate = p.static && q.static && p.place !== q.place && !p.seat && !q.seat;
+        const gap = Math.max(p.static && q.static ? 0.68 : 0.85, p.radius + q.radius + (separate ? 1.65 : 0.04));
         if ((q.rx - x) ** 2 + (q.rz - z) ** 2 < gap * gap) return true;
       }
     }
@@ -1126,7 +1254,9 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     let obstacle = null, nearest = Infinity, target = 0, contact = null, clearance = Infinity;
     if (moving || waiting) {
       let push = 0, near = 0;
-      const crossing = moving && p.pts[p.k]?.[3];
+      const exit = p.pts[p.k - 1];
+      const crossing = moving && (p.pts[p.k]?.[3] || (exit?.[3] &&
+        (p.ux - exit[0]) ** 2 + (p.uz - exit[1]) ** 2 < 2.25));
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
         const list = grid.get(cell(p.rx + i * 2.5, p.rz + j * 2.5));
         if (!list) continue;
@@ -1214,7 +1344,8 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       const dx = p.ux + p.dx - q.rx, dz = p.uz + p.dz - q.rz;
       const d2 = dx * dx + dz * dz;
       if (d2 < gap * gap && d2 > 0) {
-        const correction = gap / Math.sqrt(d2) - 1;
+        const d = Math.sqrt(d2);
+        const correction = Math.min(gap - d, Math.max(0, 2.7 - p.v - rate) * dt) / d;
         p.dx += dx * correction;
         p.dz += dz * correction;
       }
@@ -1293,7 +1424,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     }
     let budget = Math.min(CROWD.max, CAPACITY);
     for (const s of [...sectors].sort((a, b) => a.d - b.d)) {
-      let want = s.active ? Math.round(s.dens * PER_SECTOR * CROWD.density) : 0, count = 0, people = 0;
+      // Spread the finite pool farther along neighbouring streets while
+      // retaining a higher density in commercial sectors.
+      const density = v2 && s.dens > 1.1 ? 1.1 + (s.dens - 1.1) * 0.45 : s.dens;
+      let want = s.active ? Math.round(density * PER_SECTOR * CROWD.density) : 0, count = 0, people = 0;
       want = Math.min(want, budget);
       if (want > 0) {
         const slots = slotsOf(s);
@@ -1315,6 +1449,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       s.live = [];
       s.guests = [];
       s.slots = null;
+      s.departures?.clear();
     }
     stream(true);
   }
