@@ -325,7 +325,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       r.arrived = t;
       c.d = r.d;
     }
-    if (r.arrived && (r.cancel || r.done || t - r.arrived > 7)) {
+    if (r.arrived && (r.cancel || r.done || (r.drop && t - r.arrived > 7))) {
       r.signal ??= Math.max(t, r.arrived + 2.8);
       if (t > r.signal + 1.2) return room;
     }
@@ -405,7 +405,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   const place = () => {
     if (indicator) indicator.count = 0;
     cars.forEach((c, i) => {
-      const blink = c.ride?.signal <= t && Math.floor(t * 3) % 2;
+      const blink = c.ride?.arrived && Math.floor(t * 3) % 2;
       const key = c.d + c.edge.len * 1e3;
       const near = c.at ? isNear(c.at) : true;
       if (!blink && c.placed === key && c.near === near) return; // waiting, on the same side of the swap: it holds

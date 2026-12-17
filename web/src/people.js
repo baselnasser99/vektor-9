@@ -666,7 +666,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         dx: 0, dz: 0, limit: Infinity, radius: 0, blocked: 0, retry: 0,
         bucket: null, key: 0, bypass: null, bx: 0, bz: 0, passX: 0, passZ: 0, pass: 0,
         rx: 0, rz: 0, gx: NaN, gz: NaN, gy: 0, x: 0, z: 0,
-        trip: null, ride: null, hail: 0, end: null,
+        trip: null, ride: null, hail: 0, end: null, transfer: null, exitFace: null, lastStep: null,
         static: false, dying: false, approach: false, bridge: false, entering: false, settled: false,
         floor: undefined, start: null, wait: null, seat: null, partner: null, resume: false, groupSize: 1 };
       p.radius = halfWidth(p);
@@ -714,6 +714,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   };
   const retire = (p) => {
     if (p.trip) {
+      p.transfer = null;
       p.hail = 0;
       cancelRide(p);
       p.trip = null;
@@ -906,7 +907,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
           const col = horizontal ? j : edge, row = horizontal ? edge : j;
           const t = snap.tiles[row * n + col];
           if (!t.on || !layout.openTile(col, row)) continue;
-          let a = pos(j), inset = l.side + 0.3;
+          let a = pos(j), inset = l.side + 0.3, recess = 0;
           if (t.k === 'market') {
             // city.js placement: footprint, concrete, name, free-axis jitter, facing.
             const rand = rng(t.s), width = 9 + 2 * rand();
@@ -924,10 +925,13 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
             const own = rng(t.s * 17 + 9);
             if (own() >= 0.4) {
               if (Math.floor(own() * 4) !== 2) continue; // framed glass, skip counters and shutters
+              recess = 0.345; // shop_frame glass behind the posts
               a += 1.7; // bay centre, clear of the middle post
             }
           } else continue;
-          faces.push({ a, face: point(a, inset - 0.26), delay: t.k === 'market' ? 6 : 10 + 18 / (1 + t.p / 20) });
+          const face = point(a, inset - 0.26);
+          face.threshold = point(a, inset + recess);
+          faces.push({ a, face, delay: t.k === 'market' ? 6 : 10 + 18 / (1 + t.p / 20) });
         }
         if (!faces.length || !paved(x, z) || lamps.some(([u, v]) => Math.hypot(x - u, z - v) < 2)) continue;
         const stand = taxiStand(axis, kerb, sign, mid);
@@ -957,6 +961,23 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     go(p);
   }
 
+  // The route ends just outside the facade. Carry the last step to the
+  // actual glass plane without steering the sidewalk crowd into the wall.
+  function threshold(p, face) {
+    const f = Math.max(0, 1 - Math.hypot(p.ux - face[0], p.uz - face[1]) / 1.1);
+    p.x += (face.threshold[0] - face[0] - p.dx) * f;
+    p.z += (face.threshold[1] - face[1] - p.dz) * f;
+  }
+
+  // The car remains stationary. Aim at the rear seat, 0.65 m behind
+  // the centre and 0.42 m towards the kerb, in the lane's own frame.
+  function transfer(p, r, leaving) {
+    const { L, sign, car } = r, across = L.axis === 'x';
+    const x = car.at.x + (across ? -0.65 * L.dir : 0.42 * sign);
+    const z = car.at.z + (across ? 0.42 * sign : -0.65 * L.dir);
+    p.transfer = { x, z, leaving, start: time, heading: Math.atan2(x - p.ux, z - p.uz) };
+  }
+
   function arrive(p) {
     const trip = p.trip;
     p.v = 0;
@@ -967,8 +988,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       p.timer = 24;
       p.ride.ready = true;
     } else if (p.end === 'board') {
-      p.fadeTo = 0;
+      transfer(p, p.ride, false);
     } else {
+      // Show the final footfall exactly at the threshold for one frame.
+      p.lastStep = p.pts.at(-1).threshold;
       observe?.('entry', p);
       trip.next = time + trip.delay;
       trip.person = null;
@@ -979,8 +1002,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   function passenger(p, dt) {
     const trip = p.trip, r = p.ride;
     if (p.mode === 'board') {
-      if (p.fade > 0) return;
+      turn(p, p.transfer.heading, dt);
+      if (time - p.transfer.start < 1.25 - 1e-6) return;
       observe?.('pickup', p);
+      p.fade = 0;
       r.done = true;
       r.L.request = null;
       p.ride = null;
@@ -1031,9 +1056,12 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       residentCount++;
       trip.person = p;
       p.trip = trip;
+      p.exitFace = trip.drop ? null : start;
+      p.fade = 1;
       trip.delay = to.delay + p.rand() * 15;
       trip.returnPath = [lane(mid), lane(to.a), to.face];
       if (trip.drop) {
+        transfer(p, trip.request, true);
         observe?.('drop', p);
         trip.request.done = true;
         trip.request = stand.L.request = null;
@@ -1070,6 +1098,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       if ((p.timer -= dt) > 0) return;
       const d = p.seat;
       p.fadeTo = 1;
+      if (life) p.fade = 1;
       p.heading = hq.heading;
       p.seat = null;
       p.pts = [[d.fx, d.fz, null], [...d.lane(p.lane), null]];
@@ -1309,9 +1338,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       } else if (!p.entering) {
         p.entering = true;
         p.pts = [[d.x, d.z, null]];
-      } else { // through the door: gone from the street for a while (fading out inside the lobby)
+      } else { // through the door: gone from the street for a while (hidden in the lobby)
         p.approach = p.entering = false;
         p.mode = 'inside';
+        if (life) p.fade = 0;
         p.fadeTo = 0;
         p.timer = 20 + p.rand() * 70;
       }
@@ -1638,7 +1668,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     for (let i = live.length - 1; i >= 0; i--) {
       const p = live[i];
       p.fade = Math.max(0, Math.min(1, p.fade + Math.sign(p.fadeTo - p.fade) * dt * 0.8));
-      if (p.dying && p.fade <= 0) {
+      if (p.dying && (p.lastStep || p.fade <= 0)) {
         free.push(p.id);
         live[i] = live[live.length - 1];
         live.pop();
@@ -1673,9 +1703,24 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         warp(rx, rz, shift);
         p.x = rx + shift[0];
         p.z = rz + shift[1];
+        if (p.trip && p.pts[p.k]?.threshold) threshold(p, p.pts[p.k]);
+        else if (p.trip && !p.k && p.exitFace) threshold(p, p.exitFace);
       }
       p.y += (p.gy - p.y) * Math.min(1, dt * 12 || 1);
-      const x = p.x, z = p.z, L = p.look;
+      const L = p.look;
+      let x = p.x, z = p.z, crouch = 0;
+      if (p.lastStep) {
+        x = p.lastStep[0];
+        z = p.lastStep[1];
+      } else if (p.transfer) {
+        const a = p.transfer, elapsed = time - a.start;
+        // Settle and face the car before bending. Reverse on the way out.
+        const u = Math.min(1, Math.max(0, a.leaving ? 1 - elapsed / 0.6 : (elapsed - 0.55) / 0.6));
+        crouch = u * u * (3 - 2 * u);
+        x += (a.x - x) * crouch;
+        z += (a.z - z) * crouch;
+        if (a.leaving && !u) p.transfer = null;
+      }
       p.dist = Math.sqrt((x - c.x) ** 2 + (p.y + 0.9 - c.y) ** 2 + (z - c.z) ** 2);
       if (p.dist > CROWD.distance || p.fade <= 0) continue;
       sphere.center.set(x, p.y + 0.9, z);
@@ -1688,7 +1733,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       arr[o++] = L.seed; arr[o++] = p.lean; arr[o++] = p.pitch; arr[o++] = L.glow;
       arr[o++] = p.fwd; arr[o++] = p.recline; arr[o++] = p.cross; arr[o++] = p.tap;
       arr[o++] = p.eat; arr[o++] = p.work;
-      arr[o] = p.hail;
+      arr[o++] = p.hail; arr[o] = crouch;
       const lod = p.dist < near ? 0 : p.dist < mid ? 1 : 2;
       for (const m of L.mods) {
         const e = fig.meshes[m][lod];

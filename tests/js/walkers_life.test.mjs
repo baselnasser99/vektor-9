@@ -18,11 +18,14 @@ test('door visits and kerb service share the traffic clock', { timeout: 120000 }
     const stops = new Set(), times = [], events = { entry: 0, exit: 0, pickup: 0, drop: 0 };
     const observe = (event, p) => {
       if (event === 'crowd') { live = p; return; }
+      assert.equal(p.fade, 1, event);
+      if (event === 'entry') assert.ok(p.lastStep);
       if (event === 'entry' || event === 'exit') {
         const tile = snap.tiles[layout.tileAt(p.ux) + layout.tileAt(p.uz) * layout.n];
         assert.ok(tile.on && ['market', 'house'].includes(tile.k));
       }
       if (event === 'pickup' || event === 'drop') {
+        assert.equal(p.transfer.leaving, event === 'drop');
         const r = p.ride ?? p.trip.request;
         const { car, L, d } = r;
         if (car.type !== 'taxi' || car.edge !== L.edge || Math.abs(car.d - d) > 0.2 || car.v ||
@@ -45,6 +48,12 @@ test('door visits and kerb service share the traffic clock', { timeout: 120000 }
             layout.roadTiles?.some(([x, z]) => Math.abs(x - c.at.x) < 40 && Math.abs(z - c.at.z) < 40)) illegal++;
       }
       for (const p of live) if (p.trip || (enabled && p.mode === 'walk' && !p.bridge && !p.seat?.door)) {
+        if (p.trip) assert.equal(p.fade, 1, 'local visits stay full size');
+        if (p.mode === 'board') {
+          assert.ok(p.transfer && !p.transfer.leaving);
+          assert.equal(p.ride.car.v, 0);
+          assert.equal(p.ride.car.d, p.ride.d);
+        }
         const x = p.ux + p.dx, z = p.uz + p.dz;
         const col = layout.tileAt(x), row = layout.tileAt(z);
         const tile = snap.tiles[row * layout.n + col];
