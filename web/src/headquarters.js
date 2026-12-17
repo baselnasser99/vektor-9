@@ -77,6 +77,26 @@ function placed({ tiles }, { n, pos, lines }, cells, heading) {
   return { tiles: new Set(ids), cells, x, z, heading, street, floors: Math.max(...ids.map((i) => tiles[i].f ?? 0)), sector: by * (n / BLOCK) + bx };
 }
 
+// Sleeve the two rakers in headquarters.py terrace(), in site coordinates.
+// Their centrelines run from (y,w) = (41,10.3) to (50.26,20.2).
+function deckSupports(g, roles) {
+  const pitch = Math.atan2(9.26, 9.9);
+  for (const tower of [-24, 24]) for (const offset of [-8, 8]) {
+    const x = tower + offset;
+    part(g, box(3.4, 5, 2.6, 1), roles.graphite, x, 41, 10.8);
+    part(g, box(2.8, 1.8, 3, 1), roles.fin, x, 50.45, 19.3);
+    part(g, box(1.7, 1.6, 13.6, 1), roles.hull, x, 45.63, 15.25).rotation.x = -pitch;
+    part(g, box(1.8, 0.16, 0.1, 0), roles.crimson, x, 39.3, 12.12);
+
+    // Split cheek plates leave a channel for a light along the soffit.
+    for (const side of [-1, 1]) {
+      part(g, box(0.66, 2.4, 13, 1), roles.fin, x + side * 0.9, 45.63, 15.25).rotation.x = -pitch;
+    }
+    part(g, box(0.28, 0.12, 10.4, 0), roles.eye, x, 45.02, 15.82).rotation.x = -pitch;
+    part(g, box(2.6, 2.6, 1.1, 1), roles.graphite, x, 44.25, 13.77).rotation.x = -pitch;
+  }
+}
+
 // The headquarters, in a group whose origin is the site's centre on the paving and whose +z is its front: both
 // towers' stacks, the plaza and the skybridge. Nearly all of it is near-black armour and titanium; light is embedded:
 // crimson channels and divisions, the eye over the right gateway, cool white where people are, red warning lights,
@@ -103,6 +123,7 @@ export function buildHQ(kit, site, lit, stage = 3) {
     if (y >= WORKS.top[stage]) continue; // not built yet
     put(`hq_${kind}_l`, -HQ.TOWER[0], y, HQ.TOWER[1]);
     put(`hq_${kind}_r`, HQ.TOWER[0], y, HQ.TOWER[1]);
+    if (kind === 'shaft_b') deckSupports(g, roles);
   }
   if (stage > 1) put('hq_plaza', 0, 0, 0); // laid in the shell stage, unlit until complete
   if (!done) return hqWorks(kit, g, stage, lit);
