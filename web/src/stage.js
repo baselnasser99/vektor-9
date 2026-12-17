@@ -175,7 +175,8 @@ export function createStage({ span, fog, camera: [cx, cy, cz], target: [tx, ty, 
       await renderer.compileAsync(scene, camera);
       renderer.setRenderTarget(null);
       target.dispose();
-      scene.environment = pmrem.fromScene(scene, 0.02, 0.5, far, { position: new THREE.Vector3(...at) }).texture;
+      // r170 fromScene takes no position: it captures at the origin, inside the Relay Tower's base. ?reflpos=1 captures at `at`.
+      scene.environment = (REFL_AT ? captureAt(renderer, pmrem, scene, at, far) : pmrem.fromScene(scene, 0.02, 0.5, far)).texture;
       blank.dispose();
       if (sky) scene.remove(sky), sky.geometry.dispose(), sky.material.dispose();
       scene.environmentIntensity = LOOK.env;
@@ -297,6 +298,19 @@ export function brightSky(radius, gain) {
   const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
   sky.name = 'captureSky';
   return sky;
+}
+
+// The reflection capture at a point (047): a cube camera there renders the scene into a 256 px half-float cube (the size
+// fromScene uses), which PMREM filters; the cube is freed after, so it costs one transient target. fromScene's 0.02 rad
+// pre-blur has no fromCubemap equivalent, so these reflections are a touch sharper. ?reflpos=1 until the owner judges it.
+const REFL_AT = query.get('reflpos') === '1';
+export function captureAt(renderer, pmrem, scene, at, far) {
+  const cube = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType }), eye = new THREE.CubeCamera(0.5, far, cube);
+  eye.position.set(...at);
+  eye.update(renderer, scene);
+  const out = pmrem.fromCubemap(cube.texture);
+  cube.dispose();
+  return out;
 }
 
 // Three sorts the shadow-casting moon first. Limit only the specular term
