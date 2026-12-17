@@ -312,7 +312,7 @@ function districts(snap, layout, net) {
 }
 
 // Places in sector k where people stand or sit, each { members: [{ x, z, heading, sit }], acts, corp }.
-function places(k, snap, layout, net, info, seats, food, lamps) {
+function places(k, snap, layout, net, info, seats, food, lamps, v2) {
   const { n, pos, lines } = layout, { tiles } = snap, { S, e0, e1, hub } = net, { bx, by } = info;
   const rand = rng(snap.seed * 977 + k * 131 + 3), list = [];
   const sides = [
@@ -325,13 +325,17 @@ function places(k, snap, layout, net, info, seats, food, lamps) {
   const outward = (sd) => (sd.along === 'x' ? (sd.in > 0 ? Math.PI : 0) : sd.in > 0 ? -Math.PI / 2 : Math.PI / 2);
   const cuts = layout.expressway ? blockCuts(layout).paving : [];
   const add = (members, acts, corp = false) => {
+    const count = members.length;
     members = members.filter((m) => Math.hypot(m.x - hub, m.z - hub) > PLAZA - 2 && !cuts.some((P) => insideRing(P, m.x, m.z))); // never on the roundabout, nor in a landed ramp's cut (its lane, its fill) or a sweep's closed sidewalk
+    if (v2 && acts[0] === 'talk' && members.length !== count) return;
     if (members.length) list.push({ members, acts, corp });
   };
   const ring = (cx, cz, count, r) => { // a small group facing its middle
     const turn = rand() * Math.PI * 2;
+    if (v2) r *= 1.24;
     return Array.from({ length: count }, (_, i) => {
-      const a = turn + (i * Math.PI * 2) / count + (rand() - 0.5) * 0.5, rr = r * (0.85 + rand() * 0.3);
+      const a = turn + (i * Math.PI * 2) / count + (rand() - 0.5) * (v2 ? 0.2 : 0.5);
+      const rr = r * (v2 ? 0.9 + rand() * 0.2 : 0.85 + rand() * 0.3);
       const x = cx + Math.sin(a) * rr, z = cz + Math.cos(a) * rr;
       return { x, z, heading: Math.atan2(cx - x, cz - z) };
     });
@@ -344,7 +348,8 @@ function places(k, snap, layout, net, info, seats, food, lamps) {
       const [x, z] = place(sd, sd.at(j) + (rand() - 0.5) * 6, 3.3), face = outward(sd) + (rand() - 0.5) * 1.4;
       const two = rand() < (shop ? 0.6 : 0.25), members = [{ x, z, heading: face }];
       if (two) { // a pair talking, half turned to each other
-        const [dx, dz] = sd.along === 'x' ? [0.75, 0] : [0, 0.75];
+        const gap = v2 ? 0.93 : 0.75;
+        const [dx, dz] = sd.along === 'x' ? [gap, 0] : [0, gap];
         members[0].heading = Math.atan2(dx, dz) + (rand() - 0.5) * 0.6;
         members.push({ x: x + dx, z: z + dz, heading: Math.atan2(-dx, -dz) + (rand() - 0.5) * 0.6 });
       }
@@ -591,9 +596,13 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   const slotsOf = (s) => {
     if (s.slots) return s.slots;
     const open = ({ x, z }) => layout.openTile(layout.tileAt(x), layout.tileAt(z)); // no one stands on closed land (ADR-0021)
-    const rand = rng(snap.seed * 7919 + s.k * 104729 + 17), spots = places(s.k, snap, layout, net, s, seats, food, lamps).filter((sp) => sp.members.every(open));
+    const rand = rng(snap.seed * 7919 + s.k * 104729 + 17), spots = places(s.k, snap, layout, net, s, seats, food, lamps, v2).filter((sp) => sp.members.every(open));
     if (v2) for (let i = spots.length - 1; i >= 0; i--) {
       const spot = spots[i];
+      if (spot.acts[0] === 'talk') {
+        if (!spot.members.every(({ x, z }) => paved(x, z))) spots.splice(i, 1);
+        continue;
+      }
       spot.members = spot.members.filter(({ x, z }) => paved(x, z));
       if (!spot.members.length) spots.splice(i, 1);
     }
@@ -614,7 +623,22 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   };
 
   // Bringing people to life and letting them go.
+  // Shoulder centre plus the widest sleeve, scaled as in figures.js.
+  const halfWidth = (p) => (0.215 + 0.064) * 1.24 * p.look.build;
+  function conversation(spot) {
+    if (!spot || spot.members.length < 2 || !spot.acts.includes('talk') || spot.members.some((m) => m.seat)) return null;
+    const n = spot.members.length;
+    let x = 0, z = 0, radius = 0;
+    for (const m of spot.members) {
+      x += m.x / n;
+      z += m.z / n;
+    }
+    for (const m of spot.members) radius = Math.max(radius, Math.hypot(m.x - x, m.z - z));
+    return { x, z, radius };
+  }
   const spawn = (s, slot) => {
+    const circle = v2 && conversation(slot.spot);
+    if (circle && free.length < slot.n) return [];
     const rand = rng(slot.seed), only = slot.spot?.only;
     const weights = only !== undefined ? s.weights.map((w, i) => (i === only ? 1 : 0)) : slot.spot?.corp ? s.weights.map((w, i) => (i === 1 ? w * 3 : w)) : s.weights;
     const made = (slot.spot ? slot.spot.members : [null]).map((m) => {
@@ -629,6 +653,9 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       if (v2) {
         p.dx = p.dz = 0;
         p.limit = Infinity;
+        p.radius = halfWidth(p);
+        p.bucket = p.bypass = null;
+        p.bx = p.bz = p.passX = p.passZ = p.pass = 0;
       }
       if (m) {
         Object.assign(p, { ux: m.x, uz: m.z, heading: m.heading, mode: m.sit ? 'sit' : 'idle', sit: m.sit ? 1 : 0, static: true });
@@ -640,17 +667,28 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         }
       } else startWalk(p, true, v2 && s.live.at(-1)?.[0]);
       if (v2 && !p.bridge) {
-        if (occupied(p)) {
+        if (!circle && occupied(p)) {
           if (p.seat?.taken === p) p.seat.taken = null;
           free.push(p.id);
           return null;
         }
-        index(p, p.ux, p.uz);
+        if (!circle) index(p, p.ux, p.uz);
       }
       p.y = p.floor ?? ground(p.ux, p.uz);
-      live.push(p);
+      if (!circle) live.push(p);
       return p;
     }).filter(Boolean);
+    if (circle) {
+      // Reserve the whole conversation, including its empty centre, or none.
+      const leader = made[0];
+      leader.radius = circle.radius + Math.max(...made.map(halfWidth));
+      if (occupied(leader, circle.x, circle.z)) {
+        for (const p of made) free.push(p.id);
+        return [];
+      }
+      live.push(...made);
+      index(leader, circle.x, circle.z);
+    }
     if (made.length > 1 && made[0].mode === 'sit') made.forEach((p, i) => (p.partner = made[(i + 1) % made.length])); // a bench or table shared
     for (const p of made) if (p.static) {
       setAct(p, pick(p.rand, slot.spot.acts));
@@ -662,6 +700,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   const retire = (p) => {
     p.fadeTo = 0;
     p.dying = true;
+    if (v2) unindex(p);
     if (p.seat?.taken === p) p.seat.taken = null;
   };
 
@@ -1038,21 +1077,44 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     p.latV += ((want - p.lat) * k - p.latV * 2 * Math.sqrt(k)) * dt;
     p.lat += p.latV * dt;
   };
+  // The preview keeps the grid between frames. A walker only changes
+  // buckets on a cell boundary, and a conversation occupies one entry.
+  function unindex(p) {
+    const list = p.bucket;
+    if (!list) return;
+    const i = list.indexOf(p);
+    list[i] = list[list.length - 1];
+    list.pop();
+    if (!list.length) grid.delete(p.key);
+    p.bucket = null;
+  }
   function index(p, x, z) {
     p.rx = x;
     p.rz = z;
     const key = cell(x, z);
-    if (!grid.has(key)) grid.set(key, []);
-    grid.get(key).push(p);
+    if (p.bucket && key === p.key) return;
+    unindex(p);
+    p.key = key;
+    p.bucket = grid.get(key);
+    if (!p.bucket) grid.set(key, p.bucket = []);
+    p.bucket.push(p);
   }
-  function occupied(p) {
+  function occupied(p, x = p.ux, z = p.uz) {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-      const list = grid.get(cell(p.ux + i * 2.5, p.uz + j * 2.5));
+      const list = grid.get(cell(x + i * 2.5, z + j * 2.5));
       if (list) for (const q of list) {
         if (q.dying || Math.abs((p.floor ?? 0) - (q.floor ?? 0)) > 2) continue;
-        const gap = p.static && q.static ? 0.68 : 0.85;
-        if ((q.rx - p.ux) ** 2 + (q.rz - p.uz) ** 2 < gap * gap) return true;
+        const gap = Math.max(p.static && q.static ? 0.68 : 0.85, p.radius + q.radius + 0.04);
+        if ((q.rx - x) ** 2 + (q.rz - z) ** 2 < gap * gap) return true;
       }
+    }
+    return false;
+  }
+  // A bypass must fit between the kerb and the building line. Ground alone
+  // also reports raised land behind the sidewalk, so check the corridor.
+  function room(x, z, radius) {
+    for (const l of layout.lines) {
+      if (Math.min(Math.abs(x - l.c), Math.abs(z - l.c)) + radius <= l.w / 2) return paved(x, z);
     }
     return false;
   }
@@ -1061,7 +1123,8 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   function steer(p, dt) {
     p.limit = Infinity;
     const moving = p.mode === 'walk', waiting = p.mode === 'wait';
-    if (!p.approach && (moving || waiting)) {
+    let obstacle = null, nearest = Infinity, target = 0, contact = null, clearance = Infinity;
+    if (moving || waiting) {
       let push = 0, near = 0;
       const crossing = moving && p.pts[p.k]?.[3];
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
@@ -1071,6 +1134,30 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
           if (q === p || q.dying || q.mode === 'inside' || Math.abs(q.y - p.y) > 2) continue;
           const x = q.rx - p.rx, z = q.rz - p.rz;
           const ahead = x * p.dirx + z * p.dirz, side = z * p.dirx - x * p.dirz;
+          if (moving && q.mode !== 'walk') {
+            const gap = p.radius + q.radius + 0.08;
+            // A second person can be closer than the circle we are passing.
+            if (x * x + z * z < (gap + 0.15) ** 2) {
+              const space = Math.sqrt(x * x + z * z) - gap;
+              if (space < clearance) {
+                contact = q;
+                clearance = space;
+              }
+            }
+            const offset = side - p.dx * p.dirz + p.dz * p.dirx;
+            if (ahead < -gap || ahead > 4 || Math.abs(offset) > gap + 0.65) continue;
+            // Brake before reaching the near arc, until the sidestep clears it.
+            if (!crossing && ahead > 0 && Math.abs(side) < gap) {
+              const free = ahead - Math.sqrt(gap * gap - side * side);
+              p.limit = Math.min(p.limit, Math.max(0, free * 2.5));
+            }
+            const distance = ahead - gap;
+            if (distance >= nearest || (Math.abs(offset) > gap && Math.abs(side) > gap)) continue;
+            nearest = distance;
+            obstacle = q;
+            target = offset;
+            continue;
+          }
           if (waiting) {
             if (x * x + z * z < 0.64) push += side > 0 ? -1 : 1;
             continue;
@@ -1091,7 +1178,28 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       if (waiting) {
         p.latV = 0;
         p.lat = Math.max(-1, Math.min(1, p.lat + Math.sign(push) * dt));
-      } else spring(p, Math.sign(push) * AWAY * near, push ? 12 : 2, dt);
+      } else if (obstacle) {
+        const q = obstacle, r = p.radius + q.radius + 0.2;
+        // Hold the chosen side until clear. Recheck at turns and for moving queues.
+        if (p.bypass !== q || p.bx * p.dirx + p.bz * p.dirz < 0.9 ||
+            Math.abs(p.passX - q.rx) + Math.abs(p.passZ - q.rz) > 0.2) {
+          p.passX = q.rx;
+          p.passZ = q.rz;
+          p.bypass = q;
+          p.bx = p.dirx;
+          p.bz = p.dirz;
+          let sign = target > 0 ? -1 : 1;
+          if (!room(q.rx - sign * r * p.dirz, q.rz + sign * r * p.dirx, p.radius)) {
+            sign = -sign;
+            if (!room(q.rx - sign * r * p.dirz, q.rz + sign * r * p.dirx, p.radius)) sign = 0;
+          }
+          p.pass = sign;
+        }
+        spring(p, p.pass ? target + p.pass * r : p.lat, 15, dt);
+      } else {
+        p.bypass = null;
+        spring(p, p.approach ? 0 : Math.sign(push) * AWAY * near, push ? 12 : 2, dt);
+      }
     } else spring(p, 0, 12, dt);
     const x = -p.dirz * p.lat - p.dx, z = p.dirx * p.lat - p.dz;
     // During a pivot a sideways correction can point behind the walker.
@@ -1099,14 +1207,25 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     const scale = Math.min(1, dt * rate / Math.max(1e-6, Math.hypot(x, z)));
     p.dx += x * scale;
     p.dz += z * scale;
+    // A late turn or a neighbour stopping can put the next step inside the
+    // boundary. Keep the route intact and slide the displayed step along it.
+    if (contact && dt > 0) {
+      const q = contact, gap = p.radius + q.radius + 0.025;
+      const dx = p.ux + p.dx - q.rx, dz = p.uz + p.dz - q.rz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < gap * gap && d2 > 0) {
+        const correction = gap / Math.sqrt(d2) - 1;
+        p.dx += dx * correction;
+        p.dz += dz * correction;
+      }
+    }
   }
   function avoid(dt) {
     dt = Math.min(dt, 0.1); // the spring stays stable after a stall
-    if (v2 && grid.size > 4000) grid.clear();
-    for (const list of grid.values()) list.length = 0; // the cells' lists are kept and refilled
+    if (!v2) for (const list of grid.values()) list.length = 0; // the cells' lists are kept and refilled
     for (const p of live) {
       if (v2) {
-        if (!p.bridge && !p.dying) index(p, p.ux + p.dx, p.uz + p.dz);
+        if (!p.static && !p.bridge && !p.dying) index(p, p.ux + p.dx, p.uz + p.dz);
         continue;
       }
       if (p.dist > 160) continue;
@@ -1119,7 +1238,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     if (!v2 && grid.size > 4000) grid.clear(); // after a long flight, forget empty cells
     for (const p of live) {
       if (v2) {
-        if (p.static || p.bridge) continue;
+        if (p.static || p.bridge || p.dying) continue;
         if (p.dist <= 160) steer(p, dt);
         else if ((frame + p.id) % 3 === 0) steer(p, Math.min(0.1, dt * 3));
         continue;
