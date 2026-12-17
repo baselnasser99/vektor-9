@@ -362,6 +362,7 @@ function industrial(c) {
 // skybridges.
 function mega(c) {
   const { kit, fw, f, H, seed, lit } = c, frame = kit.trim(palette.gunmetal), seam = kit.glow(seed % 2 ? palette.neonCyan : c.warm, 1.6);
+  const trim = kit.trim(palette.slate);
   podium(kit, c.g, c.rand, lit, c.warm, fw);
   const layers = 3 + (seed % 2), base = 2 * F, per = Math.max(2, Math.floor((f - 2) / layers));
   let y = base, top, from = base;
@@ -373,6 +374,14 @@ function mega(c) {
     from = y;
     y = vol(c, w, d, y, y1, wall, ox, 0, 0.6);
     const r = soft(c, w, d);
+    const h = y - from - 0.8, mid = from + h / 2 + 0.25;
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 1]) {
+        const x = ox + side * (w / 2 - 0.48), z = end * (d / 2 - 0.48);
+        part(c.g, box(1.24, h, 1.24, 0), trim, x, mid, z);
+        part(c.g, box(0.92, h, 0.92, 0), frame, x + side * 0.27, mid, z + end * 0.27);
+      }
+    }
     if (lit && k < layers - 1) part(c.g, r ? prism(w + 0.7, 0.18, d + 0.7, r + 0.35) : box(w + 0.7, 0.18, d + 0.7, 0), seam, ox, y - 0.25, 0);
   }
   // Exoskeleton: two columns up the +x face, braced at every layer.
