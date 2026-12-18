@@ -2,12 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
-globalThis.location = { search: '?reno=b' };
-const { readGlb } = await import('./harness.mjs');
-const { shopfronts } = await import('../../web/src/city.js');
-const { storefront, podium, PODIUM_ROUND } = await import('../../web/src/tiles.js');
-const { rng } = await import('../../web/src/geometry.js');
-delete globalThis.location;
+import { readGlb } from './harness.mjs';
+import { shopfronts } from '../../web/src/city.js';
+import { storefront, podium, PODIUM_ROUND } from '../../web/src/tiles.js';
+import { rng } from '../../web/src/geometry.js';
 
 const models = {};
 for (const name of ['shop_frame', 'shop_stalls', 'shop_counter', 'shop_arcade', 'storefront', 'storefront_l'])
