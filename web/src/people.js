@@ -576,7 +576,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   };
   const doors = hq ? doorsOf(hq, hqAt, net) : [];
   const fig = figures(CAPACITY), arr = fig.data.image.data;
-  const panels = !still && params.get('doors') === '1' ? buildingDoors(fig.group) : null;
+  const panels = !still ? buildingDoors(fig.group) : null;
   if (panels && hq) for (const d of doors) {
     if (d.courier) continue;
     // The security door projects 0.275 m from the lobby glass at w=2.
