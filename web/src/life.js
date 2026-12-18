@@ -662,6 +662,25 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   };
   let t = 0;
   const moved = [], edges = [...links.map((L) => L.edge), ...links.flatMap((L) => (L.moves ?? []).map((mv) => mv.edge))];
+  // Review only: schedule a distant through taxi in a clear approach
+  // slot. From here service(), car following and the turn all run normally.
+  function scheduleTaxi(L) {
+    const r = L.request;
+    if (!r?.demo || r.car || active >= 3) return;
+    const d = Math.max(2.5, r.d - 18);
+    if (!entering(L, d, r.d - d + CAR + 5)) return;
+    const c = cars.find((v) => v.type === 'taxi' && !v.state && !v.ride && !v.cleared &&
+      !v.held && v.edge.link && !v.link.pts && !v.link.out && v.d > 8 &&
+      v.d < v.edge.len - 10 && v.at.distanceToSquared(EYE) > 200 ** 2);
+    if (!c) return;
+    c.edge.cars.splice(c.edge.cars.indexOf(c), 1);
+    Object.assign(c, { link: L, edge: L.edge, d, v: 6, stopped: 0, placed: -1,
+      picked: false, checkFrom: undefined, choice: choose(L, c) });
+    L.edge.cars.push(c);
+    L.edge.cars.sort((a, b) => b.d - a.d);
+  }
+  const params = new URLSearchParams(globalThis.location?.search);
+  const demo = params.get('life') === '1' && params.has('lifedemo');
   const tick = (dt) => {
     dt = Math.min(dt, 0.1); // a stalled tab must not jump cars through each other
     t += dt;
@@ -671,6 +690,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       N.arm = Math.max(0, Math.min(1, N.arm + (N.lift ? 1 : -1) * (dt / LIFT)));
     }
     if (trippers.length) trips(dt);
+    if (demo) for (const L of kerbLanes) if (L.request) scheduleTaxi(L);
     for (const E of edges) {
       if (!E.cars.length) continue; // most connectors are empty most of the time
       E.cars.forEach((c, i) => {
@@ -769,7 +789,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   for (const mesh of meshes) mesh.frustumCulled = false; // cars move far from where the meshes were created
   const g = new THREE.Group();
   g.add(...meshes, signals(kit, roads, warp, onFrame, () => t), arms(kit, booths, onFrame));
-  if (new URLSearchParams(globalThis.location?.search).get('life') === '1' && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (params.get('life') === '1' && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
     indicator = new THREE.InstancedMesh(box(0.19, 0.12, 0.19, 0), kit.glow(palette.amber, 3), 3);
     indicator.count = 0;
     indicator.frustumCulled = false;

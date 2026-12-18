@@ -34,7 +34,7 @@ test('door visits and kerb service share the traffic clock', { timeout: 120000 }
       if (Math.hypot(p.ux - 115, p.uz - 84) > 300) return;
       if (events[event]++ < 2) console.log(event, t.toFixed(1), p.ux.toFixed(2), p.uz.toFixed(2));
     };
-    people({ ...streets, snap, layout, camera, observe, warp: (x, z, out) => out.fill(0),
+    people({ ...streets, snap, layout, camera, controls: { target: { x: 121, z: -13.5 } }, observe, warp: (x, z, out) => out.fill(0),
       clock: () => t, onFrame: (fn) => { update = fn; } });
     run(180, (now) => {
       t = now;
@@ -66,6 +66,44 @@ test('door visits and kerb service share the traffic clock', { timeout: 120000 }
     assert.equal(illegal, 0);
     assert.equal(inside, 0);
     for (const count of Object.values(events)) assert.equal(count > 0, enabled);
+    // Frozen round 2 schedule with a valid demo target but no lifedemo flag.
+    if (enabled && !process.env.SNAPSHOT) {
+      assert.deepEqual(events, { entry: 20, exit: 27, pickup: 3, drop: 4 });
+      assert.equal(stops.size, 7);
+    }
+  } finally {
+    globalThis.location = old;
+  }
+});
+
+test('lifedemo schedules a shared taxi and doorway near the target', { timeout: 60000 }, () => {
+  const old = globalThis.location;
+  try {
+    globalThis.location = { search: '?life=1&lifedemo' };
+    const snap = fixture('sim-v4-seed7-t4032.json.gz'), { streets, layout, run } = city(snap);
+    const camera = new PerspectiveCamera(), target = { x: 121, z: -13.5 };
+    camera.position.set(112, 3, -14.7);
+    let update, t = 0, taxi, door;
+    const seen = [];
+    people({ ...streets, snap, layout, camera, controls: { target }, warp: (x, z, out) => out.fill(0),
+      clock: () => t, onFrame: (fn) => { update = fn; },
+      observe(event, p) {
+        if (event === 'crowd') return;
+        assert.ok(Math.hypot(p.ux - target.x, p.uz - target.z) < 40);
+        assert.equal(p.fade, 1);
+        if (event === 'drop') taxi = p.trip.request.car;
+        if (event === 'exit') door = p.exitFace.threshold;
+        if (event === 'entry') assert.deepEqual(p.lastStep, door);
+        if (event === 'pickup') {
+          assert.equal(p.ride.car, taxi);
+          assert.equal(taxi.v, 0);
+          assert.equal(p.transfer.leaving, false);
+        }
+        seen.push(event);
+      },
+    });
+    run(20, (now) => { t = now; update(0.1); });
+    assert.deepEqual(seen, ['drop', 'exit', 'entry', 'pickup']);
   } finally {
     globalThis.location = old;
   }

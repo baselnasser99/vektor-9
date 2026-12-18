@@ -565,6 +565,7 @@ function seatsOf(benches, food, layout, net) {
 export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], visitors = [], clock, camera, controls, onFrame, still, observe }) {
   const params = new URLSearchParams(globalThis.location?.search);
   const life = !still && params.get('life') === '1';
+  const demo = life && params.has('lifedemo') && controls?.target;
   const net = network(layout), info = districts(snap, layout, net), { S, G, N, adj, dist, next } = net;
   // The headquarters (headquarters.js), if there is one: its frame (u across its front, w out from it), its paved
   // plaza and gateway, the people it keeps there, its three doors and its delivery bay.
@@ -938,7 +939,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         if (!stand && faces.length < 2) continue;
         const seed = (first * 113 + edge * 173 + (horizontal ? 1 : 2)) * 31 + snap.seed;
         const rand = rng(seed);
-        list.push({ faces, stand, point, mid, seed, next: time + rand() * 24, drop: stand && rand() < 0.3 });
+        list.push({ faces, stand, point, mid, seed, axis, kerb, sign, next: time + rand() * 24, drop: stand && rand() < 0.3 });
       }
     }
     return list;
@@ -975,6 +976,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     const { L, sign, car } = r, across = L.axis === 'x';
     const x = car.at.x + (across ? -0.65 * L.dir : 0.42 * sign);
     const z = car.at.z + (across ? 0.42 * sign : -0.65 * L.dir);
+    if (p.trip.demo) console.info('lifedemo', leaving ? 'drop' : 'boarding', time, p.ux, p.uz);
     p.transfer = { x, z, leaving, start: time, heading: Math.atan2(x - p.ux, z - p.uz) };
   }
 
@@ -992,6 +994,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     } else {
       // Show the final footfall exactly at the threshold for one frame.
       p.lastStep = p.pts.at(-1).threshold;
+      if (trip.demo) console.info('lifedemo', 'entry', time, ...p.lastStep);
       observe?.('entry', p);
       trip.next = time + trip.delay;
       trip.person = null;
@@ -1004,6 +1007,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     if (p.mode === 'board') {
       turn(p, p.transfer.heading, dt);
       if (time - p.transfer.start < 1.25 - 1e-6) return;
+      if (trip.demo) console.info('lifedemo', 'pickup', time);
       observe?.('pickup', p);
       p.fade = 0;
       r.done = true;
@@ -1022,8 +1026,8 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   }
 
   let residentCount = 0;
-  function dispatch(s) {
-    for (const trip of s.outings ??= outings(s)) {
+  function dispatch(s, routes = s.outings ??= outings(s)) {
+    for (const trip of routes) {
       if (trip.person || time < trip.next) continue;
       const { faces, point, mid, stand } = trip;
       const from = faces[0], to = faces.at(-1);
@@ -1032,23 +1036,23 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       const lane = (a) => point(a, 2.25);
       // Leave busy stretches to through walkers. Recheck the block later
       // instead of adding a visitor to a queue or a conversation.
-      if (!trip.drop && (nearby(...lane(from.a), 6) || nearby(...lane(mid), 5) ||
+      if (!trip.demo && !trip.drop && (nearby(...lane(from.a), 6) || nearby(...lane(mid), 5) ||
           nearby(...lane(to.a), 5))) {
         trip.next = time + 5;
         continue;
       }
       const start = trip.drop ? point(mid, -0.12) : from.face;
       if (trip.drop) {
-        if (!trip.request) stand.L.request = trip.request = { ...stand, drop: true };
+        if (!trip.request) stand.L.request = trip.request = { ...stand, drop: true, demo: trip.demo };
         if (!trip.request.arrived) continue;
         if (clock() - trip.request.arrived > 2) {
           trip.request.cancel = true;
           trip.request = stand.L.request = null;
-          trip.next = time + 10;
+          trip.next = time + (trip.demo ? 2 : 10);
           continue;
         }
       }
-      if (residentCount >= CROWD.max || occupied({ radius: 0.45 }, ...start)) continue;
+      if (!trip.demo && (residentCount >= CROWD.max || occupied({ radius: 0.45 }, ...start))) continue;
       const [p] = spawn(s, { seed: trip.seed++, n: 1, spot: {
         members: [{ x: start[0], z: start[1], heading: 0 }], acts: ['stand'],
       } });
@@ -1063,19 +1067,28 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       if (trip.drop) {
         transfer(p, trip.request, true);
         observe?.('drop', p);
-        trip.request.done = true;
-        trip.request = stand.L.request = null;
+        if (trip.demo) {
+          // Keep the cab at this stop for the passenger coming out.
+          trip.request.drop = false;
+          sequence.board = { ...trip, person: null, drop: false, next: time + 0.8 };
+        } else {
+          trip.request.done = true;
+          trip.request = stand.L.request = null;
+        }
         trip.drop = false;
         visit(p, trip.returnPath, 'enter');
       } else if (taxi) {
         trip.car = point(mid, -0.12);
-        p.ride = stand.L.request = { ...stand };
+        p.ride = trip.demo ? trip.request : (stand.L.request = { ...stand });
         visit(p, [lane(from.a), lane(mid), point(mid, 0.9)], 'hail');
       } else {
         visit(p, [lane(from.a), lane(to.a), to.face], 'enter');
         faces.reverse();
       }
-      if (start === from.face) observe?.('exit', p);
+      if (start === from.face) {
+        if (trip.demo) console.info('lifedemo', 'exit', time, ...start);
+        observe?.('exit', p);
+      }
       trip.lastTaxi = taxi;
       p.heading = Math.atan2(p.pts[0][0] - p.ux, p.pts[0][1] - p.uz);
     }
@@ -1626,11 +1639,65 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     // Lot guests have their own allowance. Use only empty resident slots.
     residentCount = live.length;
     for (const s of sectors) for (const group of s.guests) residentCount -= group.length;
+    if (demo) return review();
     for (const s of sectors) {
       if (s.d < (s.outings ? 240 : 190) && s.live.length) dispatch(s);
       else if (s.outings && (!s.live.length || s.d > 240)) clearOutings(s);
     }
   }
+  // Select a legal pair on one uninterrupted sidewalk. Never route a
+  // passenger across the street just because another door is closer.
+  let sequence;
+  function stopReview() {
+    if (!sequence) return;
+    const { drop, board } = sequence;
+    if (drop.person) retire(drop.person);
+    if (board?.person) retire(board.person);
+    const r = drop.request;
+    if (r && !r.done) {
+      r.cancel = true;
+      if (r.L.request === r) r.L.request = null;
+    }
+    sequence = null;
+  }
+  function review() {
+    // A camera jump, blocked path or long queue should not tie up a lane.
+    if (sequence) {
+      const { drop, next } = sequence;
+      const [x, z] = drop.point(drop.mid, 0);
+      if (Math.hypot(x - demo.x, z - demo.z) > 40 || time > next + 12) stopReview();
+    }
+    if (sequence) {
+      const { s, drop, board, next } = sequence;
+      if (!board) dispatch(s, [drop]);
+      else if (!board.request.done && !board.person) dispatch(s, [board]);
+      if (!board?.request.done || time < next || drop.person) return;
+      sequence = null;
+    }
+    let best = Infinity;
+    for (const s of sectors) {
+      const [x0, x1, z0, z1] = s.rect;
+      if (demo.x < x0 - 40 || demo.x > x1 + 40 || demo.z < z0 - 40 || demo.z > z1 + 40) continue;
+      for (const route of s.outings ??= outings(s)) for (const face of route.faces) {
+        const { axis, point, kerb, sign } = route;
+        const along = demo[axis], door = Math.hypot(face.face[0] - demo.x, face.face[1] - demo.z);
+        if (door > 40) continue;
+        for (const side of [-1, 1]) {
+          const mid = face.a + side * Math.min(4, Math.max(2, side * (along - face.a)));
+          const [x, z] = point(mid, 0.9), distance = Math.hypot(x - demo.x, z - demo.z);
+          if (distance > 40 || door + distance >= best || !paved(x, z) ||
+              lamps.some(([u, v]) => Math.hypot(x - u, z - v) < 2)) continue;
+          const stand = taxiStand(axis, kerb, sign, mid);
+          if (!stand || stand.L.request) continue;
+          best = door + distance;
+          sequence = { s, next: time + 20 };
+          sequence.drop = { ...route, faces: [face], mid, stand, demo: true, drop: true, next: time };
+        }
+      }
+    }
+    if (sequence) dispatch(sequence.s, [sequence.drop]);
+  }
+
   function clearOutings(s) {
     for (const trip of s.outings ?? []) {
       if (trip.person) retire(trip.person);
@@ -1643,6 +1710,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   }
   // Drops everyone (after a settings change) so the next stream starts afresh.
   function reset() {
+    if (demo) stopReview();
     for (const s of sectors) {
       [...s.live, ...s.guests].forEach((g) => g.forEach(retire));
       s.live = [];
@@ -1720,6 +1788,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         x += (a.x - x) * crouch;
         z += (a.z - z) * crouch;
         if (a.leaving && !u) p.transfer = null;
+        if (demo && !a.leaving && crouch >= 0.35 && !a.logged) {
+          a.logged = true;
+          console.info('lifedemo', 'crouch', time);
+        }
       }
       p.dist = Math.sqrt((x - c.x) ** 2 + (p.y + 0.9 - c.y) ** 2 + (z - c.z) ** 2);
       if (p.dist > CROWD.distance || p.fade <= 0) continue;
