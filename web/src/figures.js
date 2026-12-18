@@ -239,6 +239,11 @@ const POSE = /* glsl */ `
   spread = mix(spread, -0.32, side > 0.0 ? cross : 0.0) * sit;
   th = mix(th, 1.5 + lift, sit);
   kn = mix(kn, 1.5 - lift * 0.9 + (side < 0.0 ? tap * 0.08 * sin(t * 8.5) : 0.0), sit);
+  // Duck below the taxi roof. The thigh and shin bend in opposite
+  // directions, keeping the soles down without changing body scale.
+  float crouch = p6.w;
+  th = mix(th, 1.18, crouch);
+  kn = mix(kn, 2.14, crouch);
   float ua = -th * (0.55 + 0.35 * fract(seed * 3.7)) * (1.0 - sit), eb = 0.16 + 0.28 * walk + 0.15 * fract(seed * 5.3);
   float ab = 0.07 + 0.02 * walk;
   // Idle hands drift a little. Seated, the hands rest on the thighs, or the forearms on the knees with the hands
@@ -261,6 +266,13 @@ const POSE = /* glsl */ `
   else { ua = mix(ua, 0.32, eat); eb = mix(eb, 1.35, eat); }
   ua = mix(ua, 0.34 + 0.08 * sin(t * 2.3 + side * 1.7), work); eb = mix(eb, 1.2 + 0.18 * sin(t * 3.1 + side * 2.4), work);
   float twist = 0.07 * walk * sn, lean = 0.05 * walk + p4.y + 0.012 * sin(t * 1.4) + 0.05 * dev + sit * (0.02 + 0.42 * fwd - 0.16 * back);
+  if (side < 0.0) {
+    ua = mix(ua, 2.35 + 0.1 * sin(t * 4.0), p6.z);
+    eb = mix(eb, 0.65, p6.z);
+  }
+  lean += 0.62 * crouch;
+  ua = mix(ua, 0.48, crouch);
+  eb = mix(eb, 0.92, crouch);
   float hy = p2.x + talk * 0.12 * sin(t * 0.9), hp = p4.z + 0.4 * dev + 0.18 * eat * (1.0 - mouth) + 0.28 * work + talk * 0.05 * sin(t * 1.7) - sit * (0.32 * fwd - 0.12 * back) * (1.0 - dev);
   vec3 P = position, N = normal;
   if (b >= 11) P.y = 0.96 + (P.y - 0.96) * mix(0.68, 1.06, fract(seed * 13.7));
@@ -276,6 +288,7 @@ const POSE = /* glsl */ `
   if (b >= 1 && b <= 6) { vec3 w = vec3(0.0, ${WY}, 0.0); P = w + ry(rx(P - w, lean), twist); N = ry(rx(N, lean), twist); }
   // The body bobs twice a stride and shifts its weight; sitting lowers the hips onto the seat.
   P += vec3((0.012 * walk * sn + (1.0 - walk) * (1.0 - sit) * 0.015 * sin(t * 0.31)), walk * 0.03 * (cos(2.0 * ph) * 0.5 + 0.5) - sit * 0.391, -sit * 0.05);
+  P.y -= 0.46 * crouch;
   // Fading in and out (spawning, and beyond the crowd's distance), by shrinking to the feet: far off it is a pixel.
   float fade = p3.w * (1.0 - smoothstep(uFar * 0.82, uFar, distance(p0.xyz, cameraPosition)));
   vec3 size = vec3(p1.w, p1.z, p1.w);

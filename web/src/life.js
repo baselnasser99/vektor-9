@@ -277,6 +277,17 @@ function sample(E, d, out, nxt) {
 // walkers on the zebra it turns across. At crossings without lights (local streets) a car stops, then goes when
 // the crossing is clear, one at a time. Cars leaving town drive on into the haze and come back in on another road.
 // Physics is none: speed eases toward a target set by the gap ahead.
+// One passenger request per outer lane. Like zebraUse, scoped to the current city.
+let kerbLanes = [];
+export function taxiStand(axis, kerb, sign, along) {
+  for (const L of kerbLanes) {
+    if (L.axis !== axis || Math.abs(L.at + sign * 1.625 - kerb) > 0.01) continue;
+    const d = (along - L.from) * L.dir + 0.65; // rear passenger door
+    if (d > 15 && d < L.edge.len - 13) return { L, d, sign };
+  }
+  return null;
+}
+
 export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   const { nodes, links } = roads, rand = rng(77);
   registry.clear();
@@ -289,6 +300,37 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     if (N.type === 'booth') Object.assign(N, { arm: 0, lift: null }); // its arm down, no car let go
   }
   paths(roads, warp, hub);
+  kerbLanes = links.filter((L) => (L.kind === 'street' || WIDE.has(L.kind)) &&
+    !L.pts && !L.out && !L.walks?.length && L.k === L.n - 1 &&
+    Math.abs(L.to - L.from) > 30);
+  let indicator, active = 0;
+  const lamp = new THREE.Matrix4();
+  function service(c, E, room) {
+    const request = E.link.request;
+    if (!c.ride && (request?.ready || request?.drop) && active < 3 && !request.car && !c.cleared &&
+        request.d - c.d > 10 && request.d - c.d < 22 && room > request.d - c.d + 3) {
+      request.car = c;
+      c.ride = request;
+      active++;
+    }
+    const r = c.ride;
+    if (!r) return room;
+    const gap = r.d - c.d;
+    if (gap < -8 || (r.cancel && !r.arrived)) {
+      active--;
+      c.ride = null;
+      return room;
+    }
+    if (!r.arrived && gap < 0.12) {
+      r.arrived = t;
+      c.d = r.d;
+    }
+    if (r.arrived && (r.cancel || r.done || (r.drop && t - r.arrived > 7))) {
+      r.signal ??= Math.max(t, r.arrived + 2.8);
+      if (t > r.signal + 1.2) return room;
+    }
+    return Math.min(room, r.arrived ? 0 : gap);
+  }
   const booths = nodes.filter((N) => N.type === 'booth'); // the East Gate's (desert.js checkpointLanes)
   rampWalks.clear();
   rampWaits.clear();
@@ -357,11 +399,16 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     out[0] += c.spot.n[0] * f;
     out[2] += c.spot.n[1] * f;
   };
+  const pull = (r, d, out) => {
+    out[r.L.axis === 'x' ? 2 : 0] += r.sign * 0.52 * smooth((8 - Math.abs(d - r.d)) / 6);
+  };
   const place = () => {
+    if (indicator) indicator.count = 0;
     cars.forEach((c, i) => {
+      const blink = c.ride?.arrived && Math.floor(t * 3) % 2;
       const key = c.d + c.edge.len * 1e3;
       const near = c.at ? isNear(c.at) : true;
-      if (c.placed === key && c.near === near) return; // waiting, on the same side of the swap: it holds
+      if (!blink && c.placed === key && c.near === near) return; // waiting, on the same side of the swap: it holds
       c.near = near;
       c.placed = key;
       // Rear and front axles both on the path, so the car turns with the street and through the curves; a link runs
@@ -373,12 +420,22 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
         shift(c, c.d - 1.4, here);
         shift(c, c.d + 1.4, ahead);
       }
+      if (c.ride) {
+        pull(c.ride, c.d - 1.4, here);
+        pull(c.ride, c.d + 1.4, ahead);
+      }
       p.set((here[0] + ahead[0]) / 2, (here[1] + ahead[1]) / 2, (here[2] + ahead[2]) / 2);
       q.setFromAxisAngle(up, Math.atan2(ahead[0] - here[0], ahead[2] - here[2]));
       m.compose(p, q, one);
       (c.at ??= new THREE.Vector3()).copy(p);
+      if (blink && indicator) {
+        lamp.makeTranslation(p.x - (c.link.axis === 'x' ? 2.21 * c.link.dir : 0.78 * c.ride.sign),
+          p.y + 0.1, p.z - (c.link.axis === 'z' ? 2.21 * c.link.dir : 0.78 * c.ride.sign));
+        indicator.setMatrixAt(indicator.count++, lamp);
+      }
       kitCars.put(c, m, c.near, c.state !== 'parked'); // parked: its lights off
     });
+    if (indicator) indicator.instanceMatrix.needsUpdate = true;
     kitCars.flush();
   };
   // The plazas' parked cars, in the same meshes: near or far, checked once the camera has moved 4 m.
@@ -605,6 +662,25 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   };
   let t = 0;
   const moved = [], edges = [...links.map((L) => L.edge), ...links.flatMap((L) => (L.moves ?? []).map((mv) => mv.edge))];
+  // Review only: schedule a distant through taxi in a clear approach
+  // slot. From here service(), car following and the turn all run normally.
+  function scheduleTaxi(L) {
+    const r = L.request;
+    if (!r?.demo || r.car || active >= 3) return;
+    const d = Math.max(2.5, r.d - 18);
+    if (!entering(L, d, r.d - d + CAR + 5)) return;
+    const c = cars.find((v) => v.type === 'taxi' && !v.state && !v.ride && !v.cleared &&
+      !v.held && v.edge.link && !v.link.pts && !v.link.out && v.d > 8 &&
+      v.d < v.edge.len - 10 && v.at.distanceToSquared(EYE) > 200 ** 2);
+    if (!c) return;
+    c.edge.cars.splice(c.edge.cars.indexOf(c), 1);
+    Object.assign(c, { link: L, edge: L.edge, d, v: 6, stopped: 0, placed: -1,
+      picked: false, checkFrom: undefined, choice: choose(L, c) });
+    L.edge.cars.push(c);
+    L.edge.cars.sort((a, b) => b.d - a.d);
+  }
+  const params = new URLSearchParams(globalThis.location?.search);
+  const demo = params.has('lifedemo');
   const tick = (dt) => {
     dt = Math.min(dt, 0.1); // a stalled tab must not jump cars through each other
     t += dt;
@@ -614,6 +690,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
       N.arm = Math.max(0, Math.min(1, N.arm + (N.lift ? 1 : -1) * (dt / LIFT)));
     }
     if (trippers.length) trips(dt);
+    if (demo) for (const L of kerbLanes) if (L.request) scheduleTaxi(L);
     for (const E of edges) {
       if (!E.cars.length) continue; // most connectors are empty most of the time
       E.cars.forEach((c, i) => {
@@ -649,6 +726,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
         }
         if (lead && E.link?.hold && !c.cleared) room = Math.min(room, Math.max(0, E.len - c.d - CAR / 2 - 0.3 - E.link.hold)); // behind a car let go into a merge, it still waits its own turn
         if (E.link) room = giveWay(c, E, room);
+        if (E.link && c.type === 'taxi' && (c.ride || E.link.request)) room = service(c, E, room);
         if (c.state === 'in') room = Math.min(room, Math.max(0, c.spot.d - c.d)); // slowing into its bay
         c.v = Math.min(c.speed, Math.max(0, room) * 1.2, c.v + 5 * dt); // ease into the gap; pick up speed gently
         c.stopped = c.v < 0.3 ? c.stopped + dt : 0;
@@ -711,6 +789,12 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   for (const mesh of meshes) mesh.frustumCulled = false; // cars move far from where the meshes were created
   const g = new THREE.Group();
   g.add(...meshes, signals(kit, roads, warp, onFrame, () => t), arms(kit, booths, onFrame));
+  if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    indicator = new THREE.InstancedMesh(box(0.19, 0.12, 0.19, 0), kit.glow(palette.amber, 3), 3);
+    indicator.count = 0;
+    indicator.frustumCulled = false;
+    g.add(indicator);
+  }
   g.userData.clock = () => t; // the lights' time, for the pedestrian signals (walkLight)
   g.userData.trips = { cars: trippers, spots }; // for the tests (trips.test.mjs)
   g.userData.fleet = { cars, parked: parkedKit }; // for the tests (street_cars.test.mjs)

@@ -24,7 +24,7 @@ import * as THREE from 'three';
 import { css, ui } from './palette.js';
 import { insideRing, rng } from './geometry.js';
 import { crossing } from './city.js';
-import { rampClear, walkLight, zebraUse } from './life.js';
+import { taxiStand, rampClear, walkLight, zebraUse } from './life.js';
 import { blockCuts, landCuts, plan, sidewalkCrossings } from './interchange.js';
 import { BLOCK, CARS, STREETS, TILE, WIDE } from './world.js';
 import { ZEBRA_W, hasZebra, kerbOf, zebraAt } from './streets.js';
@@ -562,8 +562,9 @@ function seatsOf(benches, food, layout, net) {
   return out;
 }
 
-export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], visitors = [], clock, camera, controls, onFrame, still }) {
+export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], visitors = [], clock, camera, controls, onFrame, still, observe }) {
   const params = new URLSearchParams(globalThis.location?.search);
+  const demo = !still && params.has('lifedemo') && controls?.target;
   const net = network(layout), info = districts(snap, layout, net), { S, G, N, adj, dist, next } = net;
   // The headquarters (headquarters.js), if there is one: its frame (u across its front, w out from it), its paved
   // plaza and gateway, the people it keeps there, its three doors and its delivery bay.
@@ -665,6 +666,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         dx: 0, dz: 0, limit: Infinity, radius: 0, blocked: 0, retry: 0,
         bucket: null, key: 0, bypass: null, bx: 0, bz: 0, passX: 0, passZ: 0, pass: 0,
         rx: 0, rz: 0, gx: NaN, gz: NaN, gy: 0, x: 0, z: 0,
+        trip: null, ride: null, hail: 0, end: null, transfer: null, exitFace: null, lastStep: null,
         static: false, dying: false, approach: false, bridge: false, entering: false, settled: false,
         floor: undefined, start: null, wait: null, seat: null, partner: null, resume: false, groupSize: 1 };
       p.radius = halfWidth(p);
@@ -711,6 +713,14 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     return made;
   };
   const retire = (p) => {
+    if (p.trip) {
+      p.transfer = null;
+      p.hail = 0;
+      cancelRide(p);
+      p.trip = null;
+      p.mode = 'idle';
+      p.static = true;
+    }
     p.fadeTo = 0;
     p.dying = true;
     unindex(p);
@@ -875,6 +885,214 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     }
   }
 
+  // Short trips stay on one uninterrupted half-block. The two middle lots
+  // have no corner returns. The street-facing shop strip covers the podium.
+  function outings(s) {
+    const list = [], { n, pos, lines } = layout;
+    for (const axis of ['x', 'z']) for (const sign of [-1, 1]) {
+      const horizontal = axis === 'x', b = horizontal ? s.by : s.bx;
+      const l = lines[b + (sign < 0 ? 1 : 0)];
+      if (l.side < 3.75) continue;
+      const kerb = l.c + sign * (l.w / 2 - l.side);
+      const point = (a, inset) => horizontal ? [a, kerb + sign * inset] : [kerb + sign * inset, a];
+      const edge = b * BLOCK + (sign > 0 ? 0 : 7);
+      for (const half of [0, 4]) {
+        const first = (horizontal ? s.bx : s.by) * BLOCK + half;
+        const mid = pos(first + 1) + TILE / 2 + 4; // clear the mid-block lamp
+        const [x, z] = point(mid, 1);
+        if (Math.hypot(x - net.hub, z - net.hub) < PLAZA + 30 ||
+            layout.roadTiles?.some(([u, v]) => Math.abs(x - u) < 45 && Math.abs(z - v) < 45)) continue;
+        const faces = [];
+        for (const j of [first + 1, first + 2]) {
+          const col = horizontal ? j : edge, row = horizontal ? edge : j;
+          const t = snap.tiles[row * n + col];
+          if (!t.on || !layout.openTile(col, row)) continue;
+          let a = pos(j), inset = l.side + 0.3, recess = 0;
+          if (t.k === 'market') {
+            // city.js placement: footprint, concrete, name, free-axis jitter, facing.
+            const rand = rng(t.s), width = 9 + 2 * rand();
+            rand(); rand();
+            a += (rand() - 0.5) * (13 - width);
+            const turn = Math.floor(rand() * 4);
+            if (layout.inTown(col, row) || turn !== (horizontal ? (sign > 0 ? 2 : 0) : (sign > 0 ? 3 : 1))) continue;
+            const own = rng(t.s * 23 + 17);
+            own();
+            const end = Math.floor(own() * 3);
+            if (!end) continue; // only the open end bay, clear of stalls
+            a += (end === 1 ? -1 : 1) * (horizontal ? -sign : sign) * width * (0.5 - 0.5 / Math.round(width / 3));
+            inset = l.side + 0.5;
+          } else if (t.k === 'house') {
+            const own = rng(t.s * 17 + 9);
+            if (own() >= 0.4) {
+              if (Math.floor(own() * 4) !== 2) continue; // framed glass, skip counters and shutters
+              recess = 0.345; // shop_frame glass behind the posts
+              a += 1.7; // bay centre, clear of the middle post
+            }
+          } else continue;
+          const face = point(a, inset - 0.26);
+          face.threshold = point(a, inset + recess);
+          faces.push({ a, face, delay: t.k === 'market' ? 6 : 10 + 18 / (1 + t.p / 20) });
+        }
+        if (!faces.length || !paved(x, z) || lamps.some(([u, v]) => Math.hypot(x - u, z - v) < 2)) continue;
+        const stand = taxiStand(axis, kerb, sign, mid);
+        if (!stand && faces.length < 2) continue;
+        const seed = (first * 113 + edge * 173 + (horizontal ? 1 : 2)) * 31 + snap.seed;
+        const rand = rng(seed);
+        list.push({ faces, stand, point, mid, seed, axis, kerb, sign, next: time + rand() * 24, drop: stand && rand() < 0.3 });
+      }
+    }
+    return list;
+  }
+
+  function cancelRide(p) {
+    const r = p.ride;
+    if (!r) return;
+    if (r.L.request === r) r.L.request = null;
+    r.cancel = true;
+    p.ride = null;
+  }
+
+  function visit(p, route, end) {
+    p.pts = route;
+    p.k = 0;
+    p.end = end;
+    p.approach = true;
+    p.static = false;
+    go(p);
+  }
+
+  // The route ends just outside the facade. Carry the last step to the
+  // actual glass plane without steering the sidewalk crowd into the wall.
+  function threshold(p, face) {
+    const f = Math.max(0, 1 - Math.hypot(p.ux - face[0], p.uz - face[1]) / 1.1);
+    p.x += (face.threshold[0] - face[0] - p.dx) * f;
+    p.z += (face.threshold[1] - face[1] - p.dz) * f;
+  }
+
+  // The car remains stationary. Aim at the rear seat, 0.65 m behind
+  // the centre and 0.42 m towards the kerb, in the lane's own frame.
+  function transfer(p, r, leaving) {
+    const { L, sign, car } = r, across = L.axis === 'x';
+    const x = car.at.x + (across ? -0.65 * L.dir : 0.42 * sign);
+    const z = car.at.z + (across ? 0.42 * sign : -0.65 * L.dir);
+    if (p.trip.demo) console.info('lifedemo', leaving ? 'drop' : 'boarding', time, p.ux, p.uz);
+    p.transfer = { x, z, leaving, start: time, heading: Math.atan2(x - p.ux, z - p.uz) };
+  }
+
+  function arrive(p) {
+    const trip = p.trip;
+    p.v = 0;
+    p.mode = p.end;
+    p.act = 'stand';
+    if (p.end === 'hail') {
+      p.heading = Math.atan2(trip.car[0] - p.ux, trip.car[1] - p.uz);
+      p.timer = 24;
+      p.ride.ready = true;
+    } else if (p.end === 'board') {
+      transfer(p, p.ride, false);
+    } else {
+      // Show the final footfall exactly at the threshold for one frame.
+      p.lastStep = p.pts.at(-1).threshold;
+      if (trip.demo) console.info('lifedemo', 'entry', time, ...p.lastStep);
+      observe?.('entry', p);
+      trip.next = time + trip.delay;
+      trip.person = null;
+      retire(p);
+    }
+  }
+
+  function passenger(p, dt) {
+    const trip = p.trip, r = p.ride;
+    if (p.mode === 'board') {
+      turn(p, p.transfer.heading, dt);
+      if (time - p.transfer.start < 1.25 - 1e-6) return;
+      if (trip.demo) console.info('lifedemo', 'pickup', time);
+      observe?.('pickup', p);
+      p.fade = 0;
+      r.done = true;
+      r.L.request = null;
+      p.ride = null;
+      trip.person = null;
+      trip.drop = true;
+      trip.next = time + 8 + p.rand() * 22;
+      retire(p);
+    } else if (r.arrived) {
+      visit(p, [trip.car], 'board');
+    } else if (!r.car && (p.timer -= dt) <= 0) {
+      cancelRide(p);
+      visit(p, trip.returnPath, 'enter');
+    }
+  }
+
+  let residentCount = 0;
+  function dispatch(s, routes = s.outings ??= outings(s)) {
+    for (const trip of routes) {
+      if (trip.person || time < trip.next) continue;
+      const { faces, point, mid, stand } = trip;
+      const from = faces[0], to = faces.at(-1);
+      const taxi = stand && (trip.drop || faces.length === 1 || !trip.lastTaxi);
+      if (taxi && stand.L.request && stand.L.request !== trip.request) continue;
+      const lane = (a) => point(a, 2.25);
+      // Leave busy stretches to through walkers. Recheck the block later
+      // instead of adding a visitor to a queue or a conversation.
+      if (!trip.demo && !trip.drop && (nearby(...lane(from.a), 6) || nearby(...lane(mid), 5) ||
+          nearby(...lane(to.a), 5))) {
+        trip.next = time + 5;
+        continue;
+      }
+      const start = trip.drop ? point(mid, -0.12) : from.face;
+      if (trip.drop) {
+        if (!trip.request) stand.L.request = trip.request = { ...stand, drop: true, demo: trip.demo };
+        if (!trip.request.arrived) continue;
+        if (clock() - trip.request.arrived > 2) {
+          trip.request.cancel = true;
+          trip.request = stand.L.request = null;
+          trip.next = time + (trip.demo ? 2 : 10);
+          continue;
+        }
+      }
+      if (!trip.demo && (residentCount >= CROWD.max || occupied({ radius: 0.45 }, ...start))) continue;
+      const [p] = spawn(s, { seed: trip.seed++, n: 1, spot: {
+        members: [{ x: start[0], z: start[1], heading: 0 }], acts: ['stand'],
+      } });
+      if (!p) continue;
+      residentCount++;
+      trip.person = p;
+      p.trip = trip;
+      p.exitFace = trip.drop ? null : start;
+      p.fade = 1;
+      trip.delay = to.delay + p.rand() * 15;
+      trip.returnPath = [lane(mid), lane(to.a), to.face];
+      if (trip.drop) {
+        transfer(p, trip.request, true);
+        observe?.('drop', p);
+        if (trip.demo) {
+          // Keep the cab at this stop for the passenger coming out.
+          trip.request.drop = false;
+          sequence.board = { ...trip, person: null, drop: false, next: time + 0.8 };
+        } else {
+          trip.request.done = true;
+          trip.request = stand.L.request = null;
+        }
+        trip.drop = false;
+        visit(p, trip.returnPath, 'enter');
+      } else if (taxi) {
+        trip.car = point(mid, -0.12);
+        p.ride = trip.demo ? trip.request : (stand.L.request = { ...stand });
+        visit(p, [lane(from.a), lane(mid), point(mid, 0.9)], 'hail');
+      } else {
+        visit(p, [lane(from.a), lane(to.a), to.face], 'enter');
+        faces.reverse();
+      }
+      if (start === from.face) {
+        if (trip.demo) console.info('lifedemo', 'exit', time, ...start);
+        observe?.('exit', p);
+      }
+      trip.lastTaxi = taxi;
+      p.heading = Math.atan2(p.pts[0][0] - p.ux, p.pts[0][1] - p.uz);
+    }
+  }
+
   // One person's step: walking the route, waiting at a kerb, or standing about.
   function step(p, dt, t) {
     if (p.bridge) {
@@ -883,6 +1101,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       return;
     }
     if (p.mode === 'walk') walking(p, dt, t);
+    else if (p.trip) passenger(p, dt);
     else if (p.mode === 'wait') {
       standAbout(p, dt);
       if (canCross(p.wait, t)) go(p);
@@ -890,7 +1109,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     else if (p.mode === 'inside') { // back out of the same door after a while, and on
       if ((p.timer -= dt) > 0) return;
       const d = p.seat;
-      p.fadeTo = 1;
+      p.fade = p.fadeTo = 1;
       p.heading = hq.heading;
       p.seat = null;
       p.pts = [[d.fx, d.fz, null], [...d.lane(p.lane), null]];
@@ -912,6 +1131,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   // Smooth transitions between states.
   function smooth(p, dt) {
     const k = 1 - Math.exp(-dt * 3), moving = p.mode === 'walk' || p.mode === 'bridge';
+    if (p.trip) p.hail += ((p.mode === 'hail' ? 1 : 0) - p.hail) * k;
     p.dev += ((p.act === 'device' ? 1 : 0) - p.dev) * k;
     p.talk += ((p.act === 'talk' ? p.talkT : 0) - p.talk) * k;
     p.sit += ((p.mode === 'sit' && !p.seat?.stand && (p.static || p.settled) ? 1 : 0) - p.sit) * k * 2;
@@ -1106,6 +1326,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     if (d - s > (wait || p.approach ? 0.04 : 0.4)) return;
     p.k++;
     p.blocked = 0;
+    if (p.trip) {
+      if (p.k === p.pts.length) arrive(p);
+      return;
+    }
     if (wait) {
       p.mode = 'wait';
       p.wait = wait;
@@ -1125,10 +1349,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       } else if (!p.entering) {
         p.entering = true;
         p.pts = [[d.x, d.z, null]];
-      } else { // through the door: gone from the street for a while (fading out inside the lobby)
+      } else { // through the door: gone from the street for a while (hidden in the lobby)
         p.approach = p.entering = false;
         p.mode = 'inside';
-        p.fadeTo = 0;
+        p.fade = p.fadeTo = 0;
         p.timer = 20 + p.rand() * 70;
       }
       p.k = 0;
@@ -1348,6 +1572,15 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       }
     }
   }
+  // The ring sidewalk is narrower than the normal walking lane. Ease
+  // the displayed sidestep back out over the last metres of each corner.
+  const ringEdge = net.e1.at(-1) - 2.7;
+  function ringOffset(v, along, offset) {
+    if (Math.abs(v) < ringEdge - 2 || Math.abs(v + offset) >= ringEdge) return offset;
+    const distance = Math.abs(along - layout.pos(layout.tileAt(along)));
+    const blend = Math.min(1, Math.max(0, (TILE / 2 + 0.6 - distance) / 0.9));
+    return offset + (Math.sign(v) * ringEdge - v - offset) * blend;
+  }
   function avoid(dt) {
     dt = Math.min(dt, 0.1); // the spring stays stable after a stall
     for (const p of live) {
@@ -1359,6 +1592,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       if (p.static || p.bridge || p.dying) continue;
       if (p.dist <= 160) steer(p, dt);
       else if ((frame + p.id) % 3 === 0) steer(p, Math.min(0.1, dt * 3));
+      if (!still) {
+        if (Math.abs(p.dirx) < 0.5) p.dx = ringOffset(p.ux, p.uz + p.dz, p.dx);
+        if (Math.abs(p.dirz) < 0.5) p.dz = ringOffset(p.uz, p.ux + p.dx, p.dz);
+      }
     }
   }
 
@@ -1395,15 +1632,89 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       while (s.guests.length > guests) s.guests.pop().forEach(retire);
       while (s.guests.length < guests) s.guests.push(spawn(s, s.visits[s.guests.length]));
     }
+    if (still) return;
+    // Lot guests have their own allowance. Use only empty resident slots.
+    residentCount = live.length;
+    for (const s of sectors) for (const group of s.guests) residentCount -= group.length;
+    if (demo) return review();
+    for (const s of sectors) {
+      if (s.d < (s.outings ? 240 : 190) && s.live.length) dispatch(s);
+      else if (s.outings && (!s.live.length || s.d > 240)) clearOutings(s);
+    }
+  }
+  // Select a legal pair on one uninterrupted sidewalk. Never route a
+  // passenger across the street just because another door is closer.
+  let sequence;
+  function stopReview() {
+    if (!sequence) return;
+    const { drop, board } = sequence;
+    if (drop.person) retire(drop.person);
+    if (board?.person) retire(board.person);
+    const r = drop.request;
+    if (r && !r.done) {
+      r.cancel = true;
+      if (r.L.request === r) r.L.request = null;
+    }
+    sequence = null;
+  }
+  function review() {
+    // A camera jump, blocked path or long queue should not tie up a lane.
+    if (sequence) {
+      const { drop, next } = sequence;
+      const [x, z] = drop.point(drop.mid, 0);
+      if (Math.hypot(x - demo.x, z - demo.z) > 40 || time > next + 12) stopReview();
+    }
+    if (sequence) {
+      const { s, drop, board, next } = sequence;
+      if (!board) dispatch(s, [drop]);
+      else if (!board.request.done && !board.person) dispatch(s, [board]);
+      if (!board?.request.done || time < next || drop.person) return;
+      sequence = null;
+    }
+    let best = Infinity;
+    for (const s of sectors) {
+      const [x0, x1, z0, z1] = s.rect;
+      if (demo.x < x0 - 40 || demo.x > x1 + 40 || demo.z < z0 - 40 || demo.z > z1 + 40) continue;
+      for (const route of s.outings ??= outings(s)) for (const face of route.faces) {
+        const { axis, point, kerb, sign } = route;
+        const along = demo[axis], door = Math.hypot(face.face[0] - demo.x, face.face[1] - demo.z);
+        if (door > 40) continue;
+        for (const side of [-1, 1]) {
+          const mid = face.a + side * Math.min(4, Math.max(2, side * (along - face.a)));
+          const [x, z] = point(mid, 0.9), distance = Math.hypot(x - demo.x, z - demo.z);
+          if (distance > 40 || door + distance >= best || !paved(x, z) ||
+              lamps.some(([u, v]) => Math.hypot(x - u, z - v) < 2)) continue;
+          const stand = taxiStand(axis, kerb, sign, mid);
+          if (!stand || stand.L.request) continue;
+          best = door + distance;
+          sequence = { s, next: time + 20 };
+          sequence.drop = { ...route, faces: [face], mid, stand, demo: true, drop: true, next: time };
+        }
+      }
+    }
+    if (sequence) dispatch(sequence.s, [sequence.drop]);
+  }
+
+  function clearOutings(s) {
+    for (const trip of s.outings ?? []) {
+      if (trip.person) retire(trip.person);
+      if (trip.request) {
+        trip.request.cancel = true;
+        trip.stand.L.request = null;
+      }
+    }
+    s.outings = null;
   }
   // Drops everyone (after a settings change) so the next stream starts afresh.
   function reset() {
+    if (demo) stopReview();
     for (const s of sectors) {
       [...s.live, ...s.guests].forEach((g) => g.forEach(retire));
       s.live = [];
       s.guests = [];
       s.slots = null;
       s.departures?.clear();
+      clearOutings(s);
     }
     stream(true);
   }
@@ -1422,7 +1733,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     for (let i = live.length - 1; i >= 0; i--) {
       const p = live[i];
       p.fade = Math.max(0, Math.min(1, p.fade + Math.sign(p.fadeTo - p.fade) * dt * 0.8));
-      if (p.dying && p.fade <= 0) {
+      if (p.dying && (p.lastStep || p.fade <= 0)) {
         free.push(p.id);
         live[i] = live[live.length - 1];
         live.pop();
@@ -1457,9 +1768,28 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         warp(rx, rz, shift);
         p.x = rx + shift[0];
         p.z = rz + shift[1];
+        if (p.trip && p.pts[p.k]?.threshold) threshold(p, p.pts[p.k]);
+        else if (p.trip && !p.k && p.exitFace) threshold(p, p.exitFace);
       }
       p.y += (p.gy - p.y) * Math.min(1, dt * 12 || 1);
-      const x = p.x, z = p.z, L = p.look;
+      const L = p.look;
+      let x = p.x, z = p.z, crouch = 0;
+      if (p.lastStep) {
+        x = p.lastStep[0];
+        z = p.lastStep[1];
+      } else if (p.transfer) {
+        const a = p.transfer, elapsed = time - a.start;
+        // Settle and face the car before bending. Reverse on the way out.
+        const u = Math.min(1, Math.max(0, a.leaving ? 1 - elapsed / 0.6 : (elapsed - 0.55) / 0.6));
+        crouch = u * u * (3 - 2 * u);
+        x += (a.x - x) * crouch;
+        z += (a.z - z) * crouch;
+        if (a.leaving && !u) p.transfer = null;
+        if (demo && !a.leaving && crouch >= 0.35 && !a.logged) {
+          a.logged = true;
+          console.info('lifedemo', 'crouch', time);
+        }
+      }
       p.dist = Math.sqrt((x - c.x) ** 2 + (p.y + 0.9 - c.y) ** 2 + (z - c.z) ** 2);
       if (p.dist > CROWD.distance || p.fade <= 0) continue;
       sphere.center.set(x, p.y + 0.9, z);
@@ -1471,7 +1801,8 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       arr[o++] = L.A; arr[o++] = L.B; arr[o++] = L.C; arr[o++] = p.fade;
       arr[o++] = L.seed; arr[o++] = p.lean; arr[o++] = p.pitch; arr[o++] = L.glow;
       arr[o++] = p.fwd; arr[o++] = p.recline; arr[o++] = p.cross; arr[o++] = p.tap;
-      arr[o++] = p.eat; arr[o] = p.work;
+      arr[o++] = p.eat; arr[o++] = p.work;
+      arr[o++] = p.hail; arr[o] = crouch;
       const lod = p.dist < near ? 0 : p.dist < mid ? 1 : 2;
       for (const m of L.mods) {
         const e = fig.meshes[m][lod];
@@ -1497,6 +1828,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     controls.addEventListener('change', () => update(0));
     update(0);
   } else onFrame((dt) => update(dt));
+  observe?.('crowd', live);
   settings(reset, counts, params.has('crowd'));
   return fig.group;
 }
