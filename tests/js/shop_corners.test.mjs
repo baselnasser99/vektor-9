@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+
+globalThis.location = { search: '?reno=b' };
+const { readGlb } = await import('./harness.mjs');
+const { shopfronts } = await import('../../web/src/city.js');
+const { storefront, podium, PODIUM_ROUND } = await import('../../web/src/tiles.js');
+const { rng } = await import('../../web/src/geometry.js');
+delete globalThis.location;
+
+const models = {};
+for (const name of ['shop_frame', 'shop_stalls', 'shop_counter', 'shop_arcade', 'storefront', 'storefront_l'])
+  models[name] = (await readGlb(`web/assets/models/${name}/${name}.glb`)).scene;
+const material = new THREE.MeshStandardMaterial();
+const kit = new Proxy({
+  model: (name) => Object.assign(models[name].clone(), { name }),
+  foldDetail: (g) => g,
+}, { get: (o, k) => o[k] ?? (() => material) });
+
+test('podium portals leave the end bays clear before the curve', () => {
+  let count = 0;
+  for (let width = 7.5; width <= 12.5; width += 0.25) {
+    const g = new THREE.Group(), flat = width * (1 - 2 * PODIUM_ROUND);
+    podium(kit, g, rng(3), true, 0, width);
+    const entry = g.getObjectByName('shop entry');
+    if (!entry) continue;
+    count++;
+    const b = new THREE.Box3().setFromObject(entry);
+    assert.ok(Math.max(-b.min.x, b.max.x) < flat / 2 - flat / Math.round(flat / 1.6));
+  }
+  assert.ok(count > 0);
+});
+
+test('corner entries stay off the return and cloned signs clear the steelwork', () => {
+  const seen = new Set();
+  for (const dx of [-1, 1]) for (const dz of [-1, 1]) for (let s = 0; s < 40; s++) {
+    const lot = new THREE.Group();
+    shopfronts(kit, lot, { k: 'house', on: !!(s % 2), s }, rng(s), dx, dz);
+    storefront(kit, lot, rng(s), true, dx, dz);
+    lot.updateMatrixWorld(true);
+    lot.traverse((o) => {
+      if (o.name === 'shop entry') {
+        const b = new THREE.Box3().setFromObject(o);
+        const axis = Math.abs(b.min.x) > 6 || b.max.x > 6 ? 'z' : 'x';
+        assert.ok(Math.max(-b.min[axis], b.max[axis]) < 3.7);
+        seen.add(o.name);
+      }
+      if (!models[o.name] || seen.has(o.name)) return;
+      seen.add(o.name);
+      // Evaluate the actual packed panels in model space before lot rotation.
+      const model = o.clone();
+      model.position.setScalar(0);
+      model.rotation.set(0, 0, 0);
+      model.scale.setScalar(1);
+      model.updateMatrixWorld(true);
+      const bounds = (name) => new THREE.Box3().setFromObject(model.getObjectByName(name));
+      const blade = o.name === 'shop_frame';
+      const panel = bounds(o.name === 'shop_counter' ? 'glow_amber' : 'sign');
+      // Sample both sides of the blade, or the front of a wall sign.
+      for (const s of blade ? [-1, 1] : [0]) {
+        const normal = new THREE.Vector3(s, 0, blade ? 0 : 1);
+        for (let i = 1; i < 30; i++) for (let j = 1; j < 15; j++) {
+          const point = panel.min.clone().lerp(panel.max, i / 30);
+          point.y = panel.min.y + (panel.max.y - panel.min.y) * j / 15;
+          if (blade) point.x = s < 0 ? panel.min.x : panel.max.x;
+          else point.z = panel.max.z;
+          const ray = new THREE.Raycaster(point.addScaledVector(normal, 2), normal.clone().negate(), 0, 1.998);
+          const [hit] = ray.intersectObject(model, true);
+          assert.ok(!hit, `${o.name} blocked by ${hit?.object.name}`);
+        }
+      }
+    });
+  }
+  assert.equal(seen.size, 7);
+});

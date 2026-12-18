@@ -220,6 +220,9 @@ export function facadeMaterial(style, { lit = true, seed = 1, color = palette.sl
 
 const VARYINGS = `varying vec3 vFPos; varying vec3 vFN; varying float vFU; flat varying float vFId; flat varying float vFB;`;
 
+const preview = new URLSearchParams(globalThis.location?.search).get('reno');
+export const shopReno = preview === 'a' || preview === 'b' ? preview : null;
+
 const FRAGMENT = /* glsl */ `
 uniform vec4 fGrid[4], fWin[4], fBars[4], fLight;
 uniform vec2 fBand[4];
@@ -408,6 +411,9 @@ void facade(inout vec3 albedo) {
     float edge = min(min(g.x - o0.x, o1.x - g.x), min(g.y - o0.y, o1.y - g.y));
     float bar = abs(fract((g.x - o0.x) / (o1.x - o0.x) * gBars.x + 0.5) - 0.5) * (o1.x - o0.x) / gBars.x;
     bool framed = pane && (edge < gBars.z || (gBars.x > 1.5 && bar < gBars.z * 0.6)) && detail > 0.2;
+${shopReno ? `    if (shop && pane && detail > 0.2) {
+      framed = framed || abs(g.y - 2.64) < 0.055 || g.y < 0.84;
+    }` : ''}
     if (slab || column) { outAlbedo = glassy ? gFrame : wall * 0.72; shine = 0.0; }
     // Bevel the existing slab once, including the deeper periodic slabs. Height alone crosses UV joins.
     float bandHeight = max(slabHeight, min(0.21 * fl, o0.y));
@@ -426,6 +432,18 @@ void facade(inout vec3 albedo) {
       vec3 h = fRand(k, 9u);
       if (level > 0.0) { // a dark room shows nothing behind its pane, so skip tracing it (most rooms are dark)
         float shade = fInside(g, vec3(-vt, -V.y, vn), k, detail);
+${shopReno === 'b' ? `        if (shop) {
+          // Two shelves behind the glass, with a rail and a row of labelled cartons.
+          vec2 q = g - vec2(vt, V.y) / vn * 0.5;
+          float row = mod(q.y - 1.02, 0.54);
+          float x = fract(q.x * 3.0);
+          if (q.y < 1.02) shade *= 1.0 - 0.72 * detail;
+          else if (q.y < 2.1) {
+            if (row < 0.065) shade *= 1.0 - 0.88 * detail;
+            else if (row < 0.39 && x > 0.1 && x < 0.9)
+              shade *= 1.0 - (abs(row - 0.25) < 0.04 ? 0.18 : 0.59) * detail;
+          }
+        }` : ''}
         if (eligible && fDetail == 1.0 && fInterior > 0.0) {
           vec2 sill = vec2(o0.x, max(o0.y, slabHeight));
           vec2 p = (g - sill - 0.12 * vec2(vt, V.y) / vn) / (o1 - sill);

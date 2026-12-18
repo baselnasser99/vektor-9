@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { palette } from './palette.js';
 import { box, outward, part, rng } from './geometry.js';
 import { plantOn } from './plant.js';
-import { construction, court, courtPlan, emptyLot, lotPlan, lotSeed, storefront } from './tiles.js';
+import { construction, court, courtPlan, emptyLot, lotPlan, lotSeed, shopEntry, storefront } from './tiles.js';
 import { market } from './market.js';
 import { building, familyOf, massingVariant } from './families.js';
 import { mergeByMaterial } from './merge.js';
 import { treeField } from './trees.js';
-import { LOOK_STEP, VARIANT_STEP, facadeDetail, facadeVariant, lightingIdentity } from './facade.js';
+import { LOOK_STEP, VARIANT_STEP, facadeDetail, facadeVariant, lightingIdentity, shopReno } from './facade.js';
 import { buildStreets, carriesInterchange } from './streets.js';
 import { exoframe, flagship, retrofit, roofworks } from './landmarks.js';
 import { railGround, railway, verge, works } from './terrain.js';
@@ -284,6 +284,19 @@ export function buildCity(kit, snap) {
     else {
       g.position.set((dx ? dx / 2 : rand() - 0.5) * slack, 0.18, (dz ? dz / 2 : rand() - 0.5) * slack);
       g.rotation.y = Math.floor(rand() * 4) * (Math.PI / 2) + (inTown(col, row) ? (rand() - 0.5) * 0.2 : 0); // old town: a little askew
+    }
+    if (shopReno) {
+      // A rotated podium may face into a strip or the next lot. Test the
+      // portal including its hood after the building has its final transform.
+      const entry = g.children.find((o) => o.name === 'shop entry');
+      if (entry) {
+        g.updateMatrix();
+        const bounds = new THREE.Box3().setFromObject(entry); // entry relative to the podium
+        bounds.applyMatrix4(g.matrix);
+        const clear = (axis, side) => Math.max(-bounds.min[axis], bounds.max[axis]) < TILE / 2 &&
+          (!side || (side > 0 ? bounds.max[axis] : -bounds.min[axis]) < TILE / 2 - 3.3);
+        if (!clear('x', dx) || !clear('z', dz)) g.remove(entry);
+      }
     }
     if (shops.has(i)) {
       if (t.on) rand(); // what shopfronts would have drawn (its awning colour), so the rest of this tile is unchanged
@@ -713,25 +726,53 @@ const frontage = (i) => (i % HALF === 0 ? -1 : i % HALF === HALF - 1 ? 1 : 0);
 // capped parapet, all dark steel. Construction sites get a site hoarding instead.
 export const STRIP_CANOPY = 1.7;
 const STRIPS = ['stalls', 'counter', 'frame', 'arcade'];
-export function shopfronts(kit, root, t, rand, dx, dz) {
+export function shopfronts(kit, lot, t, rand, dx, dz) {
   const site = t.k === 'build', [h, d] = site ? [2.4, 0.3] : [4.5, 3];
   const wall = site ? kit.steel(palette.gunmetal, 0.8) : kit.windows(3, t.on, true, 'shop');
   const awning = t.on && !site && kit.glow(pick(rand, WARM), 1.2);
   const at = TILE / 2 - 0.3 - d / 2, own = rng(t.s * 17 + 9); // its own generator: the tile's other choices stay
+  // The wall is 0.3 m inside the lot. Reserve the shared corner through
+  // the deepest recess (arcade, 1.4 m). Keep the other end on the lot line.
+  const cut = shopReno && !site && dx && dz ? 1.8 : 0;
+  if (cut) {
+    const width = cut - 0.3, centre = TILE / 2 - 0.3 - width / 2;
+    part(lot, box(width, h + 0.1, width, 0), kit.steel(palette.graphite, 0.4),
+      dx * centre, 0.18 + (h + 0.1) / 2, dz * centre);
+  }
   // x-facing strips are a hair lower than z-facing ones so their roofs never fight at the corner.
   for (const [axis, s] of [['x', dx], ['z', dz]]) {
     if (!s) continue;
+    const root = cut ? new THREE.Group() : lot;
+    const alongAxis = axis === 'x' ? 'z' : 'x', side = axis === 'x' ? dz : dx;
+    if (cut) {
+      root.scale[alongAxis] = (TILE - cut) / TILE;
+      root.position[alongAxis] = -side * cut / 2;
+      lot.add(root);
+    }
     const kind = !site && own() >= 0.4 && pick(own, STRIPS);
     if (kind) {
       root.add(strip(kit, kind, t.on, own, axis, s, at + d / 2));
       continue;
     }
     const tall = axis === 'z' ? 0.1 : 0;
-    if (axis === 'x') part(root, box(d, h, TILE, 0), wall, s * at, 0.18 + h / 2, 0);
-    else part(root, box(TILE, h + tall, d, 0), wall, 0, 0.18 + (h + tall) / 2, s * at);
+    // Stop the window shader wrapping onto the exposed end by a recessed neighbour.
+    const length = shopReno && !site ? TILE - 0.16 : TILE;
+    if (length < TILE) for (const end of [-1, 1]) {
+      const cap = axis === 'x' ? box(d, h, 0.08, 0) : box(0.08, h + tall, d, 0);
+      const edge = end * (TILE / 2 - 0.04);
+      part(root, cap, kit.steel(palette.graphite, 0.4), axis === 'x' ? s * at : edge,
+        0.18 + (h + tall) / 2, axis === 'z' ? s * at : edge);
+    }
+    if (axis === 'x') part(root, box(d, h, length, 0), wall, s * at, 0.18 + h / 2, 0);
+    else part(root, box(length, h + tall, d, 0), wall, 0, 0.18 + (h + tall) / 2, s * at);
     if (site) continue;
     const along = (w, hh, out, y, mat, o) => (axis === 'x' ? part(root, box(out, hh, w, 0), mat, s * o, y, 0) : part(root, box(w, hh, out, 0), mat, 0, y, s * o));
     const dark = kit.steel(palette.graphite, 0.5), fore = at + d / 2;
+    if (shopReno) {
+      const offset = cut ? -side * 1.75 : t.s % 2 ? 1.75 : -1.75;
+      shopEntry(kit, root, t.on, axis === 'x' ? s * fore : offset, 0.18,
+        axis === 'z' ? s * fore : offset, outward(axis, s));
+    }
     along(TILE - 0.6, 0.26, STRIP_CANOPY, h - 0.75, dark, fore + STRIP_CANOPY / 2); // the canopy
     along(TILE - 0.6, 0.4, 0.07, h - 0.82, dark, fore + STRIP_CANOPY); // its fascia
     along(TILE, 0.5, 0.08, 0.43, kit.steel(palette.charcoal, 0.6), fore + 0.04); // the base course
@@ -745,6 +786,19 @@ function strip(kit, kind, lit, rand, axis, s, front) {
   const base = kit.industrial(lit), { dark } = base;
   const shopwall = kit.windows(pick(rand, [3, 3, 6]), lit, true, 'shop'), word = pick(rand, WORDS), color = pick(rand, WARM);
   const g = kit.model(`shop_${kind}`, { ...base, shopwall, sign: lit ? kit.sign(word, color) : dark });
+  if (shopReno && (kind === 'stalls' || kind === 'frame')) {
+    // Move the sign and its backing together on the cloned model only.
+    // Stalls have 0.10 m piers in front of the original 0.07 m sign.
+    // The frame blade's lower edge also intersects its pitched canopy.
+    const backing = kind === 'stalls' ? 'detail_dark' : 'dark';
+    for (const name of ['sign', backing]) {
+      const panel = g.getObjectByName(name);
+      if (!panel) continue;
+      if (kind === 'stalls') panel.position.z += 0.09;
+      else { panel.position.y += 0.75; panel.position.z += 0.18; }
+    }
+    if (kind === 'frame') part(g, box(0.18, 0.18, 0.68, 0), dark, 4.3, 4.42, 0);
+  }
   g.rotation.y = outward(axis, s);
   g.position.set(axis === 'x' ? s * front : 0, 0.18, axis === 'x' ? 0 : s * front);
   if (axis === 'z') g.scale.y = 1.02; // as the plain strips: z-facing roofs a hair higher, so corners never fight
