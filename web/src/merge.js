@@ -26,6 +26,12 @@ export function mergeByMaterial(root, warp) {
   root.updateMatrixWorld(true);
   const sets = new Map(); // lod key (undefined: always drawn) -> material -> meshes
   const instances = new Map(); // geometry -> material -> world matrices
+  function add(key, material, mesh) {
+    if (!sets.has(key)) sets.set(key, new Map());
+    const buckets = sets.get(key);
+    if (!buckets.has(material)) buckets.set(material, []);
+    buckets.get(material).push(mesh);
+  }
   root.traverse((o) => {
     // Flags pass down: traverse visits a parent before its children, so copying the parent's is enough (the
     // outermost lod or building wins, as before; rigid: moved whole by its builder, no warp).
@@ -36,18 +42,29 @@ export function mergeByMaterial(root, warp) {
       if (up.lod !== undefined) o.userData.lod = up.lod;
       if (up.building !== undefined) o.userData.building = up.building;
     }
-    if (!o.isMesh) return;
-    if (o.userData.instanced) {
+    if (o.userData.instanced && (o.isMesh || o.userData.instanceParts)) {
       console.assert(!warp || o.userData.rigid, 'merge: an instanced part outside a rigid group would miss the warp');
       const byMat = instances.get(o.geometry) ?? instances.set(o.geometry, new Map()).get(o.geometry);
-      (byMat.get(o.material) ?? byMat.set(o.material, []).get(o.material)).push(o.matrixWorld.clone());
+      // A repeated assembly shares the same local matrices at every placement.
+      // Ordinary instances already have their final world matrix for this merge.
+      if (o.userData.instanceParts) {
+        for (const { material, matrix } of o.userData.instanceParts) {
+          const at = byMat.get(material) ?? byMat.set(material, []).get(material);
+          at.push(new THREE.Matrix4().multiplyMatrices(o.matrixWorld, matrix));
+        }
+      } else (byMat.get(o.material) ?? byMat.set(o.material, []).get(o.material)).push(o.matrixWorld);
       return;
     }
-    const key = o.userData.lod;
-    if (!sets.has(key)) sets.set(key, new Map());
-    const buckets = sets.get(key);
-    if (!buckets.has(o.material)) buckets.set(o.material, []);
-    buckets.get(o.material).push(o);
+    const strip = o.userData.strip;
+    if (strip) {
+      for (const { mesh, detail } of strip.parts) {
+        const material = mesh.name === 'shopwall' ? strip.shopwall : mesh.name === 'sign' ? strip.sign ?? mesh.material : mesh.material;
+        add(detail ? strip.sector : undefined, material, {
+          geometry: mesh.geometry, userData: o.userData,
+          matrixWorld: new THREE.Matrix4().multiplyMatrices(o.matrixWorld, mesh.matrixWorld),
+        });
+      }
+    } else if (o.isMesh) add(o.userData.lod, o.material, o);
   });
   const out = bake(sets.get(undefined) ?? new Map(), warp);
   for (const [geometry, byMat] of instances) for (const [material, at] of byMat) out.add(instanced(geometry, material, at));
@@ -85,6 +102,7 @@ function instanced(geometry, material, at) {
 function dropArray() { this.array = null; }
 
 // One merged mesh per material in buckets (material -> meshes).
+const nonzero = (v) => v !== 0;
 function bake(buckets, warp) {
   const out = new THREE.Group(), normalMatrix = new THREE.Matrix3(), shift = [0, 0];
   for (const [material, meshes] of buckets) {
@@ -111,7 +129,7 @@ function bake(buckets, warp) {
       const m = matrixWorld.elements, q = normalMatrix.getNormalMatrix(matrixWorld).elements;
       // A part scaled to nothing on an axis has no normal matrix (three gives all zeros): its normals would be zero,
       // NaN in the shader, and bloom spreads a few NaN pixels into screen-sized black blocks.
-      console.assert(q.some((v) => v !== 0), `merge: a ${material.name || material.type} part is scaled flat; build it with a real size`);
+      if (!q.some(nonzero)) console.assert(false, `merge: a ${material.name || material.type} part is scaled flat; build it with a real size`);
       // Placements are affine, so the divide below is by exactly 1 and skipping it changes no bits.
       const affine = m[3] === 0 && m[7] === 0 && m[11] === 0 && m[15] === 1;
       for (let i = 0, o = base * 3, k = base * stride; i < count * 3; i += 3, o += 3, k += stride) {

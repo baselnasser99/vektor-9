@@ -16,17 +16,36 @@ import { ADS, BLOCK, CAR_COLORS, F, HALF, SHOPS, TILE, WARM, WORDS, pick } from 
 // Frames are dark steel, never a trim (facade_materials.test.mjs: street-level builders never ask for one).
 export const PODIUM_ROUND = 0.18; // corner radius, of the podium's side
 export const PODIUM_GLASS = 0.2; // how far the shop glass sits behind the front
-// Local origin at the pavement against the wall, +z out. All pieces fit under the existing awning.
+// One shared set of local transforms per kit and power state. Each entrance
+// only needs a placement and the bounds of the whole assembly before merging.
+const entries = new WeakMap();
 export function shopEntry(kit, parent, lit, x, y, z, turn = 0) {
+  if (!entries.has(kit)) entries.set(kit, {});
+  const cache = entries.get(kit);
+  const { cube, parts, bounds } = cache[lit ? 'lit' : 'dark'] ??= entryParts(kit, lit);
   const g = new THREE.Group();
-  g.userData.instanced = true; // settled lots are rigid, one shared cube per material
+  // Box3 uses the object bounds in place of the individual cube bounds.
+  g.geometry = cube;
+  g.userData.instanced = true;
+  g.userData.instanceParts = parts;
+  g.boundingBox = bounds;
   g.position.set(x, y, z);
   g.rotation.y = turn;
   g.name = 'shop entry';
   parent.add(g);
+}
+
+// Local origin at the pavement against the wall, +z out.
+function entryParts(kit, lit) {
   const steel = kit.steel(palette.graphite, 0.4), red = lit ? kit.glow(palette.crimson, 1.6) : steel;
   const cube = box(1, 1, 1, 0);
-  const block = (w, h, d, u, v, depth, mat = steel) => part(g, cube, mat, u, v, depth).scale.set(w, h, d);
+  const parts = [], bounds = new THREE.Box3();
+  if (!cube.boundingBox) cube.computeBoundingBox();
+  const block = (w, h, d, u, v, depth, material = steel) => {
+    const matrix = new THREE.Matrix4().makeScale(w, h, d).setPosition(u, v, depth);
+    parts.push({ material, matrix });
+    bounds.union(cube.boundingBox.clone().applyMatrix4(matrix));
+  };
   const reach = 0.85;
   block(1.54, 2.4, 0.08, 0, 1.2, 0.14, kit.glass(palette.charcoal));
   block(1.55, 0.32, 0.1, 0, 0.16, 0.21);
@@ -40,6 +59,7 @@ export function shopEntry(kit, parent, lit, x, y, z, turn = 0) {
   block(0.36, 1.16, 0.64, -1.14, 1.92, 0.36);
   // A stepped red shop mark on the projecting pier.
   for (let i = 0; i < 3; i++) block(0.22 - 0.05 * i, 0.1, 0.04, -1.14, 2.16 - i * 0.19, 0.69, red);
+  return { cube, parts, bounds };
 }
 
 export function podium(kit, g, rand, lit, warm, fw) {

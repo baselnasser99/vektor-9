@@ -221,6 +221,7 @@ export function cityPlan(snap) {
 
 export function buildCity(kit, snap) {
   const { layout, hq } = cityPlan(snap), { n, pos, inTown } = layout, root = new THREE.Group(), stages = landmarkStage(snap);
+  const strips = new Map(); // shared shop models for this build
   const rails = snap.tiles.flatMap((t, i) => (t.k === 'rail' ? [[pos(i % n), pos(Math.floor(i / n))]] : []));
   const hqTiles = hq?.tiles ?? new Set();
   // The city lies straight: the market quarter's streets once wound (a district warp). Every builder still takes a
@@ -299,7 +300,7 @@ export function buildCity(kit, snap) {
     if (shops.has(i)) {
       if (t.on) rand(); // what shopfronts would have drawn (its awning colour), so the rest of this tile is unchanged
       storefront(kit, lot, rng(t.s * 11 + 5), t.on, dx, dz);
-    } else if (!['plant', 'lot', 'market'].includes(t.k)) shopfronts(kit, lot, t, rand, dx, dz); // a market is its own shop
+    } else if (!['plant', 'lot', 'market'].includes(t.k)) shopfronts(kit, lot, t, rand, dx, dz, strips); // a market is its own shop
     if (signature.has(i)) {
       retrofit(kit, g, (k) => openAbove(snap, col, row, g.rotation.y, k), rng(t.s * 7 + 3)); // its own generator: other buildings keep theirs
       g.userData.landmark = 'signature';
@@ -322,7 +323,10 @@ export function buildCity(kit, snap) {
       else g.userData.landmark = 'flagship';
     }
     let small = false; // small parts are drawn only near the camera, merged per sector (a storefront has its own)
-    lot.traverse((o) => { if (o.name === 'detail') small = o.userData.lod = sector; });
+    lot.traverse((o) => {
+      if (o.name === 'detail') small = o.userData.lod = sector;
+      if (o.userData.strip) small = o.userData.strip.sector = sector;
+    });
     if (small !== false && !detail.has(sector)) detail.set(sector, [pos(Math.floor(col / BLOCK) * BLOCK + BLOCK / 2), pos(Math.floor(row / BLOCK) * BLOCK + BLOCK / 2)]);
     settle(lot, warp);
     for (const [x, z, color] of g.userData.parked ?? []) { // a plaza's cars, placed where the settled lot puts them
@@ -383,12 +387,17 @@ export function buildCity(kit, snap) {
   if (trees) city.add(trees);
   city.userData.trees = trees;
   const details = city.userData.lods.map((g) => ({ group: g, at: detail.get(g.userData.lod) }));
+  // Clear from the leaves up without a second array of every object in the city.
+  function empty(o) {
+    for (let i = 0; i < o.children.length; i++) empty(o.children[i]);
+    o.children.length = 0;
+  }
   return { edgeInfo, city, details, warp, rail, hub: streets.hub, roads: streets.roads, parked, lines: streets.lines, edge: streets.hi,
     benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, crowns: crowned, stages,
     // release(): empties the tree of parts as built before the merge. Nothing draws them once merged, but closures handed
     // out here (warp, roads.openGate) share this function's context, which holds that tree, so its meshes would live as
     // long as the page. main.js calls it once the city is built; the tests that walk the tree (crowns) do not.
-    release: () => { const all = []; root.traverse((o) => all.push(o)); for (const o of all) o.children.length = 0; },
+    release: () => empty(root),
     gateRoad: layout.gateRoad, // the young link, from the open city (streets.js roadNet), until the interchange carries cars
     expressway: layout.expressway, // whether the interchange is drawn (cityPlan: only once it carries cars)
     // hq: the headquarters in use, for its eye, hovercars and people (main.js); none while it is being built (ADR-0022).
@@ -724,7 +733,7 @@ const frontage = (i) => (i % HALF === 0 ? -1 : i % HALF === HALF - 1 ? 1 : 0);
 // capped parapet, all dark steel. Construction sites get a site hoarding instead.
 export const STRIP_CANOPY = 1.7;
 const STRIPS = ['stalls', 'counter', 'frame', 'arcade'];
-export function shopfronts(kit, lot, t, rand, dx, dz) {
+export function shopfronts(kit, lot, t, rand, dx, dz, strips) {
   const site = t.k === 'build', [h, d] = site ? [2.4, 0.3] : [4.5, 3];
   const wall = site ? kit.steel(palette.gunmetal, 0.8) : kit.windows(3, t.on, true, 'shop');
   const awning = t.on && !site && kit.glow(pick(rand, WARM), 1.2);
@@ -749,7 +758,7 @@ export function shopfronts(kit, lot, t, rand, dx, dz) {
     }
     const kind = !site && own() >= 0.4 && pick(own, STRIPS);
     if (kind) {
-      root.add(strip(kit, kind, t.on, own, axis, s, at + d / 2));
+      root.add(strip(kit, kind, t.on, own, axis, s, at + d / 2, strips));
       continue;
     }
     const tall = axis === 'z' ? 0.1 : 0;
@@ -778,10 +787,35 @@ export function shopfronts(kit, lot, t, rand, dx, dz) {
 }
 
 // One Blender shop strip with its front (the model's +z) on the street side s of axis, `front` metres out.
-function strip(kit, kind, lit, rand, axis, s, front) {
-  const base = kit.industrial(lit), { dark } = base;
+function strip(kit, kind, lit, rand, axis, s, front, strips) {
   const shopwall = kit.windows(pick(rand, [3, 3, 6]), lit, true, 'shop'), word = pick(rand, WORDS), color = pick(rand, WARM);
-  const g = kit.model(`shop_${kind}`, { ...base, shopwall, sign: lit ? kit.sign(word, color) : dark });
+  const sign = lit ? kit.sign(word, color) : null;
+  const key = kind + (lit ? 'On' : 'Off');
+  let g;
+  if (strips) {
+    // Only the shopwall and sign vary within one kind and power state.
+    // Hold the folded model once and bake placements in the normal lot order.
+    if (!strips.has(key)) {
+      const model = stripModel(kit, kind, lit, shopwall, sign);
+      model.updateMatrixWorld(true);
+      const parts = [];
+      model.traverse((o) => {
+        if (o.isMesh) parts.push({ mesh: o, detail: o.parent.name === 'detail' });
+      });
+      strips.set(key, parts);
+    }
+    g = new THREE.Group();
+    g.userData.strip = { parts: strips.get(key), shopwall, sign };
+  } else g = stripModel(kit, kind, lit, shopwall, sign);
+  g.rotation.y = outward(axis, s);
+  g.position.set(axis === 'x' ? s * front : 0, 0.18, axis === 'x' ? 0 : s * front);
+  if (axis === 'z') g.scale.y = 1.02; // as the plain strips: z-facing roofs a hair higher
+  return g;
+}
+
+function stripModel(kit, kind, lit, shopwall, sign) {
+  const base = kit.industrial(lit), { dark } = base;
+  const g = kit.model(`shop_${kind}`, { ...base, shopwall, sign: sign ?? dark });
   if (kind === 'stalls' || kind === 'frame') {
     // Move the sign and its backing together on the cloned model only.
     // Stalls have 0.10 m piers in front of the original 0.07 m sign.
@@ -795,9 +829,6 @@ function strip(kit, kind, lit, rand, axis, s, front) {
     }
     if (kind === 'frame') part(g, box(0.18, 0.18, 0.68, 0), dark, 4.3, 4.42, 0);
   }
-  g.rotation.y = outward(axis, s);
-  g.position.set(axis === 'x' ? s * front : 0, 0.18, axis === 'x' ? 0 : s * front);
-  if (axis === 'z') g.scale.y = 1.02; // as the plain strips: z-facing roofs a hair higher, so corners never fight
   return kit.foldDetail(g, [dark]);
 }
 

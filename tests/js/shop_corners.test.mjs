@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { readGlb } from './harness.mjs';
 import { shopfronts } from '../../web/src/city.js';
 import { storefront, podium, PODIUM_ROUND } from '../../web/src/tiles.js';
+import { mergeByMaterial } from '../../web/src/merge.js';
 import { rng } from '../../web/src/geometry.js';
 
 const models = {};
@@ -71,4 +72,52 @@ test('corner entries stay off the return and cloned signs clear the steelwork', 
     });
   }
   assert.equal(seen.size, 7);
+});
+
+// Compare the full models with the shared placements used during city construction.
+// Distinct materials catch a reused shop's word, glazing or blackout state.
+test('sharing shop parts preserves the baked buffers, materials and detail groups', () => {
+  const materials = new Map(), mat = (name) => {
+    if (!materials.has(name)) materials.set(name, Object.assign(new THREE.MeshStandardMaterial(), { name }));
+    return materials.get(name);
+  };
+  const shops = {
+    model(name, roles) {
+      const g = models[name].clone();
+      g.traverse((o) => {
+        if (o.isMesh) o.material = roles[o.material.name] ?? mat(o.material.name);
+      });
+      return g;
+    },
+    foldDetail: (g) => g,
+    industrial: (lit) => ({ dark: mat('dark'), lamp: mat('lamp' + lit) }),
+    windows: (style, lit) => mat('window' + style + lit),
+    sign: (word, color) => mat(word + color),
+    steel: (color) => mat('steel' + color),
+    glow: (color) => mat('glow' + color),
+    glass: (color) => mat('glass' + color),
+  };
+  function build(cache) {
+    const root = new THREE.Group();
+    for (let s = 0; s < 80; s++) {
+      const lot = new THREE.Group();
+      lot.userData.rigid = true;
+      lot.userData.building = s + 1;
+      lot.position.set(15 * s, 0, 10);
+      shopfronts(shops, lot, { k: 'house', on: s % 3 !== 0, s }, rng(s), s % 2 ? 1 : -1, s % 4 < 2 ? -1 : 1, cache);
+      lot.traverse((o) => {
+        if (o.name === 'detail') o.userData.lod = s % 4;
+        if (o.userData.strip) o.userData.strip.sector = s % 4;
+      });
+      root.add(lot);
+    }
+    const city = mergeByMaterial(root);
+    return [city, ...city.userData.lods].map((g) => [g.userData.lod, g.children.map((m) => [
+      m.material.name, m.geometry.index.array, ...Object.values(m.geometry.attributes).map((a) => a.array),
+      m.instanceMatrix?.array,
+    ])]);
+  }
+  const cache = new Map();
+  assert.deepEqual(build(cache), build());
+  assert.equal(cache.size, 8);
 });
