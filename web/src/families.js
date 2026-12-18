@@ -40,12 +40,12 @@ export function massingVariant(col, row, mapSeed, family, keep = false) {
 // slot: col + 2 x row, which steps neighbours through their family's roof types (roofs.js).
 // mass: its massing variant (massingVariant), for offices and luxury towers.
 // plain: a landmark (signature, heavy or flagship tower), which keeps today's straight lines like its massing.
-export function building(kit, t, rand, fw, family, slot, signature = false, mass = 0, plain = false) {
+export function building(kit, t, rand, fw, family, slot, signature = false, mass = 0, plain = false, balconyStyle = null) {
   const g = new THREE.Group(), detail = new THREE.Group();
   detail.name = 'detail';
   g.add(detail);
   const c = { kit, g, d: detail, rand, lit: t.on, fw, f: t.f, H: t.f * F, s: t.s, seed: Math.floor(rand() * 6), warm: pick(rand, WARM),
-    m: details(kit), roof: signature ? 'coreSignature' : roofType(family, t, slot), mass, family, straight: plain };
+    m: details(kit), roof: signature ? 'coreSignature' : roofType(family, t, slot), mass, family, balconyStyle, straight: plain };
   c.soft = (w, d) => soft(c, w, d); // roofs.js fits a roof inside a rounded top
   ({ apartment, office, old, luxury, industrial, mega })[family](c);
   g.userData.family = family; // for the skyline crowns (crowns.js)
@@ -114,6 +114,34 @@ function balconies(c, w, d, y0, y1, stacks, side = 1, x = 0, z = 0) {
   for (let s = 0; s < stacks; s++) {
     const bx = x + (s - (stacks - 1) / 2) * (w / stacks);
     if (Math.abs(bx - x) + bw / 2 > w / 2 - soft(c, w, d)) continue; // never past a rounded corner
+    if (c.balconyStyle === 'a' || c.balconyStyle === 'b') {
+      const count = Math.ceil((y1 - 0.5 - y0) / F) - 1;
+      if (count < 1) continue;
+      // One upright stack per profile. The sector merge supplies the remaining
+      // floors, so none of the individual panels needs a scene node per floor.
+      const repeatY = { count, step: F }, y = y0 + F;
+      part(c.d, box(bw, 0.18, 1.1, 0), slab, bx, y, z + side * (d / 2 + 0.55)).userData.repeatY = repeatY;
+      const cube = box(1, 1, 1, 0);
+      const panel = (u, v, depth, width, height, thickness) => {
+        const mesh = part(c.d, cube, rail, bx + u, y + v, z + side * (d / 2 + depth));
+        mesh.scale.set(width, height, thickness);
+        mesh.userData.repeatY = repeatY;
+      };
+      const bold = c.balconyStyle === 'b', end = (c.s + s) % 2 ? 1 : -1;
+      const h = bold ? 0.46 : 0.68;
+      panel(0, 0.09 + h / 2, 1.04, bw, h, 0.08);
+      panel(0, 1.065, 1.04, bw, 0.09, 0.14);
+      for (const dir of [-1, 1]) {
+        const height = bold && dir === end ? 1.58 : 1.02;
+        panel(dir * (bw / 2 - 0.05), 0.09 + height / 2, 0.5, 0.1, height, 1);
+      }
+      if (bold) {
+        // Wrap one corner, leaving the middle open to the apartment light.
+        panel(end * (bw / 2 - 0.28), 0.785, 1.04, 0.56, 0.47, 0.08);
+        panel(end * (bw / 2 - 0.28), 1.39, 1.04, 0.56, 0.56, 0.08);
+      }
+      continue;
+    }
     for (let y = y0 + F; y < y1 - 0.5; y += F) {
       part(c.d, box(bw, 0.18, 1.1, 0), slab, bx, y, z + side * (d / 2 + 0.55));
       part(c.d, box(bw, 0.9, 0.06, 0), rail, bx, y + 0.5, z + side * (d / 2 + 1.08));

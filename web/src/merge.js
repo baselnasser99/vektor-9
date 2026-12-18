@@ -73,16 +73,32 @@ export function mergeByMaterial(root, warp) {
     for (const [material, meshes] of buckets) {
       if (!instanceable(material)) continue;
       const uses = new Map();
-      for (const o of meshes) if (!warp || o.userData.rigid) uses.set(o.geometry, (uses.get(o.geometry) ?? 0) + 1);
+      for (const o of meshes) if (!warp || o.userData.rigid) uses.set(o.geometry, (uses.get(o.geometry) ?? 0) + (o.userData.repeatY?.count ?? 1));
       const many = new Set([...uses].filter(([, n]) => n >= INSTANCE_AT).map(([g]) => g));
       if (!many.size) continue;
-      for (const geometry of many) repeats.push([material, geometry, meshes.filter((o) => o.geometry === geometry && (!warp || o.userData.rigid))]);
+      for (const geometry of many) repeats.push([material, geometry, uses.get(geometry), meshes.filter((o) => o.geometry === geometry && (!warp || o.userData.rigid))]);
       const rest = meshes.filter((o) => !many.has(o.geometry) || (warp && !o.userData.rigid));
       if (rest.length) buckets.set(material, rest);
       else buckets.delete(material);
     }
     const g = bake(buckets, warp);
-    for (const [material, geometry, meshes] of repeats) g.add(instanced(geometry, material, meshes.map((o) => o.matrixWorld)));
+    for (const [material, geometry, count, meshes] of repeats) {
+      const mesh = new THREE.InstancedMesh(geometry, material, count);
+      const matrix = new THREE.Matrix4();
+      let index = 0;
+      for (const o of meshes) {
+        mesh.setMatrixAt(index++, o.matrixWorld);
+        const run = o.userData.repeatY;
+        if (!run) continue;
+        // Stacks are vertical in world space. Panel scale never scales the floor pitch.
+        matrix.copy(o.matrixWorld);
+        for (let i = 1; i < run.count; i++) {
+          matrix.elements[13] = o.matrixWorld.elements[13] + i * run.step;
+          mesh.setMatrixAt(index++, matrix);
+        }
+      }
+      g.add(finishInstances(mesh));
+    }
     g.userData.lod = key;
     return g;
   });
@@ -92,6 +108,11 @@ export function mergeByMaterial(root, warp) {
 function instanced(geometry, material, at) {
   const mesh = new THREE.InstancedMesh(geometry, material, at.length);
   at.forEach((m, k) => mesh.setMatrixAt(k, m));
+  return finishInstances(mesh);
+}
+
+function finishInstances(mesh) {
+  const { material } = mesh;
   mesh.computeBoundingSphere(); // over every instance, for culling
   mesh.castShadow = !material.transparent;
   mesh.receiveShadow = true;
@@ -106,6 +127,17 @@ const nonzero = (v) => v !== 0;
 function bake(buckets, warp) {
   const out = new THREE.Group(), normalMatrix = new THREE.Matrix3(), shift = [0, 0];
   for (const [material, meshes] of buckets) {
+    // Short stacks below INSTANCE_AT still need every floor in the baked batch.
+    const original = meshes.length;
+    for (let k = 0; k < original; k++) {
+      const { geometry, matrixWorld, userData } = meshes[k], run = userData.repeatY;
+      if (!run) continue;
+      for (let i = 1; i < run.count; i++) {
+        const m = matrixWorld.clone();
+        m.elements[13] += i * run.step;
+        meshes.push({ geometry, matrixWorld: m, userData });
+      }
+    }
     let verts = 0, count = 0;
     for (const { geometry: g } of meshes) {
       verts += g.attributes.position.count;
