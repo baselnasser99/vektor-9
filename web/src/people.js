@@ -21,6 +21,7 @@
 // in the same places and a lower budget simply drops the last. Everyone is drawn by figures.js: three levels of
 // detail by distance, culled to the view, fading in and out by size beyond the crowd's distance.
 import * as THREE from 'three';
+import { buildingDoors } from './doors.js';
 import { css, ui } from './palette.js';
 import { insideRing, rng } from './geometry.js';
 import { crossing } from './city.js';
@@ -575,6 +576,14 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   };
   const doors = hq ? doorsOf(hq, hqAt, net) : [];
   const fig = figures(CAPACITY), arr = fig.data.image.data;
+  const panels = !still && params.get('doors') === '1' ? buildingDoors(fig.group) : null;
+  if (panels && hq) for (const d of doors) {
+    if (d.courier) continue;
+    // The security door projects 0.275 m from the lobby glass at w=2.
+    const offset = ENTRANCE.DOOR_IN - 2.275;
+    d.panel = { yaw: hq.heading, width: 2.6, height: 7, floor: ground(d.x, d.z),
+      threshold: [d.x - offset * Math.sin(hq.heading), d.z - offset * Math.cos(hq.heading)] };
+  }
   const sectors = info.map((d, k) => ({ ...d, k, active: false, live: [], slots: null,
     rect: [net.e0[d.bx] - 25, net.e1[d.bx] + 25, net.e0[d.by] - 25, net.e1[d.by] + 25], guests: [] }));
   const visits = [...visitorPlan(visitors.filter((v) => !v.park), params.get('crowd')), ...visitorPlan(visitors.filter((v) => v.park), params.get('crowd'), PARK_VISIT)];
@@ -931,6 +940,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
           } else continue;
           const face = point(a, inset - 0.26);
           face.threshold = point(a, inset + recess);
+          if (panels) {
+            face.yaw = horizontal ? (sign > 0 ? Math.PI : 0) : -sign * Math.PI / 2;
+            face.slide = t.k === 'market' || recess > 0;
+          }
           faces.push({ a, face, delay: t.k === 'market' ? 6 : 10 + 18 / (1 + t.p / 20) });
         }
         if (!faces.length || !paved(x, z) || lamps.some(([u, v]) => Math.hypot(x - u, z - v) < 2)) continue;
@@ -1069,6 +1082,8 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         if (trip.demo) {
           // Keep the cab at this stop for the passenger coming out.
           trip.request.drop = false;
+          // The exchange schedules the next exit before its walker appears.
+          panels?.use(from.face, time, false, 1.6);
           sequence.board = { ...trip, person: null, drop: false, next: time + 0.8 };
         } else {
           trip.request.done = true;
@@ -1085,6 +1100,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         faces.reverse();
       }
       if (start === from.face) {
+        panels?.use(from.face, time, true);
         if (trip.demo) console.info('lifedemo', 'exit', time, ...start);
         observe?.('exit', p);
       }
@@ -1107,8 +1123,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       if (canCross(p.wait, t)) go(p);
     } else if (p.seat && !p.static && (p.mode === 'sit' || p.mode === 'standup')) seated(p, dt);
     else if (p.mode === 'inside') { // back out of the same door after a while, and on
+      if (p.timer < 0.55) panels?.use(p.seat.panel, time);
       if ((p.timer -= dt) > 0) return;
       const d = p.seat;
+      panels?.use(d.panel, time, true);
       p.fade = p.fadeTo = 1;
       p.heading = hq.heading;
       p.seat = null;
@@ -1304,6 +1322,8 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       }
     }
     let [tx, tz, wait] = p.pts[p.k];
+    if (panels && (p.entering || p.pts[p.k].threshold) && Math.hypot(tx - p.ux, tz - p.uz) < 1.6)
+      panels.use(p.entering ? p.seat.panel : p.pts[p.k], time);
     if (p.pts[p.k][3]) zebraUse.set(p.pts[p.k][3], t); // on a zebra (its far kerb is the point it walks to): turning cars wait
     if (wait && canCross(wait, t)) wait = null; // walk now: no need to stop
     const dx = tx - p.ux, dz = tz - p.uz, d = Math.sqrt(dx * dx + dz * dz), want = Math.atan2(dx, dz);
@@ -1747,6 +1767,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       }
     }
     avoid(dt);
+    panels?.draw(time, dt);
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const near = CROWD.detail === 2 ? 70 : 0, mid = CROWD.detail === 2 ? 200 : CROWD.detail === 1 ? 140 : 0;
