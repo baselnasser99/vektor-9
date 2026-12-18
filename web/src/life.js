@@ -1,6 +1,7 @@
 // Ambient life generated in the browser (ADR-0002): traffic on the city's streets. Never simulated or stored.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { taxiDoors } from './doors.js';
 import { palette } from './palette.js';
 import { box, cyl, part, rng } from './geometry.js';
 import { CAR_COLORS, WIDE, pick } from './world.js';
@@ -790,6 +791,8 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   const g = new THREE.Group();
   g.add(...meshes, signals(kit, roads, warp, onFrame, () => t), arms(kit, booths, onFrame));
   if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    const drawDoors = taxiDoors(g, kit);
+    onFrame(() => drawDoors(cars, t));
     indicator = new THREE.InstancedMesh(box(0.19, 0.12, 0.19, 0), kit.glow(palette.amber, 3), 3);
     indicator.count = 0;
     indicator.frustumCulled = false;
