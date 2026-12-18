@@ -16,16 +16,69 @@ import { ADS, BLOCK, CAR_COLORS, F, HALF, SHOPS, TILE, WARM, WORDS, pick } from 
 // Frames are dark steel, never a trim (facade_materials.test.mjs: street-level builders never ask for one).
 export const PODIUM_ROUND = 0.18; // corner radius, of the podium's side
 export const PODIUM_GLASS = 0.2; // how far the shop glass sits behind the front
+// One shared set of local transforms per kit and power state. Each entrance
+// only needs a placement and the bounds of the whole assembly before merging.
+const entries = new WeakMap();
+export function shopEntry(kit, parent, lit, x, y, z, turn = 0) {
+  if (!entries.has(kit)) entries.set(kit, {});
+  const cache = entries.get(kit);
+  const { cube, parts, bounds } = cache[lit ? 'lit' : 'dark'] ??= entryParts(kit, lit);
+  const g = new THREE.Group();
+  // Box3 uses the object bounds in place of the individual cube bounds.
+  g.geometry = cube;
+  g.userData.instanced = true;
+  g.userData.instanceParts = parts;
+  g.boundingBox = bounds;
+  g.position.set(x, y, z);
+  g.rotation.y = turn;
+  g.name = 'shop entry';
+  parent.add(g);
+}
+
+// Local origin at the pavement against the wall, +z out.
+function entryParts(kit, lit) {
+  const steel = kit.steel(palette.graphite, 0.4), red = lit ? kit.glow(palette.crimson, 1.6) : steel;
+  const cube = box(1, 1, 1, 0);
+  const parts = [], bounds = new THREE.Box3();
+  if (!cube.boundingBox) cube.computeBoundingBox();
+  const block = (w, h, d, u, v, depth, material = steel) => {
+    const matrix = new THREE.Matrix4().makeScale(w, h, d).setPosition(u, v, depth);
+    parts.push({ material, matrix });
+    bounds.union(cube.boundingBox.clone().applyMatrix4(matrix));
+  };
+  const reach = 0.85;
+  block(1.54, 2.4, 0.08, 0, 1.2, 0.14, kit.glass(palette.charcoal));
+  block(1.55, 0.32, 0.1, 0, 0.16, 0.21);
+  for (const s of [-1, 1]) block(0.16, 2.5, reach, s * 0.83, 1.25, reach / 2);
+  block(1.84, 0.26, reach, 0, 2.44, reach / 2);
+  block(0.06, 2.1, 0.09, 0.36, 1.35, 0.2);
+  block(0.05, 0.65, 0.1, 0.23, 1.2, 0.25, red);
+  block(1.3, 0.07, 0.06, 0, 2.39, reach, red);
+  block(2.35, 0.16, 1.48, 0, 2.68, 0.74);
+  block(0.46, 2.6, 0.56, -1.14, 1.3, 0.28, kit.steel(palette.deepRed, 0.6));
+  block(0.36, 1.16, 0.64, -1.14, 1.92, 0.36);
+  // A stepped red shop mark on the projecting pier.
+  for (let i = 0; i < 3; i++) block(0.22 - 0.05 * i, 0.1, 0.04, -1.14, 2.16 - i * 0.19, 0.69, red);
+  return { cube, parts, bounds };
+}
+
 export function podium(kit, g, rand, lit, warm, fw) {
   const front = fw / 2, r = fw * PODIUM_ROUND, flat = fw - 2 * r; // the front's straight run
   const frame = kit.steel(palette.graphite, 0.4), n = Math.round(flat / 1.6);
-  part(g, prism(fw, 2 * F, fw, r), kit.panel(palette.slate), 0, F, 0);
+  const inset = 0.28;
+  part(g, prism(fw, 2 * F, fw - inset, r), kit.panel(palette.slate), 0, F, -inset / 2);
   part(g, box(flat, 2.6, 0.1, 1), lit ? kit.glow(palette.sodium, 1.28) : kit.glass(palette.charcoal), 0, 1.6, front - PODIUM_GLASS);
-  part(g, box(flat + 0.3, 0.18, 0.32, 1), frame, 0, 3.0, front - 0.05); // head
-  part(g, box(flat + 0.3, 0.14, 0.42, 1), frame, 0, 0.32, front); // sill
-  for (const sx of [-1, 1]) part(g, box(0.16, 2.7, 0.32, 1), frame, sx * (flat / 2 + 0.07), 1.65, front - 0.05); // jambs
+  // The portal spans 1.37 m left and 1.175 m right. Leave one full bay
+  // clear at either end of the straight run, before the radius begins.
+  if (flat >= 2 * (1.37 + flat / n)) shopEntry(kit, g, lit, 0, 0, front);
+  part(g, box(flat, 2 * F - 3, 0.32, 0), kit.panel(palette.slate), 0, F + 1.5, front - 0.16);
+  part(g, box(flat, 0.11, 0.26, 0), frame, 0, 2.52, front - 0.07);
+  part(g, box(flat, 0.48, 0.24, 0), frame, 0, 0.61, front - 0.08);
+  part(g, box(flat, 0.18, 0.32, 1), frame, 0, 3.0, front - 0.05); // head
+  part(g, box(flat, 0.14, 0.42, 1), frame, 0, 0.32, front - 0.12); // sill
+  for (const sx of [-1, 1]) part(g, box(0.16, 2.7, 0.32, 1), frame, sx * (flat / 2 - 0.08), 1.65, front - 0.05); // jambs
   for (let k = 1; k < n; k++) part(g, box(0.06, 2.55, 0.08, 0), frame, -flat / 2 + (k * flat) / n, 1.6, front - 0.13); // mullions
-  part(g, box(fw * 1.002, 0.45, 0.06, 0), kit.steel(palette.charcoal, 0.6), 0, 0.22, front); // the base course
+  part(g, box(flat, 0.45, 0.06, 0), kit.steel(palette.charcoal, 0.6), 0, 0.22, front); // the base course
   if (lit) part(g, new THREE.CircleGeometry(1, 20).scale(fw * 0.45, 2.6, 1), lampPool(), 0, 0.22, front + 1.6).rotation.x = -Math.PI / 2; // its light on the pavement (the lamp pools' material: one draw call)
   part(g, box(flat + 0.4, 0.32, 1.8, 1), kit.mat('box_profile_metal_sheet', warm), 0, 3.2, front + 0.9).rotation.x = 0.12;
   const cheek = kit.steel(palette.graphite, 0.5); // the awning's fascia and side cheeks
@@ -36,7 +89,7 @@ export function podium(kit, g, rand, lit, warm, fw) {
     rand();
     return;
   }
-  if (rand() < 0.6) signBoard(g, Math.min(6, fw - 2), 1.2, 0.25, kit.steel(palette.graphite, 0.6), kit.sign(pick(rand, WORDS), warm), 0, 5.2, front + 0.15);
+  if (rand() < 0.6) signBoard(g, Math.min(6, flat - 0.2), 1.2, 0.25, kit.steel(palette.graphite, 0.6), kit.sign(pick(rand, WORDS), warm), 0, 5.2, front + 0.15);
   if (rand() < 0.5) part(g, prism(fw + 0.3, 0.14, fw + 0.3, r + 0.15), kit.glow(warm, 2), 0, 2 * F - 0.12, 0);
 }
 
@@ -53,9 +106,17 @@ export function storefront(kit, root, rand, lit, dx, dz) {
   [['x', dx], ['z', dz]].filter(([, s]) => s).forEach(([axis, s], k) => {
     const turn = outward(axis, s); // the model's front out to the street
     const along = axis === 'x' ? -Math.sin(turn) : Math.cos(turn); // where its +x end, the plain one, points
-    const g = kit.model(Math.round(along) === (axis === 'x' ? dz : dx) ? 'storefront' : 'storefront_l', roles);
+    const corner = axis === 'x' ? dz : dx, right = Math.round(along) === corner;
+    const g = kit.model(right ? 'storefront' : 'storefront_l', roles);
+    // The steel band reaches z=0.30, ahead of the lettering at z=0.22.
+    const sign = g.getObjectByName('sign');
+    if (sign) sign.position.z += 0.15;
+    part(g, box(3.5, 0.6, 0.06, 0), dark, right ? -0.7 : 0.7, 3.62, 0.33);
+    // Fit the armoured end (7.47 m) inside the perpendicular face at 6.7 m.
+    if (corner) g.scale.x = 0.93;
     g.rotation.y = turn;
     g.position.set(axis === 'x' ? s * f : 0, 0.18, axis === 'x' ? 0 : s * f);
+    if (corner) g.position[axis === 'x' ? 'z' : 'x'] = -corner * 0.27;
     if (axis === 'z') g.scale.y = 1.02; // a hair taller, so the two roofs never fight where they overlap
     if (k) g.getObjectByName('blade').removeFromParent();
     root.add(kit.foldDetail(g, [dark]));

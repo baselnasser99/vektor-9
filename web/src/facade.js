@@ -307,7 +307,7 @@ float fRoom(ivec3 k, float kind, float chance, float screens, inout vec3 color) 
 
 // The fake room behind a pane: from the glass point g, a ray into a bay-wide, storey-high box of depth gGrid.w;
 // returns the brightness of whichever face it meets first (back wall with furniture, side wall, floor, ceiling).
-float fInside(vec2 g, vec3 d, ivec3 k, float detail) {
+float fInside(vec2 g, vec3 d, ivec3 k, float detail, bool shop) {
   float bay = gGrid.x, fl = gGrid.y;
   float tx = (d.x > 0.0 ? bay - g.x : -g.x) / (abs(d.x) > 1e-4 ? d.x : 1e-4);
   float ty = (d.y > 0.0 ? fl - g.y : -g.y) / (abs(d.y) > 1e-4 ? d.y : 1e-4);
@@ -317,11 +317,35 @@ float fInside(vec2 g, vec3 d, ivec3 k, float detail) {
   if (t == tz) { // back wall, with a dark piece of furniture against it, sometimes a tall one
     shade = 0.55;
     vec2 f = fRand(k, 4u).xy;
-    if (f.x < fInterior * 0.8 && hit.y < fl * (0.25 + 0.3 * f.y * f.y) && abs(hit.x / bay - f.y) < 0.18 + 0.1 * f.x) shade = 0.12;
+    if (!shop && f.x < fInterior * 0.8 && hit.y < fl * (0.25 + 0.3 * f.y * f.y) && abs(hit.x / bay - f.y) < 0.18 + 0.1 * f.x) shade = 0.12;
   } else if (t == tx) shade = 0.38 + 0.1 * (1.0 - hit.z / gGrid.w);
   else if (d.y < 0.0) shade = 0.16; // floor
   else shade = 0.95 * exp(-2.0 * length(hit.xz / vec2(bay, gGrid.w) - vec2(0.5, 0.35))); // ceiling lamp
   return mix(0.55, shade, detail * mix(0.6, 1.0, fInterior));
+}
+
+// Project a display plane behind lit shop glass. One assortment per building.
+float fShop(vec2 q, vec3 stock) {
+  if (q.y < 1.02) return 0.28; // counter
+  if (q.y < 1.10) return 0.08;
+  if (stock.x < 0.5) {
+    // Suspended rail, hangers and short sleeved shirts with open necks.
+    float x = abs(fract(q.x / 0.87 + stock.y) - 0.5) * 0.87;
+    if (abs(q.y - 2.34) < 0.035 || (x < 0.022 && q.y > 2.10 && q.y < 2.34)) return 0.12;
+    float y = 2.17 - q.y;
+    if (y < 0.08 && abs(y - 0.36 * x + 0.055) < 0.018 && x < 0.28) return 0.18;
+    bool neck = length(vec2(x, y)) < 0.105;
+    bool sleeve = x < 0.405 && y < 0.29 && y > 0.48 * x - 0.045;
+    if (!neck && (sleeve || (x < 0.245 && y > 0.0 && y < 0.79))) return 0.19;
+  } else if (q.y < 2.36) {
+    // Two tiers of bottles, with shoulders, narrow necks and pale labels.
+    float y = mod(q.y - 1.10, 0.63);
+    float x = abs(fract(q.x * (2.7 + stock.y * 0.6) + stock.z) - 0.5);
+    if (y < 0.065) return 0.08;
+    float width = mix(0.35, 0.13, smoothstep(0.36, 0.46, y));
+    if (x < width && y < 0.56) return abs(y - 0.235) < 0.058 ? 0.73 : 0.18;
+  }
+  return 1.0;
 }
 
 // A shallow plane behind the glass keeps the silhouette in front of the side walls.
@@ -408,6 +432,9 @@ void facade(inout vec3 albedo) {
     float edge = min(min(g.x - o0.x, o1.x - g.x), min(g.y - o0.y, o1.y - g.y));
     float bar = abs(fract((g.x - o0.x) / (o1.x - o0.x) * gBars.x + 0.5) - 0.5) * (o1.x - o0.x) / gBars.x;
     bool framed = pane && (edge < gBars.z || (gBars.x > 1.5 && bar < gBars.z * 0.6)) && detail > 0.2;
+    if (shop && pane && detail > 0.2) {
+      framed = framed || abs(g.y - 2.64) < 0.055 || g.y < 0.84;
+    }
     if (slab || column) { outAlbedo = glassy ? gFrame : wall * 0.72; shine = 0.0; }
     // Bevel the existing slab once, including the deeper periodic slabs. Height alone crosses UV joins.
     float bandHeight = max(slabHeight, min(0.21 * fl, o0.y));
@@ -425,11 +452,15 @@ void facade(inout vec3 albedo) {
     else if (pane) {
       vec3 h = fRand(k, 9u);
       if (level > 0.0) { // a dark room shows nothing behind its pane, so skip tracing it (most rooms are dark)
-        float shade = fInside(g, vec3(-vt, -V.y, vn), k, detail);
+        float shade = fInside(g, vec3(-vt, -V.y, vn), k, detail, shop);
         if (eligible && fDetail == 1.0 && fInterior > 0.0) {
           vec2 sill = vec2(o0.x, max(o0.y, slabHeight));
           vec2 p = (g - sill - 0.12 * vec2(vt, V.y) / vn) / (o1 - sill);
           shade *= 1.0 - fHome(p, k, px);
+        }
+        if (shop) {
+          vec2 q = g - vec2(vt, V.y) / vn * 0.42;
+          shade *= mix(1.0, fShop(q, fRand(bb, 9u)), detail);
         }
         // Blinds: in some lit rooms a pale blind covers the top of the pane, lit from behind.
         if (level > 0.0 && h.x < 0.28 * fInterior && g.y > o1.y - (o1.y - o0.y) * (0.25 + 0.5 * h.y)) shade = 0.5;
