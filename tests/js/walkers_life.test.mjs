@@ -8,8 +8,7 @@ import { people } from '../../web/src/people.js';
 test('door visits and kerb service share the traffic clock', { timeout: 120000 }, () => {
   const old = globalThis.location;
   try {
-    const enabled = process.env.LIFE !== '0';
-    globalThis.location = { search: enabled ? '?life=1' : '?life=0' };
+    globalThis.location = { search: '' };
     const snap = process.env.SNAPSHOT ? JSON.parse(readFileSync(process.env.SNAPSHOT)) : fixture('sim-v4-seed7-t4032.json.gz');
     const { streets, layout, roads, run } = city(snap);
     const camera = new PerspectiveCamera();
@@ -47,7 +46,7 @@ test('door visits and kerb service share the traffic clock', { timeout: 120000 }
         if (L !== c.ride.L || c.d < 15 || c.d > L.edge.len - 13 || L.pts || L.walks?.length ||
             layout.roadTiles?.some(([x, z]) => Math.abs(x - c.at.x) < 40 && Math.abs(z - c.at.z) < 40)) illegal++;
       }
-      for (const p of live) if (p.trip || (enabled && p.mode === 'walk' && !p.bridge && !p.seat?.door)) {
+      for (const p of live) if (p.trip || (p.mode === 'walk' && !p.bridge && !p.seat?.door)) {
         if (p.trip) assert.equal(p.fade, 1, 'local visits stay full size');
         if (p.mode === 'board') {
           assert.ok(p.transfer && !p.transfer.leaving);
@@ -62,12 +61,12 @@ test('door visits and kerb service share the traffic clock', { timeout: 120000 }
       }
     });
     console.log({ events, stops: stops.size, illegal, inside, median: times.sort((a, b) => a - b)[times.length >> 1] });
-    assert.equal(stops.size > 0, enabled);
+    assert.ok(stops.size > 0);
     assert.equal(illegal, 0);
     assert.equal(inside, 0);
-    for (const count of Object.values(events)) assert.equal(count > 0, enabled);
+    for (const count of Object.values(events)) assert.ok(count > 0);
     // Frozen round 2 schedule with a valid demo target but no lifedemo flag.
-    if (enabled && !process.env.SNAPSHOT) {
+    if (!process.env.SNAPSHOT) {
       assert.deepEqual(events, { entry: 20, exit: 27, pickup: 3, drop: 4 });
       assert.equal(stops.size, 7);
     }
@@ -79,7 +78,7 @@ test('door visits and kerb service share the traffic clock', { timeout: 120000 }
 test('lifedemo schedules a shared taxi and doorway near the target', { timeout: 60000 }, () => {
   const old = globalThis.location;
   try {
-    globalThis.location = { search: '?life=1&lifedemo' };
+    globalThis.location = { search: '?lifedemo' };
     const snap = fixture('sim-v4-seed7-t4032.json.gz'), { streets, layout, run } = city(snap);
     const camera = new PerspectiveCamera(), target = { x: 121, z: -13.5 };
     camera.position.set(112, 3, -14.7);

@@ -564,8 +564,7 @@ function seatsOf(benches, food, layout, net) {
 
 export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], visitors = [], clock, camera, controls, onFrame, still, observe }) {
   const params = new URLSearchParams(globalThis.location?.search);
-  const life = !still && params.get('life') === '1';
-  const demo = life && params.has('lifedemo') && controls?.target;
+  const demo = !still && params.has('lifedemo') && controls?.target;
   const net = network(layout), info = districts(snap, layout, net), { S, G, N, adj, dist, next } = net;
   // The headquarters (headquarters.js), if there is one: its frame (u across its front, w out from it), its paved
   // plaza and gateway, the people it keeps there, its three doors and its delivery bay.
@@ -1110,8 +1109,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     else if (p.mode === 'inside') { // back out of the same door after a while, and on
       if ((p.timer -= dt) > 0) return;
       const d = p.seat;
-      p.fadeTo = 1;
-      if (life) p.fade = 1;
+      p.fade = p.fadeTo = 1;
       p.heading = hq.heading;
       p.seat = null;
       p.pts = [[d.fx, d.fz, null], [...d.lane(p.lane), null]];
@@ -1354,8 +1352,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       } else { // through the door: gone from the street for a while (hidden in the lobby)
         p.approach = p.entering = false;
         p.mode = 'inside';
-        if (life) p.fade = 0;
-        p.fadeTo = 0;
+        p.fade = p.fadeTo = 0;
         p.timer = 20 + p.rand() * 70;
       }
       p.k = 0;
@@ -1595,7 +1592,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       if (p.static || p.bridge || p.dying) continue;
       if (p.dist <= 160) steer(p, dt);
       else if ((frame + p.id) % 3 === 0) steer(p, Math.min(0.1, dt * 3));
-      if (life) {
+      if (!still) {
         if (Math.abs(p.dirx) < 0.5) p.dx = ringOffset(p.ux, p.uz + p.dz, p.dx);
         if (Math.abs(p.dirz) < 0.5) p.dz = ringOffset(p.uz, p.ux + p.dx, p.dz);
       }
@@ -1635,7 +1632,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       while (s.guests.length > guests) s.guests.pop().forEach(retire);
       while (s.guests.length < guests) s.guests.push(spawn(s, s.visits[s.guests.length]));
     }
-    if (!life) return;
+    if (still) return;
     // Lot guests have their own allowance. Use only empty resident slots.
     residentCount = live.length;
     for (const s of sectors) for (const group of s.guests) residentCount -= group.length;
@@ -1717,7 +1714,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       s.guests = [];
       s.slots = null;
       s.departures?.clear();
-      if (life) clearOutings(s);
+      clearOutings(s);
     }
     stream(true);
   }

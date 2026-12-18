@@ -680,7 +680,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
     L.edge.cars.sort((a, b) => b.d - a.d);
   }
   const params = new URLSearchParams(globalThis.location?.search);
-  const demo = params.get('life') === '1' && params.has('lifedemo');
+  const demo = params.has('lifedemo');
   const tick = (dt) => {
     dt = Math.min(dt, 0.1); // a stalled tab must not jump cars through each other
     t += dt;
@@ -789,7 +789,7 @@ export function traffic(kit, roads, onFrame, warp, hub, parked = []) {
   for (const mesh of meshes) mesh.frustumCulled = false; // cars move far from where the meshes were created
   const g = new THREE.Group();
   g.add(...meshes, signals(kit, roads, warp, onFrame, () => t), arms(kit, booths, onFrame));
-  if (params.get('life') === '1' && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
     indicator = new THREE.InstancedMesh(box(0.19, 0.12, 0.19, 0), kit.glow(palette.amber, 3), 3);
     indicator.count = 0;
     indicator.frustumCulled = false;
