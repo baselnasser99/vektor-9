@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { figures, NAMES, MODULES } from '../../web/src/figures.js';
 
-test('figure previews preserve module coverage and bind continuous garments at every distance', () => {
+test('figure previews preserve module coverage and bind the painted outfit blocks at every distance', () => {
   const original = globalThis.location;
   const kit = (style) => {
     globalThis.location = { search: '?fig=' + style };
@@ -18,23 +18,24 @@ test('figure previews preserve module coverage and bind continuous garments at e
       if (!g) continue;
       const a = g.attributes;
       assert.ok(a.position.array.every(Number.isFinite) && a.normal.array.every(Number.isFinite), label);
-      const bones = new Set(a.aBone.array);
-      const tailored = level < 2 && MODULES[name][0] === 'top';
-      if (tailored || (level < 2 && name === 'body')) {
-        // The garment now bridges pelvis and torso, with no detached skirt,
-        // knee guards or shin stripes. Both sleeves span the elbow.
-        assert.deepEqual(bones, new Set(tailored ? [0, 1, 3, 4, 5, 6] : old.attributes.aBone.array), label);
-        const edges = new Set();
-        for (let t = 0; t < g.index.count; t += 3) {
-          const joints = [...new Set([0, 1, 2].map(k => a.aBone.getX(g.index.getX(t + k))))];
-          if (joints.length === 2) edges.add(joints.sort((a, b) => a - b).join('-'));
-        }
-        assert.deepEqual(edges, new Set(tailored ? ['0-1', '3-4', '5-6'] : ['7-8', '9-10']), label);
-      } else if (level < 2 && ['hood', 'messenger'].includes(name)) {
-        assert.deepEqual(bones, new Set([name === 'hood' ? 2 : 0]), label);
-      } else assert.deepEqual(bones, new Set(old.attributes.aBone.array), label);
-      const slots = new Set(a.aSlot.array);
-      for (const slot of old.attributes.aSlot.array) assert.ok(slots.has(slot), label);
+      const bones = new Set(a.aBone.array), slots = new Set(a.aSlot.array);
+      if (level < 2 && MODULES[name][0] === 'top') {
+        // Every top can extend into a wrap. The same box must reach the
+        // torso, pelvis and both hem pivots without extra panel geometry.
+        assert.deepEqual(bones, new Set([0, 1, 3, 4, 5, 6, 11, 12]), label);
+        const box = Array.from(g.index.array).filter(i => a.aCut.getX(i) >= 10);
+        assert.equal(box.length / 3, 26, label); // 3 rows x 4 sides x 2, plus the top
+        assert.deepEqual(new Set(box.map(i => a.aBone.getX(i))), new Set([0, 1, 11, 12]), label);
+        assert.deepEqual(new Set(box.map(i => a.aSlot.getX(i))), new Set([1]), label);
+        assert.equal(new Set(box.map(i => a.aCut.getX(i))).size, 1, label);
+      } else if (level < 2 && ['backpack', 'messenger', 'cyberarm'].includes(name)) {
+        // Straps, safety bands and lit seams are material regions.
+        assert.deepEqual(slots, new Set([6]), label);
+        assert.deepEqual(bones, new Set(name === 'messenger' ? [0] : name === 'backpack' ? [1] : [3, 4]), label);
+      } else {
+        assert.deepEqual(bones, new Set(old.attributes.aBone.array), label);
+        for (const slot of old.attributes.aSlot.array) assert.ok(slots.has(slot), label);
+      }
       assert.ok(g.index.array.every((j) => j < a.position.count), label);
       if (name === 'jacket') assert.ok(g.index.count > old.index.count, label);
     }
