@@ -191,20 +191,23 @@ test('balconies, bays, banners and columns never stand past a curve', () => {
     g.traverse((m) => {
       if (!m.isMesh || m.geometry.userData.radius !== undefined || /^windows:/.test(m.material.name)) return;
       if (family === 'mega' && m.material.name === 'steel:1975091') return; // its exoskeleton's braces span between its columns, off the face by design
-      const b = local(g, m);
-      for (const s of round) {
-        if (b.min.y >= s.b.max.y - 0.1 || b.max.y <= s.b.min.y + 0.1) continue;
-        // each face: [its axis, which side, the back's coordinate along it, the back edge's two ends]
-        for (const [axis, side] of [['x', 1], ['x', -1], ['z', 1], ['z', -1]]) {
-          const face = side > 0 ? s.b.max[axis] : s.b.min[axis], back = side > 0 ? b.min[axis] : b.max[axis];
-          if ((back - face) * side < -0.05 || (back - face) * side > 0.15) continue;
-          const along = axis === 'x' ? 'z' : 'x';
-          if (b.max[along] <= s.b.min[along] || b.min[along] >= s.b.max[along]) continue;
-          checked++;
-          const ends = [b.min[along], b.max[along]].map((v) => (axis === 'x' ? [back, v] : [v, back]));
-          const past = Math.max(...ends.map(([px, pz]) => out(px, pz, s.cx, s.cz, s.w, s.d, s.r)));
-          const k = `${family} ${m.material.name} ${(b.max.x - b.min.x).toFixed(1)}x${(b.max.y - b.min.y).toFixed(1)}x${(b.max.z - b.min.z).toFixed(1)}`;
-          if (past > 0.45) bad.set(k, [...(bad.get(k) ?? []), `${tile}: ${past.toFixed(2)}`]);
+      const bounds = local(g, m), run = m.userData.repeatY;
+      for (let floor = 0; floor < (run?.count ?? 1); floor++) {
+        const b = run ? bounds.clone().translate(new THREE.Vector3(0, floor * run.step, 0)) : bounds;
+        for (const s of round) {
+          if (b.min.y >= s.b.max.y - 0.1 || b.max.y <= s.b.min.y + 0.1) continue;
+          // each face: [its axis, which side, the back's coordinate along it, the back edge's two ends]
+          for (const [axis, side] of [['x', 1], ['x', -1], ['z', 1], ['z', -1]]) {
+            const face = side > 0 ? s.b.max[axis] : s.b.min[axis], back = side > 0 ? b.min[axis] : b.max[axis];
+            if ((back - face) * side < -0.05 || (back - face) * side > 0.15) continue;
+            const along = axis === 'x' ? 'z' : 'x';
+            if (b.max[along] <= s.b.min[along] || b.min[along] >= s.b.max[along]) continue;
+            checked++;
+            const ends = [b.min[along], b.max[along]].map((v) => (axis === 'x' ? [back, v] : [v, back]));
+            const past = Math.max(...ends.map(([px, pz]) => out(px, pz, s.cx, s.cz, s.w, s.d, s.r)));
+            const k = `${family} ${m.material.name} ${(b.max.x - b.min.x).toFixed(1)}x${(b.max.y - b.min.y).toFixed(1)}x${(b.max.z - b.min.z).toFixed(1)}`;
+            if (past > 0.45) bad.set(k, [...(bad.get(k) ?? []), `${tile}: ${past.toFixed(2)}`]);
+          }
         }
       }
     });
