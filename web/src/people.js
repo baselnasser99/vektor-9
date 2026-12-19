@@ -88,7 +88,10 @@ function weighted(rand, table) {
 }
 
 // One person's look, from their own seed and their district's archetype weights.
-function dress(rand, weights) {
+const DYES = ['clothMarine', 'clothPine', 'clothGarnet', 'clothTeal', 'clothRust', 'clothOxblood', 'workYellow', 'clothSand'];
+const TRIMS = [...DYES, 'workOrange', 'clothBone'];
+const PLAIN = ['clothCharcoal', 'clothGraphite', 'clothBone', 'clothBlack', 'clothBrown', 'clothSlate', 'clothBrown', 'clothBone'];
+function dress(rand, weights, avatars) {
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rand() * total, a = 0;
   while ((r -= weights[a]) > 0 && a < weights.length - 1) a++;
@@ -101,8 +104,15 @@ function dress(rand, weights) {
       mods.push(rand() < 0.45 ? 'backpack' : 'messenger');
     }
   }
-  const top = colour(!kind.patrol && rand() < 0.32
-    ? pick(rand, ['clothTeal', 'clothRust', 'clothOxblood', 'clothBone', 'clothSand']) : pick(rand, kind.tops)), bottom = colour(pick(rand, kind.bottoms)), accent = colour(pick(rand, kind.accents));
+  // Reuse the same three picks and the original nonpatrol roll. Changing
+  // cloth must never reseed the next person or change a route.
+  const roll = kind.patrol ? 1 : rand();
+  const uniform = kind.patrol || a === 2;
+  const tops = !avatars ? (roll < 0.32
+    ? ['clothTeal', 'clothRust', 'clothOxblood', 'clothBone', 'clothSand'] : kind.tops)
+    : uniform ? kind.tops : roll < 0.32 ? DYES : PLAIN;
+  const top = colour(pick(rand, tops)), bottom = colour(pick(rand, kind.bottoms));
+  const accent = colour(pick(rand, avatars && !uniform ? TRIMS : kind.accents));
   const skin = colour(pick(rand, SKINS)), hair = colour(weighted(rand, HAIR)), gear = colour(pick(rand, kind.gear));
   const glow = colour(pick(rand, kind.glows));
   const [lo, hi] = kind.speed, spread = CROWD.speed;
@@ -668,7 +678,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     const made = (slot.spot ? slot.spot.members : [null]).map((m) => {
       if (!free.length || m?.seat?.taken) return null; // out of room, or a walker sat there first
       if (!m && !homeCorners(s).length) return null; // a sector with no open sidewalk (ADR-0021)
-      const look = dress(rand, weights);
+      const look = dress(rand, weights, avatars);
       // No extra route RNG draws. The existing independent style seed picks a build.
       look.woman = avatars && look.seed < 0.5;
       const top = NAMES[look.mods[1]];
@@ -687,7 +697,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         bucket: null, key: 0, bypass: null, bx: 0, bz: 0, passX: 0, passZ: 0, pass: 0,
         rx: 0, rz: 0, gx: NaN, gz: NaN, gy: 0, x: 0, z: 0,
         trip: null, ride: null, hail: 0, end: null, transfer: null, exitFace: null, lastStep: null,
-        static: false, dying: false, approach: false, bridge: false, entering: false, settled: false,
+        static: false, inCircle: false, showX: 0, showZ: 0, shoulder: 0, laneEdge: null, dying: false, approach: false, bridge: false, entering: false, settled: false,
         floor: undefined, start: null, wait: null, seat: null, partner: null, resume: false, groupSize: 1 };
       p.radius = halfWidth(p);
       p.retry = 1.5 * ((p.id * 37) % 100) / 100; // stagger the grid queries
@@ -701,12 +711,21 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         }
       } else startWalk(p, true, s.live.at(-1)?.[0]);
       if (!p.bridge) {
+        if (!slot.trip && !circle && p.static && !p.seat && p.floor === undefined && !occupied(p)) {
+          const spot = { x: p.ux, z: p.uz };
+          bounds.place(spot, p.radius + 0.055, (x, z) => paved(x, z) && !occupied(p, x, z));
+          p.showX = spot.x - p.ux;
+          p.showZ = spot.z - p.uz;
+        }
         if (!circle && occupied(p)) {
           if (p.seat?.taken === p) p.seat.taken = null;
           free.push(p.id);
           return null;
         }
-        if (!circle) index(p, p.ux, p.uz);
+        if (!circle) {
+          index(p, p.ux, p.uz);
+          bounds.reserve(p, p.ux, p.uz);
+        }
       }
       p.y = p.floor ?? ground(p.ux, p.uz);
       if (!circle) live.push(p);
@@ -717,12 +736,21 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       const leader = made[0];
       leader.groupSize = made.length;
       leader.radius = circle.radius + Math.max(...made.map(halfWidth));
-      if (occupied(leader, circle.x, circle.z)) {
+      // Keep the route reservation at the original coordinates. Taxi dispatch
+      // and route choice use this grid. Translate all rendered members equally.
+      const x = circle.x, z = circle.z;
+      if (occupied(leader, x, z) || !bounds.place(circle, leader.radius + 0.055, (u, v) => paved(u, v) && !occupied(leader, u, v))) {
         for (const p of made) free.push(p.id);
         return [];
       }
+      for (const p of made) {
+        p.inCircle = true;
+        p.showX = circle.x - x;
+        p.showZ = circle.z - z;
+      }
       live.push(...made);
-      index(leader, circle.x, circle.z);
+      index(leader, x, z);
+      bounds.reserve(leader, x, z);
     }
     if (made.length > 1 && made[0].mode === 'sit') made.forEach((p, i) => (p.partner = made[(i + 1) % made.length])); // a bench or table shared
     for (const p of made) if (p.static) {
@@ -743,6 +771,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     }
     p.fadeTo = 0;
     p.dying = true;
+    bounds.release(p);
     unindex(p);
     if (p.seat?.taken === p) p.seat.taken = null;
   };
@@ -1076,7 +1105,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         }
       }
       if (!trip.demo && (residentCount >= CROWD.max || occupied({ radius: 0.45 }, ...start))) continue;
-      const [p] = spawn(s, { seed: trip.seed++, n: 1, spot: {
+      const [p] = spawn(s, { trip: true, seed: trip.seed++, n: 1, spot: {
         members: [{ x: start[0], z: start[1], heading: 0 }], acts: ['stand'],
       } });
       if (!p) continue;
@@ -1492,7 +1521,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   // A bypass must fit between the kerb and the building line. Ground alone
   // also reports raised land behind the sidewalk, so check the corridor.
   function room(x, z, radius) {
-    if (!bounds.clear(x, z, radius + 0.055)) return false;
+    if (!bounds.clear(x, z, radius + 0.055, true)) return false;
     for (const l of layout.lines) {
       if (Math.min(Math.abs(x - l.c), Math.abs(z - l.c)) + radius <= l.w / 2) return paved(x, z);
     }
@@ -1505,7 +1534,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     const moving = p.mode === 'walk', waiting = p.mode === 'wait';
     let obstacle = null, nearest = Infinity, target = 0, contact = null, clearance = Infinity;
     if (moving || waiting) {
-      let push = 0, near = 0;
+      let push = 0, near = 0, shoulder = 0;
       const exit = p.pts[p.k - 1];
       const crossing = moving && (p.pts[p.k]?.[3] || (exit?.[3] &&
         (p.ux - exit[0]) ** 2 + (p.uz - exit[1]) ** 2 < 2.25));
@@ -1546,6 +1575,11 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
           }
           if (ahead < -0.6 || ahead > 4 || Math.abs(side) > 1.45) continue;
           const dot = q.mode === 'walk' ? q.dirx * p.dirx + q.dirz * p.dirz : 0;
+          // Leave a little shoulder clearance on the right when two
+          // walkers approach. Keep this visual offset out of the trip clock.
+          if (dot < -0.6 && !crossing && Math.abs(side) < 0.45 && p.v > 0.8 && q.v > 0.8) {
+            shoulder = Math.max(shoulder, Math.min(0.1, (2.2 - ahead) * 0.08));
+          }
           // Keep the crossing speed used by canCross. Queue on the approach.
           if (!crossing && ahead > 0 && ahead < 1.5 && Math.abs(side) < 0.64 && (dot > 0.6 || q.mode === 'wait')) {
             p.limit = Math.min(p.limit, Math.max(0, (q.mode === 'wait' ? 0 : q.v) + (ahead - 0.9) * 1.8));
@@ -1556,6 +1590,12 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
           push += (dot < -0.3 || side < 0 ? 1 : -1) * w;
           near = Math.max(near, w);
         }
+      }
+      // Widen the planned pass only if steering agrees with it.
+      if (push <= 0 || obstacle) shoulder = 0;
+      if (shoulder !== p.shoulder) {
+        const step = dt * 0.24;
+        p.shoulder += Math.max(-step, Math.min(step, shoulder - p.shoulder));
       }
       if (waiting) {
         p.latV = 0;
@@ -1799,11 +1839,12 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         p.gz = rz;
         p.gy = p.floor ?? ground(rx, rz);
         warp(rx, rz, shift);
-        p.x = rx + shift[0];
-        p.z = rz + shift[1];
+        const shoulder = !p.trip && p.mode === 'walk' ? p.shoulder * Math.min(1, p.v) : 0;
+        p.x = rx + shift[0] + p.showX - p.dirz * shoulder;
+        p.z = rz + shift[1] + p.showZ + p.dirx * shoulder;
         if (p.trip && p.pts[p.k]?.threshold) threshold(p, p.pts[p.k]);
         else if (p.trip && !p.k && p.exitFace) threshold(p, p.exitFace);
-        if (!p.bridge && p.floor === undefined) {
+        if (!p.bridge && p.floor === undefined && !p.inCircle) {
           const door = p.trip && (p.pts[p.k]?.threshold ? p.pts[p.k] : !p.k && p.exitFace);
           bounds.slide(p, door);
         }

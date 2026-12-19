@@ -492,7 +492,7 @@ function flagshipTower(snap, { inTown }, signature, heavy) {
 
 // Storefront tiles: the buildings on the corners where the boulevard (through the centre) meets the next full
 // street toward the opening view, or the one the other way if that crossing has fewer than three. Up to three.
-function storefrontTiles(snap) {
+export function storefrontTiles(snap) {
   return new Set(crossing(snap).houses.slice(0, 3));
 }
 
@@ -734,7 +734,7 @@ function openAbove({ size: n, tiles }, col, row, turn, k) {
 }
 
 // Which side of its quarter-block a tile row or column faces: -1 or 1 on the edge, 0 inside.
-const frontage = (i) => (i % HALF === 0 ? -1 : i % HALF === HALF - 1 ? 1 : 0);
+export const frontage = (i) => (i % HALF === 0 ? -1 : i % HALF === HALF - 1 ? 1 : 0);
 
 // A one-storey strip of shops along each street side of the lot, the full lot wide, so neighbouring strips join
 // into a street wall even where the buildings above are narrow. Each side is one of the Blender strips
@@ -743,11 +743,26 @@ const frontage = (i) => (i % HALF === 0 ? -1 : i % HALF === HALF - 1 ? 1 : 0);
 // capped parapet, all dark steel. Construction sites get a site hoarding instead.
 export const STRIP_CANOPY = 1.7;
 const STRIPS = ['stalls', 'counter', 'frame', 'arcade'];
+// Both the renderer and the pavement clearance index need the same bay,
+// including the compressed return on a corner. Consume strip decoration
+// choices here so the second side always has the same seed sequence.
+export function* shopFaces(t, dx, dz) {
+  const site = t.k === 'build', own = rng(t.s * 17 + 9);
+  const cut = !site && dx && dz ? 1.8 : 0;
+  for (const [axis, s, side] of [['x', dx, dz], ['z', dz, dx]]) {
+    if (!s) continue;
+    const kind = !site && own() >= 0.4 && pick(own, STRIPS);
+    const offset = cut ? -side * 1.75 : t.s % 2 ? 1.75 : -1.75;
+    const decor = kind && [pick(own, [3, 3, 6]), pick(own, WORDS), pick(own, WARM)];
+    yield { axis, s, kind, offset, scale: (TILE - cut) / TILE, shift: -side * cut / 2, decor };
+  }
+}
+
 export function shopfronts(kit, lot, t, rand, dx, dz, strips) {
   const site = t.k === 'build', [h, d] = site ? [2.4, 0.3] : [4.5, 3];
   const wall = site ? kit.steel(palette.gunmetal, 0.8) : kit.windows(3, t.on, true, 'shop');
   const awning = t.on && !site && kit.glow(pick(rand, WARM), 1.2);
-  const at = TILE / 2 - 0.3 - d / 2, own = rng(t.s * 17 + 9); // its own generator: the tile's other choices stay
+  const at = TILE / 2 - 0.3 - d / 2;
   // The wall is 0.3 m inside the lot. Reserve the shared corner through
   // the deepest recess (arcade, 1.4 m). Keep the other end on the lot line.
   const cut = !site && dx && dz ? 1.8 : 0;
@@ -757,18 +772,16 @@ export function shopfronts(kit, lot, t, rand, dx, dz, strips) {
       dx * centre, 0.18 + (h + 0.1) / 2, dz * centre);
   }
   // x-facing strips are a hair lower than z-facing ones so their roofs never fight at the corner.
-  for (const [axis, s] of [['x', dx], ['z', dz]]) {
-    if (!s) continue;
+  for (const { axis, s, kind, offset, scale, shift, decor } of shopFaces(t, dx, dz)) {
     const root = cut ? new THREE.Group() : lot;
-    const alongAxis = axis === 'x' ? 'z' : 'x', side = axis === 'x' ? dz : dx;
     if (cut) {
-      root.scale[alongAxis] = (TILE - cut) / TILE;
-      root.position[alongAxis] = -side * cut / 2;
+      const alongAxis = axis === 'x' ? 'z' : 'x';
+      root.scale[alongAxis] = scale;
+      root.position[alongAxis] = shift;
       lot.add(root);
     }
-    const kind = !site && own() >= 0.4 && pick(own, STRIPS);
     if (kind) {
-      root.add(strip(kit, kind, t.on, own, axis, s, at + d / 2, strips));
+      root.add(strip(kit, kind, t.on, decor, axis, s, at + d / 2, strips));
       continue;
     }
     const tall = axis === 'z' ? 0.1 : 0;
@@ -785,7 +798,6 @@ export function shopfronts(kit, lot, t, rand, dx, dz, strips) {
     if (site) continue;
     const along = (w, hh, out, y, mat, o) => (axis === 'x' ? part(root, box(out, hh, w, 0), mat, s * o, y, 0) : part(root, box(w, hh, out, 0), mat, 0, y, s * o));
     const dark = kit.steel(palette.graphite, 0.5), fore = at + d / 2;
-    const offset = cut ? -side * 1.75 : t.s % 2 ? 1.75 : -1.75;
     shopEntry(kit, root, t.on, axis === 'x' ? s * fore : offset, 0.18,
       axis === 'z' ? s * fore : offset, outward(axis, s));
     along(TILE - 0.6, 0.26, STRIP_CANOPY, h - 0.75, dark, fore + STRIP_CANOPY / 2); // the canopy
@@ -797,8 +809,8 @@ export function shopfronts(kit, lot, t, rand, dx, dz, strips) {
 }
 
 // One Blender shop strip with its front (the model's +z) on the street side s of axis, `front` metres out.
-function strip(kit, kind, lit, rand, axis, s, front, strips) {
-  const shopwall = kit.windows(pick(rand, [3, 3, 6]), lit, true, 'shop'), word = pick(rand, WORDS), color = pick(rand, WARM);
+function strip(kit, kind, lit, [variant, word, color], axis, s, front, strips) {
+  const shopwall = kit.windows(variant, lit, true, 'shop');
   const sign = lit ? kit.sign(word, color) : null;
   const key = kind + (lit ? 'On' : 'Off');
   let g;

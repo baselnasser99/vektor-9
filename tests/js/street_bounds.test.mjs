@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { shopFaces } from '../../web/src/city.js';
 import { streetBounds } from '../../web/src/street_bounds.js';
 
 const snap = { tiles: [{ k: 'house' }, { k: 'house' }] };
@@ -23,4 +24,21 @@ test('only a body that fits the active opening can reach the threshold', () => {
   walls.slide(jamb, face);
   assert.equal(centre.z, 6.7);
   assert.ok(jamb.z > 6.7 + radius);
+});
+test('a pair clears the projecting portal together on both street axes', () => {
+  const t = { k: 'house', s: 1 };
+  while (t.s < 100 && [...shopFaces(t, -1, -1)].some((f) => f.kind)) t.s++;
+  assert.ok(t.s < 100);
+  const bounds = streetBounds({ tiles: [t] }, layout, []);
+  // On either return the compressed doorway is centred 2.425 m along the lot.
+  for (const xSide of [true, false]) {
+    const group = { x: xSide ? -7.65 : 2.425, z: xSide ? 2.425 : -7.65 };
+    const r = radius + 0.465;
+    assert.equal(bounds.clear(group.x, group.z, r), false);
+    assert.ok(bounds.place(group, r, () => true));
+    assert.ok(bounds.clear(group.x, group.z, r));
+    for (const offset of [-0.465, 0.465]) {
+      assert.ok(bounds.clear(group.x + (xSide ? 0 : offset), group.z + (xSide ? offset : 0), radius));
+    }
+  }
 });

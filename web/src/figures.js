@@ -23,7 +23,7 @@ export const TEXELS = 7; // per person in the data texture (people.js writes the
 export const COLOURS = ['clothBlack', 'clothCharcoal', 'clothGraphite', 'clothSlate', 'clothNavy', 'clothOlive', 'clothBrown',
   'clothSand', 'clothBone', 'clothOxblood', 'clothTeal', 'clothRust', 'workOrange', 'workYellow', 'reflective', 'gearSteel',
   'skinLight', 'skinFair', 'skinTan', 'skinBrown', 'skinDeep', 'hairBlack', 'hairBrown', 'hairAsh', 'hairBleach', 'hairRed',
-  'coldCyan', 'coreScarlet', 'agedAmber', 'glare', 'charcoal', 'gunmetal', 'deepRed'];
+  'coldCyan', 'coreScarlet', 'agedAmber', 'glare', 'charcoal', 'gunmetal', 'deepRed', 'clothMarine', 'clothPine', 'clothGarnet'];
 export const colour = (name) => COLOURS.indexOf(name);
 
 // Shapes, top at y = 0 for limbs (they hang from their joint).
@@ -462,7 +462,10 @@ const POSE = /* glsl */ `
   // dark clothes still read as people at night; lit parts glow.
   vEmit = sl == 7 ? uCols[iGlow] * p4.w * 1.6 : sl == 8 ? uCols[${colour('coldCyan')}] * dev * 0.9
     : sl == 9 ? uCols[${colour('reflective')}] * 0.14 : vCol * 0.22;
-  if (sl == 1 || sl == 6) vEmit += vCol * 1.4 + uCols[${colour('reflective')}] * 0.045;
+  // Let the dyed fabric carry the bounced light. A constant white lift
+  // overwhelms the blue and red channels of dark cloth at street distance.
+  if (styled && (sl == 1 || sl == 4)) vEmit += vCol * (sl == 1 ? 1.75 : 1.35);
+  else if (sl == 1 || sl == 6) vEmit += vCol * 1.4 + uCols[${colour('reflective')}] * 0.045;
   else if (sl >= 7) vEmit *= 2.0;`;
 
 // One material for every module and level: a standard lit surface, posed and coloured by the shader above.
