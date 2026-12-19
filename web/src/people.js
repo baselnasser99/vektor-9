@@ -21,6 +21,7 @@
 // in the same places and a lower budget simply drops the last. Everyone is drawn by figures.js: three levels of
 // detail by distance, culled to the view, fading in and out by size beyond the crowd's distance.
 import * as THREE from 'three';
+import { streetBounds } from './street_bounds.js';
 import { buildingDoors } from './doors.js';
 import { css, ui } from './palette.js';
 import { insideRing, rng } from './geometry.js';
@@ -563,8 +564,10 @@ function seatsOf(benches, food, layout, net) {
   return out;
 }
 
-export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], visitors = [], clock, camera, controls, onFrame, still, observe }) {
+export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], visitors = [], kiosks = [], clock, camera, controls, onFrame, still, observe }) {
   const params = new URLSearchParams(globalThis.location?.search);
+  const bounds = streetBounds(snap, layout, food, kiosks);
+  const avatars = params.get('fig') === 'a';
   const demo = !still && params.has('lifedemo') && controls?.target;
   const net = network(layout), info = districts(snap, layout, net), { S, G, N, adj, dist, next } = net;
   // The headquarters (headquarters.js), if there is one: its frame (u across its front, w out from it), its paved
@@ -666,6 +669,14 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       if (!free.length || m?.seat?.taken) return null; // out of room, or a walker sat there first
       if (!m && !homeCorners(s).length) return null; // a sector with no open sidewalk (ADR-0021)
       const look = dress(rand, weights);
+      // No extra route RNG draws. The existing independent style seed picks a build.
+      look.woman = avatars && look.seed < 0.5;
+      const top = NAMES[look.mods[1]];
+      const tails = top === 'longcoat' || top === 'corpcoat' || top === 'street';
+      // Keep the gait fraction in the low part of the existing seed texel.
+      look.variant = look.seed + (avatars ? (tails ? 2 : 1) : 0);
+      if (avatars) look.glow = Math.max(0.24, look.glow);
+      if (look.woman) look.height = 0.85 + (look.height - 0.88) * 0.94;
       const p = { id: free.pop(), look, home: s, rand, ux: 0, uz: 0, y: 0.18, heading: 0, phase: rand() * 6.28, walk: 0, v: 0,
         dev: 0, talk: 0, sit: 0, yaw: 0, pitch: 0, fwd: 0, recline: 0, cross: 0, tap: 0, pose: [0, 0, 0, 0], eat: 0, work: 0, lean: (rand() - 0.5) * 0.04, lat: 0, latV: 0, dirx: 0, dirz: 1,
         fade: still || frame === 1 ? 1 : 0, fadeTo: 1, mode: 'idle', act: 'stand', timer: 0, actTimer: 0, yawT: 0, pitchT: 0, talkT: 0,
@@ -1481,6 +1492,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   // A bypass must fit between the kerb and the building line. Ground alone
   // also reports raised land behind the sidewalk, so check the corridor.
   function room(x, z, radius) {
+    if (!bounds.clear(x, z, radius + 0.055)) return false;
     for (const l of layout.lines) {
       if (Math.min(Math.abs(x - l.c), Math.abs(z - l.c)) + radius <= l.w / 2) return paved(x, z);
     }
@@ -1791,6 +1803,10 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         p.z = rz + shift[1];
         if (p.trip && p.pts[p.k]?.threshold) threshold(p, p.pts[p.k]);
         else if (p.trip && !p.k && p.exitFace) threshold(p, p.exitFace);
+        if (!p.bridge && p.floor === undefined) {
+          const door = p.trip && (p.pts[p.k]?.threshold ? p.pts[p.k] : !p.k && p.exitFace);
+          bounds.slide(p, door);
+        }
       }
       p.y += (p.gy - p.y) * Math.min(1, dt * 12 || 1);
       const L = p.look;
@@ -1820,7 +1836,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       arr[o++] = p.phase; arr[o++] = p.walk; arr[o++] = L.height; arr[o++] = L.build;
       arr[o++] = p.yaw; arr[o++] = p.dev; arr[o++] = p.talk; arr[o++] = p.sit;
       arr[o++] = L.A; arr[o++] = L.B; arr[o++] = L.C; arr[o++] = p.fade;
-      arr[o++] = L.seed; arr[o++] = p.lean; arr[o++] = p.pitch; arr[o++] = L.glow;
+      arr[o++] = L.variant; arr[o++] = p.lean; arr[o++] = p.pitch; arr[o++] = L.glow;
       arr[o++] = p.fwd; arr[o++] = p.recline; arr[o++] = p.cross; arr[o++] = p.tap;
       arr[o++] = p.eat; arr[o++] = p.work;
       arr[o++] = p.hail; arr[o] = crouch;

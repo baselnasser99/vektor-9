@@ -239,11 +239,18 @@ export function buildCity(kit, snap) {
     heavy.delete(i);
   }
   if (hqTiles.has(flag)) flag = -1;
-  const courts = courtPlan(snap, layout, hq), standing = [], visitors = []; // the HQ's court: each tile's dressing; where people stand on it (people.js)
+  const courts = courtPlan(snap, layout, hq), standing = [], visitors = [], kiosks = []; // the HQ's court: each tile's dressing; where people stand on it (people.js)
   const lots = lotPlan(snap, layout, hq); // each empty lot's dressing (ADR-0012, amendment 2026-11-28)
   const cuts = layout.expressway ? blockCuts(layout).verge : []; // the verge left out where a landed ramp's lane runs (a sweep's closed sidewalk, a slip road low over it), and a metre either side
   const edgeInfo = edgeTiles(snap, layout); // the growing edge and the outskirts (edge.js), drawn with the desert
   root.add(buildEnds(kit, layout, edgeInfo.on)); // the built edge's corners and turning heads (ends.js)
+  function recordKiosk(g) {
+    const booth = g.children.find((o) => o.userData.booth || o.userData.kiosk);
+    if (!booth) return;
+    booth.updateWorldMatrix(true, true);
+    const { min, max } = new THREE.Box3().setFromObject(booth);
+    if (min.x <= max.x) kiosks.push([(min.x + max.x) / 2, (min.z + max.z) / 2, (max.x - min.x) / 2, (max.z - min.z) / 2]);
+  }
   snap.tiles.forEach((t, i) => {
     const col = i % n, row = Math.floor(i / n);
     if (hqTiles.has(i)) return; // drawn as the headquarters, below
@@ -279,7 +286,9 @@ export function buildCity(kit, snap) {
     for (const [x, z, count] of g.userData.visitors ?? []) visitors.push({ sector, tile: i, x: pos(col) + x, z: pos(row) + z, count }); // at trucks and markets (people.js visitorPlan)
     if (TERRAIN.includes(t.k)) { // terrain fills its whole tile, square to the grid
       g.position.y = 0.18;
-      return settle(lot, warp);
+      settle(lot, warp);
+      if (t.k === 'site') recordKiosk(g);
+      return;
     }
     if (t.k === 'lot' && lots.get(i).kind !== 'parking') g.position.y = 0.18; // open ground and its props: square on the tile, as lotPlan's sides say (tiles.js emptyLot)
     else {
@@ -329,6 +338,7 @@ export function buildCity(kit, snap) {
     });
     if (small !== false && !detail.has(sector)) detail.set(sector, [pos(Math.floor(col / BLOCK) * BLOCK + BLOCK / 2), pos(Math.floor(row / BLOCK) * BLOCK + BLOCK / 2)]);
     settle(lot, warp);
+    if (t.k === 'lot' || t.k === 'site') recordKiosk(g);
     for (const [x, z, color] of g.userData.parked ?? []) { // a plaza's cars, placed where the settled lot puts them
       lot.updateMatrixWorld(true);
       const at = g.localToWorld(new THREE.Vector3(x, 0.85, z)); // on its paving, 0.65 m up like the street's
@@ -393,7 +403,7 @@ export function buildCity(kit, snap) {
     o.children.length = 0;
   }
   return { edgeInfo, city, details, warp, rail, hub: streets.hub, roads: streets.roads, parked, lines: streets.lines, edge: streets.hi,
-    benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, crowns: crowned, stages,
+    benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, kiosks, crowns: crowned, stages,
     // release(): empties the tree of parts as built before the merge. Nothing draws them once merged, but closures handed
     // out here (warp, roads.openGate) share this function's context, which holds that tree, so its meshes would live as
     // long as the page. main.js calls it once the city is built; the tests that walk the tree (crowns) do not.

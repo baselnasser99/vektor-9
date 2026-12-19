@@ -52,9 +52,11 @@ function build(def, q) {
     const n = geo.attributes.position.count;
     geo.setAttribute('aBone', new THREE.Float32BufferAttribute(new Float32Array(n).fill(bone), 1));
     geo.setAttribute('aSlot', new THREE.Float32BufferAttribute(new Float32Array(n).fill(slot), 1));
+    geo.setAttribute('aCut', new THREE.Uint8BufferAttribute(new Uint8Array(n).fill(o.cut ?? 0), 1));
     parts.push(geo);
   };
   def(P, q);
+  if (q.style) wardrobe(P, q, def);
   if (q.style && q.fine && (def === MODULES.hairShort[1] || def === MODULES.hairLong[1])) {
     P(profile(10, [[1.61, 0.16, 0.094, -0.065], [1.69, 0.222, 0.223, -0.012],
       [1.765, 0.163, 0.175, 0.012]]), B.head, S.hair, 0, 0, 0);
@@ -67,7 +69,8 @@ const SIDES = [[1, B.thighL, B.shinL, B.uarmL, B.farmL, B.skirtL], [-1, B.thighR
 const sleeves = (P, q, r, slot = S.top) => {
   for (const [s, , , ua, fa] of SIDES) {
     if (q.style) {
-      P(tube(r * 1.17, r * 1.16, 0.055, 8), ua, q.style === 'b' ? S.strip : S.accent, s * SX, 1.33, 0);
+      P(tube(r * 0.88, r * 0.87, 0.021, q.n), fa, S.glow, s * SX, 0.91, 0);
+      P(tube(r * 1.17, r * 1.16, 0.055, 8), ua, S.accent, s * SX, 1.33, 0);
     }
     P(limb(q, r, r * 0.88, 0.31), ua, slot, s * SX, SY + 0.03, 0);
     P(limb(q, r * 0.86, r * 0.72, 0.27), fa, slot, s * SX, EY + 0.01, 0);
@@ -93,6 +96,42 @@ function profile(n, rings) {
   return g;
 }
 
+// Optional pieces stay inside the same instanced module. The vertex shader
+// selects a cut per person without splitting a draw by outfit or body type.
+const CUT = { cargo: 1, wrap: 2, bun: 3, tie: 4, cropped: 5, harness: 6, brim: 7, hair: 8 };
+function wardrobe(P, q, def) {
+  if (q.n === 4) return;
+  const n = q.fine ? 8 : 5;
+  if (def === MODULES.body[1]) {
+    for (const [s, th, sh] of SIDES) {
+      P(tube(0.104, 0.087, 0.35, n), th, S.bottom, s * HX, 0.91, 0, { cut: CUT.cargo });
+      P(slab(0.048, 0.052, 0.15, 0.135), th, S.gear, s * 0.192, 0.703, 0, { cut: CUT.cargo });
+      P(slab(0.108, 0.139, 0.118, 0.042), sh, S.gear, s * HX, 0.455, 0.058, { fine: true });
+      P(tube(0.078, 0.071, 0.124, n), sh, S.shoe, s * HX, 0.202, 0);
+      P(tube(0.081, 0.08, 0.029, n), sh, S.accent, s * HX, 0.18, 0, { fine: true });
+      // Split wrap over leggings. Each panel follows the matching thigh.
+      P(profile(n, [[0.575, 0.28, 0.33, -0.01], [0.81, 0.236, 0.29], [0.97, 0.207, 0.25]]),
+        th, S.top, s * HX, 0, 0, { cut: CUT.wrap });
+    }
+    P(tube(0.212, 0.21, 0.07, n), B.pelvis, S.gear, 0, 1.012, 0, { s: [1, 1, 0.72] });
+    P(slab(0.088, 0.088, 0.042, 0.02), B.pelvis, S.strip, 0, 0.98, 0.15, { fine: true });
+    return;
+  }
+  if (def === MODULES.cap[1]) {
+    P(tube(0.055, 0.205, 0.104, 10), B.head, S.gear, 0, 1.787, 0, { cut: CUT.brim });
+    P(tube(0.208, 0.208, 0.014, 10), B.head, S.glow, 0, 1.684, 0, { cut: CUT.brim });
+  }
+  if ([MODULES.hairShort, MODULES.hairLong, MODULES.cap].some((m) => def === m[1])) {
+    P(ball(0.073, { ws: 7, hs: 4 }), B.head, S.hair, 0, 1.735, -0.098, { cut: CUT.bun });
+    P(profile(n, [[1.415, 0.064, 0.084, -0.21], [1.59, 0.103, 0.106, -0.155], [1.693, 0.077, 0.1, -0.098]]),
+      B.head, S.hair, 0, 0, 0, { cut: CUT.tie });
+  }
+  if ([MODULES.hood, MODULES.helmet, MODULES.hardhat, MODULES.patrolHelmet].some((m) => def === m[1])) {
+    for (const s of [-1, 1]) P(tube(0.029, 0.014, 0.15, 5), B.head, S.hair, s * 0.083, 1.64, 0.043, { cut: CUT.hair });
+    P(tube(0.131, 0.131, 0.015, 10), B.head, S.glow, 0, 1.675, -0.014);
+  }
+}
+
 function limb(q, r, end, length) {
   if (!q.style || !q.fine) return tube(r, end, length, q.n);
   return profile(8, [[-length, end * 1.8, end * 1.9], [-length * 0.38, r * 2, r * 2.18],
@@ -106,14 +145,17 @@ function torso(P, q, w0, w1, d0, d1) {
   ]) : slab(w0, w1, 0.52, d0, d1).translate(0, 1.24, 0);
   P(shell, B.torso, S.top, 0, 0, 0);
   if (!q.style) return;
-  // A fitted collar versus a broad, layered storm cape with a luminous edge.
-  if (q.style === 'b') {
-    P(profile(8, [[1.33, 0.65, 0.39, -0.008], [1.46, 0.62, 0.37], [1.56, 0.28, 0.23]]),
-      B.torso, S.gear, 0, 0, 0);
-    P(tube(0.327, 0.331, 0.038, 8), B.torso, S.glow, 0, 1.36, -0.008, { s: [1, 1, 0.61] });
-  } else {
-    P(tube(0.19, 0.21, 0.082, 8), B.torso, S.accent, 0, 1.535, 0, { s: [1, 1, 0.77] });
+  P(tube(0.155, 0.216, 0.123, 10), B.torso, S.gear, 0, 1.571, 0, { s: [1, 1, 0.79] });
+  P(tube(0.164, 0.177, 0.018, 10), B.torso, S.glow, 0, 1.557, 0, { s: [1, 1, 0.8] });
+  if (q.n === 4) return;
+  // Cropped bolero panels or a diagonal utility sling with a clasp.
+  for (const s of [-1, 1]) {
+    P(profile(8, [[1.22, 0.211, 0.29], [1.41, 0.25, 0.298], [1.48, 0.178, 0.216]]),
+      B.torso, S.top, s * 0.108, 0, 0, { cut: CUT.cropped });
+    P(slab(0.152, 0.158, 0.035, 0.024), B.torso, S.accent, s * 0.102, 1.25, 0.144, { cut: CUT.cropped });
   }
+  P(slab(0.061, 0.062, 0.51, 0.028), B.torso, S.gear, 0, 1.247, 0.138, { rz: 0.61, cut: CUT.harness });
+  P(slab(0.088, 0.088, 0.064, 0.04), B.torso, S.strip, 0.036, 1.2, 0.15, { rz: 0.61, cut: CUT.harness });
 }
 
 const belt = (P, q) => {
@@ -140,7 +182,7 @@ export const MODULES = {
           [0.108, 0.102, 0.15], [0.15, 0.094, 0.11]]), sh, S.shoe, s * HX, 0, 0);
         P(profile(8, [[0.008, 0.121, 0.285], [0.026, 0.13, 0.297]]), sh, S.accent, s * HX, 0, 0.044);
         P(ball(0.043, q), fa, S.skin, s * SX, EY - 0.32, 0.005, { s: [0.82, 1.48, 0.93] });
-        P(ball(0.018, q), fa, S.skin, s * (SX - 0.024), EY - 0.31, 0.029, { s: [1, 1.6, 1], fine: true });
+        P(ball(0.018, { ws: 5, hs: 3 }), fa, S.skin, s * (SX - 0.024), EY - 0.31, 0.029, { s: [1, 1.6, 1], fine: true });
         continue;
       }
       P(slab(0.105, 0.09, 0.085, 0.27, 0.2), sh, S.shoe, s * HX, 0.043, 0.04);
@@ -152,7 +194,7 @@ export const MODULES = {
       P(profile(12, [[1.526, 0.09, 0.1, 0.032], [1.56, 0.153, 0.16, 0.02],
         [1.63, 0.19, 0.202], [1.697, 0.185, 0.19], [1.737, 0.115, 0.135]]), B.head, S.skin, 0, 0, 0);
       for (const s of [-1, 1]) {
-        P(ball(0.019, q), B.head, S.skin, s * 0.091, 1.614, 0, { s: [0.68, 1.54, 1] });
+        P(ball(0.019, { ws: 5, hs: 3 }), B.head, S.skin, s * 0.091, 1.614, 0, { s: [0.68, 1.54, 1] });
         P(slab(0.033, 0.03, 0.009, 0.01), B.head, S.hair, s * 0.039, 1.646, 0.092);
       }
     } else P(ball(0.1, q), B.head, S.skin, 0, 1.635, 0.005, { s: [0.9, 1.12, 1] });
@@ -253,7 +295,7 @@ export const MODULES = {
   // Extras.
   backpack: ['extra', (P, q) => { // delivery box with a reflective band and a status light
     if (q.style && q.n > 4) {
-      const w = q.style === 'b' ? 0.39 : 0.325;
+      const w = 0.325;
       P(profile(10, [[1, 0.24, 0.16], [1.07, w, 0.22], [1.35, w, 0.22], [1.43, 0.23, 0.16]]),
         B.torso, S.gear, 0, 0, -0.216);
       P(profile(10, [[1.095, w + 0.01, 0.23], [1.13, w + 0.01, 0.23]]), B.torso, S.strip, 0, 0, -0.216);
@@ -290,7 +332,7 @@ const LODS = [{ n: 7, ws: 9, hs: 6, fine: true }, { n: 5, ws: 6, hs: 4, fine: fa
 // The shader: poses every vertex from the person's numbers. Angles in radians; forward is +z.
 const VERTEX_HEAD = /* glsl */ `
 uniform highp sampler2D uPeople; uniform float uTime, uFar; uniform vec3 uCols[${COLOURS.length}];
-attribute float aPerson, aBone, aSlot;
+attribute float aPerson, aBone, aSlot, aCut;
 varying vec3 vCol; varying vec3 vEmit;
 vec3 rx(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
 vec3 ry(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
@@ -301,7 +343,19 @@ const POSE = /* glsl */ `
   vec4 p0 = texelFetch(uPeople, ivec2(0, row), 0), p1 = texelFetch(uPeople, ivec2(1, row), 0);
   vec4 p2 = texelFetch(uPeople, ivec2(2, row), 0), p3 = texelFetch(uPeople, ivec2(3, row), 0);
   vec4 p4 = texelFetch(uPeople, ivec2(4, row), 0), p5 = texelFetch(uPeople, ivec2(5, row), 0), p6 = texelFetch(uPeople, ivec2(6, row), 0);
-  float ph = p1.x, walk = p1.y, dev = p2.y, talk = p2.z, sit = p2.w, seed = p4.x;
+  float ph = p1.x, walk = p1.y, dev = p2.y, talk = p2.z, sit = p2.w, seed = fract(p4.x);
+  bool styled = p4.x >= 1.0, woman = styled && seed < 0.5;
+  float outfit = fract(seed * 37.0), hair = fract(seed * 23.0);
+  bool wrap = woman && p4.x < 2.0 && outfit < 0.36;
+  int cut = int(aCut);
+  bool showPart = cut == 0 ||
+    (cut == ${CUT.cargo} && !wrap && p4.x < 2.0 && (!woman || outfit > 0.8)) ||
+    (cut == ${CUT.wrap} && wrap) ||
+    (cut == ${CUT.bun} && woman && hair < 0.33) ||
+    (cut == ${CUT.tie} && woman && hair >= 0.33 && hair < 0.67) ||
+    (cut == ${CUT.cropped} && woman && outfit < 0.8) ||
+    (cut == ${CUT.harness} && (!woman || outfit >= 0.8)) ||
+    (cut == ${CUT.brim} && hair > 0.67) || (cut == ${CUT.hair} && woman);
   // Seated postures, blended: forward (elbows on knees), back (leaning on the hands), the left leg crossed over
   // the right, and a bouncing right leg; none of them is upright with the hands on the thighs.
   float fwd = p5.x, back = p5.y, cross = p5.z, tap = p5.w;
@@ -356,6 +410,20 @@ const POSE = /* glsl */ `
   eb = mix(eb, 0.92, crouch);
   float hy = p2.x + talk * 0.12 * sin(t * 0.9), hp = p4.z + 0.4 * dev + 0.18 * eat * (1.0 - mouth) + 0.28 * work + talk * 0.05 * sin(t * 1.7) - sit * (0.32 * fwd - 0.12 * back) * (1.0 - dev);
   vec3 P = position, N = normal;
+  if (woman) {
+    // Fit waist, shoulders, jaw and pelvis separately. Preserve the rig pivots.
+    float waist = 1.0 - smoothstep(0.0, 0.26, abs(P.y - 1.09));
+    if (b == 1) P.x *= 0.94 - 0.135 * waist;
+    if (b == 0) P.x *= 1.08;
+    if (b >= 3 && b <= 6) P.x -= side * 0.021;
+    if (b == 2) P.x *= 0.84 + 0.14 * smoothstep(1.52, 1.66, P.y);
+    lean -= 0.026 * (1.0 - max(sit, crouch));
+  }
+  if (styled && (b >= 11 || cut == ${CUT.wrap})) {
+    float fold = max(sit, crouch);
+    P.y = 0.96 + (P.y - 0.96) * (1.0 - 0.35 * fold);
+    P.z = max(P.z, -0.15 + 0.108 * fold);
+  }
   if (b >= 11) P.y = 0.96 + (P.y - 0.96) * mix(0.68, 1.06, fract(seed * 13.7));
   if (sl == 8) P = mix(vec3(-${SX}, ${EY - 0.32}, 0.03), P, dev); // the phone, folded into the hand when not in use
   if (sl == 8) P.z -= 0.018 * dev; // seat the screen against the palm before the forearm rotates
@@ -364,7 +432,9 @@ const POSE = /* glsl */ `
   if (b == 8 || b == 10) { vec3 k = vec3(side * ${HX}, ${KY}, 0.0); P = k + rx(P - k, kn); N = rx(N, kn); }
   if (b >= 7 && b <= 10) { vec3 h = vec3(side * ${HX}, ${HY}, 0.0); P = h + ry(rx(P - h, -th), spread); N = ry(rx(N, -th), spread); }
   // Coat tails swing about half as far as the thighs, and lie along the lap when seated.
-  if (b >= 11) { vec3 h = vec3(side * 0.08, ${HY + 0.04}, 0.0); float a = -th * mix(0.6, 0.97, sit) - 0.04; P = h + rx(P - h, a); N = rx(N, a); }
+  if (b >= 11) { vec3 h = vec3(side * 0.08, ${HY + 0.04}, 0.0); float a = styled ? -th : -th * mix(0.6, 0.97, sit) - 0.04;
+    float turn = styled ? spread : 0.0;
+    P = h + ry(rx(P - h, a), turn); N = ry(rx(N, a), turn); }
   if (b == 2) { vec3 n = vec3(0.0, ${NY}, 0.0); P = n + ry(rx(P - n, hp), hy); N = ry(rx(N, hp), hy); }
   if (b >= 1 && b <= 6) { vec3 w = vec3(0.0, ${WY}, 0.0); P = w + ry(rx(P - w, lean), twist); N = ry(rx(N, lean), twist); }
   // The body bobs twice a stride and shifts its weight; sitting lowers the hips onto the seat.
@@ -380,7 +450,7 @@ const POSE = /* glsl */ `
   size.z = mix(size.z, 1.0, work);
   P = ry(P * size * fade, p0.w) + p0.xyz;
   N = ry(normalize(N / size), p0.w);
-  pedP = P;
+  pedP = showPart ? P : p0.xyz;
   vec3 objectNormal = N;
   // Colour: indices packed two or three to a float.
   float A = p3.x, Bc = p3.y, C = p3.z;
@@ -421,14 +491,14 @@ export function figures(capacity) {
   data.magFilter = data.minFilter = THREE.NearestFilter;
   const time = { value: 0 }, far = { value: 450 }, mat = material(data, time, far), group = new THREE.Group();
   const preview = new URLSearchParams(globalThis.location?.search).get('fig');
-  const style = preview === 'a' || preview === 'b' ? preview : null;
+  const style = preview === 'a' ? preview : null;
   const levels = LODS.map((q) => ({ ...q, style }));
   const meshes = NAMES.map((name) => levels.map((q) => {
     const geo = build(MODULES[name][1], q);
     if (!geo) return null;
     const g = new THREE.InstancedBufferGeometry();
     g.index = geo.index;
-    for (const k of ['position', 'normal', 'aBone', 'aSlot']) g.setAttribute(k, geo.attributes[k]);
+    for (const k of ['position', 'normal', 'aBone', 'aSlot', 'aCut']) g.setAttribute(k, geo.attributes[k]);
     const ids = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
     ids.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('aPerson', ids);
