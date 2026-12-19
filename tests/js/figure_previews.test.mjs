@@ -2,22 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { figures, NAMES, MODULES } from '../../web/src/figures.js';
 
-test('figure previews preserve module coverage and bind the painted outfit blocks at every distance', () => {
-  const original = globalThis.location;
-  const kit = (style) => {
-    globalThis.location = { search: '?fig=' + style };
-    const { meshes, group } = figures(1);
-    assert.equal(new Set(group.children.map(mesh => mesh.material)).size, 1);
-    assert.equal(group.children[0].material.flatShading, style === 'a');
-    return meshes.map((levels) => levels.map((entry) => entry?.mesh.geometry));
-  };
-  try {
-    const base = kit('0');
-    assert.equal(kit('b')[0][0].index.count, base[0][0].index.count);
-    const preview = kit('a');
-    for (const [i, name] of NAMES.entries()) for (const [level, old] of base[i].entries()) {
-      const g = preview[i][level], label = name + ' level ' + level;
-      assert.equal(!!g, !!old, label);
+test('figures cover every module and bind the painted outfit blocks at every distance', () => {
+  const { meshes, group } = figures(1);
+  assert.equal(new Set(group.children.map(mesh => mesh.material)).size, 1);
+  assert.equal(group.children[0].material.flatShading, true);
+  const kit = meshes.map((levels) => levels.map((entry) => entry?.mesh.geometry));
+  {
+    for (const [i, name] of NAMES.entries()) for (const [level, g] of kit[i].entries()) {
+      const label = name + ' level ' + level;
+      if (level === 0) assert.ok(g, label); // every module draws something up close
       if (!g) continue;
       const a = g.attributes;
       assert.ok(a.position.array.every(Number.isFinite) && a.normal.array.every(Number.isFinite), label);
@@ -35,15 +28,8 @@ test('figure previews preserve module coverage and bind the painted outfit block
         // Straps, safety bands and lit seams are material regions.
         assert.deepEqual(slots, new Set([6]), label);
         assert.deepEqual(bones, new Set(name === 'messenger' ? [0] : name === 'backpack' ? [1] : [3, 4]), label);
-      } else {
-        assert.deepEqual(bones, new Set(old.attributes.aBone.array), label);
-        for (const slot of old.attributes.aSlot.array) assert.ok(slots.has(slot), label);
       }
       assert.ok(g.index.array.every((j) => j < a.position.count), label);
-      if (name === 'jacket') assert.ok(g.index.count > old.index.count, label);
     }
-  } finally {
-    if (original === undefined) delete globalThis.location;
-    else globalThis.location = original;
   }
 });

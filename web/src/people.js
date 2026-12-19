@@ -45,32 +45,17 @@ const zebraKey = ({ x, z, axis }) => `${Math.round(x)}|${Math.round(z)}|${axis}`
 // Who they are. share: of the whole city before district bias. Modules (figures.js) by weight; extras by chance.
 const ARCHETYPES = [
   { share: 0.5, speed: [1.22, 1.42], top: { jacket: 3, hoodie: 3, longcoat: 2, street: 0.6 },
-    head: { hairShort: 4, hairLong: 3, cap: 2, hood: 1.4 }, extra: { messenger: 0.25, backpack: 0.07, mask: 0.08 },
-    tops: ['clothCharcoal', 'clothGraphite', 'clothSlate', 'clothNavy', 'clothOlive', 'clothBrown', 'clothBlack', 'clothSand'],
-    bottoms: ['clothBlack', 'clothCharcoal', 'clothGraphite', 'clothNavy', 'clothOlive', 'clothBrown'],
-    accents: ['clothGraphite', 'clothSlate', 'clothBlack', 'clothSand', 'clothOxblood', 'clothTeal'],
-    gear: ['clothBlack', 'clothCharcoal', 'clothBrown', 'clothOlive'], glows: ['coldCyan'], glow: 0 },
+    head: { hairShort: 4, hairLong: 3, cap: 2, hood: 1.4 }, extra: { messenger: 0.25, backpack: 0.07, mask: 0.08 }, glow: 0 },
   { share: 0.2, speed: [1.32, 1.5], top: { corpcoat: 4, suit: 3, longcoat: 2 }, head: { hairShort: 5, hairLong: 3 },
-    extra: { earpiece: 0.5, messenger: 0.08 }, tops: ['clothBlack', 'clothCharcoal', 'clothNavy', 'clothBone', 'clothGraphite'],
-    bottoms: ['clothBlack', 'clothCharcoal', 'clothNavy'], accents: ['clothBlack', 'clothSlate', 'clothBone', 'clothOxblood'],
-    gear: ['clothBlack', 'gearSteel'], glows: ['coldCyan', 'glare', 'agedAmber'], glow: 0.5 },
+    extra: { earpiece: 0.5, messenger: 0.08 }, glow: 0.5 },
   { share: 0.15, speed: [1.62, 1.9], fast: true, top: { workwear: 3, jacket: 2, hoodie: 1 }, head: { helmet: 3, hardhat: 2, cap: 1.5 },
-    extra: { backpack: 0.6, mask: 0.08 }, tops: ['workOrange', 'clothOlive', 'clothGraphite', 'clothSlate', 'workYellow', 'clothNavy'],
-    bottoms: ['clothCharcoal', 'clothOlive', 'clothGraphite', 'clothNavy'], accents: ['workYellow', 'workOrange', 'clothBlack'],
-    gear: ['clothBlack', 'gearSteel', 'workOrange', 'clothCharcoal'], glows: ['agedAmber', 'coreScarlet'], glow: 0.6 },
+    extra: { backpack: 0.6, mask: 0.08 }, glow: 0.6 },
   { share: 0.1, speed: [1.08, 1.3], top: { street: 3, hoodie: 3, longcoat: 1.5, jacket: 1 }, head: { hood: 5, hairShort: 1, hairLong: 1, cap: 1 },
-    extra: { mask: 0.45, visor: 0.08, cyberarm: 0.1, messenger: 0.2 },
-    tops: ['clothBlack', 'clothCharcoal', 'clothBrown', 'clothOlive', 'clothRust', 'clothGraphite'],
-    bottoms: ['clothBlack', 'clothCharcoal', 'clothBrown', 'clothOlive'], accents: ['clothOxblood', 'clothTeal', 'clothRust', 'clothSand'],
-    gear: ['clothBlack', 'clothBrown', 'gearSteel'], glows: ['coreScarlet', 'coldCyan'], glow: 0.8 },
+    extra: { mask: 0.45, visor: 0.08, cyberarm: 0.1, messenger: 0.2 }, glow: 0.8 },
   // The rare ones: a security patrol, and the visibly augmented.
-  { share: 0.025, speed: [1.0, 1.15], patrol: true, top: { armor: 1 }, head: { patrolHelmet: 1 }, extra: {},
-    tops: ['clothBlack', 'clothNavy'], bottoms: ['clothBlack', 'clothNavy'], accents: ['clothBlack'], gear: ['gunmetal', 'gearSteel'],
-    glows: ['coreScarlet', 'coldCyan'], glow: 0.9 },
+  { share: 0.025, speed: [1.0, 1.15], patrol: true, top: { armor: 1 }, head: { patrolHelmet: 1 }, extra: {}, glow: 0.9 },
   { share: 0.025, speed: [1.2, 1.4], top: { corpcoat: 2, street: 2, longcoat: 1 }, head: { hairShort: 2, hairLong: 2, hood: 1 },
-    extra: { cyberarm: 0.8, visor: 0.45, earpiece: 0.3 }, tops: ['clothBlack', 'clothCharcoal', 'clothBone', 'clothTeal', 'clothOxblood'],
-    bottoms: ['clothBlack', 'clothCharcoal'], accents: ['clothTeal', 'clothOxblood', 'clothBone'], gear: ['gearSteel', 'gunmetal'],
-    glows: ['coldCyan', 'coreScarlet'], glow: 1 },
+    extra: { cyberarm: 0.8, visor: 0.45, earpiece: 0.3 }, glow: 1 },
 ];
 const SKINS = ['skinLight', 'skinFair', 'skinTan', 'skinBrown', 'skinDeep'];
 const HAIR = { hairBlack: 5, hairBrown: 4, hairAsh: 1, hairBleach: 0.6, hairRed: 0.4 };
@@ -100,7 +85,7 @@ const WARDROBE = {
 };
 const FOUNDATION = [BLACK, GREY], TROUSERS = [BLACK, GREY, BLACK];
 
-function dress(rand, weights, avatars) {
+function dress(rand, weights) {
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rand() * total, a = 0;
   while ((r -= weights[a]) > 0 && a < weights.length - 1) a++;
@@ -120,15 +105,11 @@ function dress(rand, weights, avatars) {
   const role = a === 4 ? ROLE.security : a === 2 ? ROLE.industrial :
     a === 5 || (a === 1 && roll < 0.24) ? ROLE.wealthy : a === 1 ? ROLE.corporate : ROLE.civilian;
   const kit = WARDROBE[role];
-  const tops = avatars ? FOUNDATION : roll < 0.32
-    ? ['clothTeal', 'clothRust', 'clothOxblood', 'clothBone', 'clothSand'] : kind.tops;
-  const fabric = pick(rand, tops);
-  const top = colour(fabric), bottom = colour(pick(rand, avatars ? TROUSERS : kind.bottoms));
-  const panel = pick(rand, avatars ? kit.panels : kind.accents);
-  const accent = colour(panel);
+  const top = colour(pick(rand, FOUNDATION)), bottom = colour(pick(rand, TROUSERS));
+  const accent = colour(pick(rand, kit.panels));
   const skin = colour(pick(rand, SKINS)), hair = colour(weighted(rand, HAIR));
-  const gear = colour(pick(rand, avatars ? FOUNDATION : kind.gear));
-  const glow = colour(pick(rand, avatars ? kit.lights : kind.glows));
+  const gear = colour(pick(rand, FOUNDATION));
+  const glow = colour(pick(rand, kit.lights));
   const [lo, hi] = kind.speed, spread = CROWD.speed;
   return {
     role, mods: mods.map((m) => NAMES.indexOf(m)), kind: a, patrol: !!kind.patrol, fast: !!kind.fast,
@@ -591,7 +572,6 @@ function seatsOf(benches, food, layout, net) {
 export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], visitors = [], kiosks = [], clock, camera, controls, onFrame, still, observe }) {
   const params = new URLSearchParams(globalThis.location?.search);
   const bounds = streetBounds(snap, layout, food, kiosks);
-  const avatars = params.get('fig') === 'a';
   const demo = !still && params.has('lifedemo') && controls?.target;
   const net = network(layout), info = districts(snap, layout, net), { S, G, N, adj, dist, next } = net;
   // The headquarters (headquarters.js), if there is one: its frame (u across its front, w out from it), its paved
@@ -692,19 +672,17 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     const made = (slot.spot ? slot.spot.members : [null]).map((m) => {
       if (!free.length || m?.seat?.taken) return null; // out of room, or a walker sat there first
       if (!m && !homeCorners(s).length) return null; // a sector with no open sidewalk (ADR-0021)
-      const look = dress(rand, weights, avatars);
+      const look = dress(rand, weights);
       // No extra route RNG draws. The existing independent style seed picks a build.
-      look.woman = avatars && look.seed < 0.5;
+      look.woman = look.seed < 0.5;
       const top = NAMES[look.mods[1]];
       const tails = top === 'longcoat' || top === 'corpcoat' || top === 'street';
       // Keep the gait fraction in the low part of the existing seed texel.
-      look.variant = look.seed + (avatars ? (tails ? 2 : 1) : 0);
-      if (avatars) {
-        // Integer flags and fractional brightness share the existing glow channel.
-        const bag = look.mods.includes(NAMES.indexOf('messenger'));
-        const lit = look.role !== ROLE.civilian || (look.seed * 29) % 1 < 0.58;
-        look.glow = look.role + (bag ? 8 : 0) + (lit ? 0.38 + look.glow * 0.26 : 0);
-      }
+      look.variant = look.seed + (tails ? 2 : 1);
+      // Integer flags and fractional brightness share the existing glow channel.
+      const bag = look.mods.includes(NAMES.indexOf('messenger'));
+      const lit = look.role !== ROLE.civilian || (look.seed * 29) % 1 < 0.58;
+      look.glow = look.role + (bag ? 8 : 0) + (lit ? 0.38 + look.glow * 0.26 : 0);
       if (look.woman) look.height = 0.85 + (look.height - 0.88) * 0.94;
       const p = { id: free.pop(), look, home: s, rand, ux: 0, uz: 0, y: 0.18, heading: 0, phase: rand() * 6.28, walk: 0, v: 0,
         dev: 0, talk: 0, sit: 0, yaw: 0, pitch: 0, fwd: 0, recline: 0, cross: 0, tap: 0, pose: [0, 0, 0, 0], eat: 0, work: 0, lean: (rand() - 0.5) * 0.04, lat: 0, latV: 0, dirx: 0, dirz: 1,

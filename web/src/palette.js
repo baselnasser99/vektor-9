@@ -129,7 +129,7 @@ export const palette = {
   crimson: 0x8e1b10,
   // Pedestrians (people.js, figures.js): muted, dark city clothing with rare red or cyan accents, workwear and
   // reflective strips, skin tones and hair. Lit accents on people reuse the light colours above.
-  // Industrial street wardrobe (fig=a). Keep the city materials independent.
+  // Industrial street wardrobe. Keep the city materials independent.
   clothObsidian: 0x141820,
   clothGunmetal: 0x29313f,
   clothSteelBlue: 0x46566d,

@@ -62,8 +62,8 @@ function build(name, q) {
   };
   if (q.blocks && patterns[name]) blockOutfit(P, q, name);
   else def(P, q);
-  if (q.style) wardrobe(P, q, def);
-  if (q.style && q.fine && (def === MODULES.hairShort[1] || def === MODULES.hairLong[1])) {
+  wardrobe(P, q, def);
+  if (q.fine && (def === MODULES.hairShort[1] || def === MODULES.hairLong[1])) {
     P(profile(10, [[1.61, 0.16, 0.094, -0.065], [1.69, 0.222, 0.223, -0.012],
       [1.765, 0.163, 0.175, 0.012]]), B.head, S.hair, 0, 0, 0);
   }
@@ -74,7 +74,7 @@ function build(name, q) {
 const SIDES = [[1, B.thighL, B.shinL, B.uarmL, B.farmL, B.skirtL], [-1, B.thighR, B.shinR, B.uarmR, B.farmR, B.skirtR]];
 const sleeves = (P, q, r, slot = S.top) => {
   for (const [s, , , ua, fa] of SIDES) {
-    if (q.style && !q.blocks) {
+    if (!q.blocks) {
       P(tube(r * 0.88, r * 0.87, 0.012, q.n), fa, S.trim, s * SX, 0.91, 0);
       P(tube(r * 1.17, r * 1.16, 0.105, 8), ua, S.accent, s * SX, 1.406, 0);
     }
@@ -135,7 +135,7 @@ function wardrobe(P, q, def) {
 }
 
 function limb(q, r, end, length) {
-  if (!q.style || !q.fine) return tube(r, end, length, q.n);
+  if (!q.fine) return tube(r, end, length, q.n);
   return profile(8, [[-length, end * 1.8, end * 1.9], [-length * 0.38, r * 2, r * 2.18],
     [-0.045, r * 2.08, r * 2.1], [0, r * 1.45, r * 1.5]]);
 }
@@ -182,11 +182,10 @@ function blockOutfit(P, q, name) {
   sleeves(P, q, radius);
 }
 
-// Original and distant figures keep their existing geometry.
+// The torso for the far level, which has no block outfit.
 function torso(P, q, w0, w1, d0, d1) {
   const shell = slab(w0, w1, 0.52, d0, d1).translate(0, 1.24, 0);
   P(shell, B.torso, S.top, 0, 0, 0);
-  if (!q.style) return;
   P(tube(0.155, 0.216, 0.123, 10), B.torso, S.gear, 0, 1.571, 0, { s: [1, 1, 0.79] });
   P(tube(0.164, 0.177, 0.011, 10), B.torso, S.trim, 0, 1.557, 0, { s: [1, 1, 0.8] });
 }
@@ -226,7 +225,7 @@ export const MODULES = {
     }
     P(slab(0.32, 0.31, 0.2, 0.21), B.pelvis, S.bottom, 0, 0.94, 0);
     P(tube(0.047, 0.052, 0.13, q.n), B.head, S.skin, 0, 1.58, 0);
-    if (q.style && q.fine) {
+    if (q.fine) {
       P(profile(12, [[1.526, 0.09, 0.1, 0.032], [1.56, 0.153, 0.16, 0.02],
         [1.63, 0.19, 0.202], [1.697, 0.185, 0.19], [1.737, 0.115, 0.135]]), B.head, S.skin, 0, 0, 0);
       for (const s of [-1, 1]) {
@@ -391,7 +390,7 @@ const POSE = /* glsl */ `
   vec4 p2 = texelFetch(uPeople, ivec2(2, row), 0), p3 = texelFetch(uPeople, ivec2(3, row), 0);
   vec4 p4 = texelFetch(uPeople, ivec2(4, row), 0), p5 = texelFetch(uPeople, ivec2(5, row), 0), p6 = texelFetch(uPeople, ivec2(6, row), 0);
   float ph = p1.x, walk = p1.y, dev = p2.y, talk = p2.z, sit = p2.w, seed = fract(p4.x);
-  bool styled = p4.x >= 1.0, woman = styled && seed < 0.5;
+  bool woman = seed < 0.5;
   float hair = fract(seed * 23.0);
   int cut = int(aCut);
   bool garment = cut >= ${CUT.jacket} && cut <= ${CUT.armor};
@@ -506,7 +505,7 @@ const POSE = /* glsl */ `
   // Measure across the fitted block before posing it. Normalizing each
   // row independently would kink the seam along triangle diagonals.
   float fittedX = P.x;
-  if (styled && b >= 11) {
+  if (b >= 11) {
     float fold = max(sit, crouch);
     P.y = 0.96 + (P.y - 0.96) * (1.0 - 0.35 * fold);
     P.z = max(P.z, -0.15 + 0.108 * fold);
@@ -519,15 +518,14 @@ const POSE = /* glsl */ `
   if (b == 8 || b == 10) { vec3 k = vec3(side * ${HX}, ${KY}, 0.0); P = k + rx(P - k, kn); N = rx(N, kn); }
   if (b >= 7 && b <= 10) { vec3 h = vec3(side * ${HX}, ${HY}, 0.0); P = h + ry(rx(P - h, -th), spread); N = ry(rx(N, -th), spread); }
   // Coat tails swing about half as far as the thighs, and lie along the lap when seated.
-  if (b >= 11) { vec3 h = vec3(side * 0.08, ${HY + 0.04}, 0.0); float a = styled ? -th : -th * mix(0.6, 0.97, sit) - 0.04;
+  if (b >= 11) { vec3 h = vec3(side * 0.08, ${HY + 0.04}, 0.0); float a = -th;
     // Keep a short jacket close to the hip. The front and back of a long
     // block clear opposite thighs without twisting a flat face through them.
     if (garment) {
       float fold = max(sit, crouch);
       a = -mix(sign(P.z) * abs(th), th, fold) * smoothstep(0.0, 0.11, 0.96 - P.y);
     }
-    float turn = styled ? spread : 0.0;
-    P = h + ry(rx(P - h, a), turn); N = ry(rx(N, a), turn); }
+    P = h + ry(rx(P - h, a), spread); N = ry(rx(N, a), spread); }
   if (b == 2) { vec3 n = vec3(0.0, ${NY}, 0.0); P = n + ry(rx(P - n, hp), hy); N = ry(rx(N, hp), hy); }
   if (b >= 1 && b <= 6) { vec3 w = vec3(0.0, ${WY}, 0.0); P = w + ry(rx(P - w, lean), twist); N = ry(rx(N, lean), twist); }
   // The body bobs twice a stride and shifts its weight; sitting lowers the hips onto the seat.
@@ -549,10 +547,10 @@ const POSE = /* glsl */ `
   float A = p3.x, Bc = p3.y, C = p3.z;
   int iTop = int(mod(A, 64.0)), iBot = int(A / 64.0), iAcc = int(mod(Bc, 64.0)), iSkin = int(Bc / 64.0);
   int iHair = int(mod(C, 64.0)), iGear = int(mod(floor(C / 64.0), 64.0)), iGlow = int(C / 4096.0);
-  vCol = sl == 0 ? uCols[iSkin] : sl == 1 ? uCols[iTop] : sl == 2 ? uCols[iBot] : sl == 3 ? uCols[styled ? ${colour('clothObsidian')} : ${colour('clothBlack')}]
+  vCol = sl == 0 ? uCols[iSkin] : sl == 1 ? uCols[iTop] : sl == 2 ? uCols[iBot] : sl == 3 ? uCols[${colour('clothObsidian')}]
     : sl == 4 ? uCols[iAcc] : sl == 5 ? uCols[iHair] : sl == 6 ? uCols[iGear] : sl == 9 ? uCols[${colour('reflective')}] : vec3(0.02);
   // Stable per-person finish and piping, independent of devices and their lights.
-  float finish = fract(seed * 17.0), light = styled ? fract(p4.w) : p4.w;
+  float finish = fract(seed * 17.0), light = fract(p4.w);
   // Rest-space coordinates keep the painted details attached through bends.
   vPattern = vec4(position, aCut);
   if (garment) vPattern.xy = vec2(fittedX, patternY);
@@ -562,25 +560,24 @@ const POSE = /* glsl */ `
   vGear = uCols[iGear];
   vTrim = vec4(light > 0.0 ? uCols[iGlow] : vGear, light);
   vFinish = 0.78;
-  if (styled && (sl == 1 || sl == 4)) {
+  if (sl == 1 || sl == 4) {
     vFinish = mod(vKit.x, 8.0) == ${ROLE.wealthy}.0 ? 0.36 : finish < 0.63 ? 0.86 : 0.52;
   }
   // A little of the street's light bounced back off them (the lamps and shopfronts are not real lights), so
   // dark clothes still read as people at night; lit parts glow.
-  vEmit = sl == 7 ? uCols[iGlow] * light * (styled ? 0.74 : 1.6) : sl == 8 ? uCols[styled ? iGlow : ${colour('coldCyan')}] * dev * 0.9
+  vEmit = sl == 7 ? uCols[iGlow] * light * 0.74 : sl == 8 ? uCols[iGlow] * dev * 0.9
     : sl == 9 ? uCols[${colour('reflective')}] * 0.14 : vCol * 0.22;
   // Let the dyed fabric carry the bounced light. A constant white lift
   // overwhelms the blue and red channels of dark cloth at street distance.
-  if (styled && sl >= 1 && sl <= 6 && sl != 5) {
+  if (sl >= 1 && sl <= 6 && sl != 5) {
     // Cool bounce on upward-facing cloth, leaving the crimson key light intact.
     vEmit += uCols[${colour('clothSteelBlue')}] * (0.045 + 0.105 * max(0.0, N.y));
   }
   if (sl == 10) {
     vCol = vTrim.rgb;
     vEmit = vCol * vTrim.a;
-  } else if (styled && (sl == 1 || sl == 4)) vEmit += vCol * (sl == 1 ? 0.72 : 0.62);
-  else if (styled && sl == 6) vEmit += vCol * 0.46;
-  else if (sl == 1 || sl == 6) vEmit += vCol * 1.4 + uCols[${colour('reflective')}] * 0.045;
+  } else if (sl == 1 || sl == 4) vEmit += vCol * (sl == 1 ? 0.72 : 0.62);
+  else if (sl == 6) vEmit += vCol * 0.46;
   else if (sl >= 7) vEmit *= 2.0;`;
 
 // No second surface for a band, strap or plate. Each region changes the
@@ -666,15 +663,11 @@ export function figures(capacity) {
   const data = new THREE.DataTexture(new Float32Array(TEXELS * 4 * capacity), TEXELS, capacity, THREE.RGBAFormat, THREE.FloatType);
   data.magFilter = data.minFilter = THREE.NearestFilter;
   const time = { value: 0 }, far = { value: 450 }, mat = material(data, time, far), group = new THREE.Group();
-  const preview = new URLSearchParams(globalThis.location?.search).get('fig');
-  const style = preview === 'a' ? preview : null;
   // Face normals come from the final posed triangles. The open coat
   // fronts expose the inside of the back panel through the split.
-  if (style) {
-    mat.flatShading = true;
-    mat.side = THREE.DoubleSide;
-  }
-  const levels = LODS.map((q) => ({ ...q, style, blocks: style && q.n > 4 }));
+  mat.flatShading = true;
+  mat.side = THREE.DoubleSide;
+  const levels = LODS.map((q) => ({ ...q, blocks: q.n > 4 }));
   const meshes = NAMES.map((name) => levels.map((q) => {
     const geo = build(name, q);
     if (!geo) return null;
