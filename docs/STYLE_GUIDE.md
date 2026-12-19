@@ -54,8 +54,9 @@ Sampled from reference stills, then curated. Every color used in code comes from
 
 Aim for 60% dark neutrals, 25% secondary cloth, 10% structural details and 5% illuminated accents across visible wardrobe surfaces. Keep skin and hair independent. Use the street's crimson lighting with cool highlights on the fabric. Leave some outfits unlit. Keep electronic strips narrow and badges small.
 
-Civilians mix asymmetric everyday jackets, wraps and crossbody bags. Corporate staff wear tailored fronts with electronic ID badges. Industrial crews have reinforced knees and high-visibility bands. Wealthy residents wear satin coats with offset piping. City security wears dark uniforms with a narrow recognition stripe and a visor. Use one angular garment block with painted seams, straps and reinforcement, plus a raised collar or hood. Keep the existing proportions and gait.
+The near and middle preview uses flat shading, broad planes and short bevels. A seeded outfit combines obsidian or gunmetal with one steel blue, crimson or titanium block. Where present, a single clothing stripe crosses the yoke and turns down the sleeves. Boots, belt and bag stay unlit. Visors and temple electronics share the same signal colour.
 
+Civilians wear cropped jackets over fitted trousers and tall boots. Corporate coats open below the belt with straight fronts, narrow lapels and a high back collar. Wealthy residents wear longer coats with flared hems, wider lapels and a higher collar. Industrial crews have bulky sleeves, gloves and reinforced knees. City security wears light raised shoulder plates and a visor. Keep the shared proportions and gait.
 
 **UI chrome:** panels `#142130`, borders `#466e85`, text `#f5f6f6`, muted text `#a9c6d3`, accent `#72d3ec`, live indicator `#f08c8c`.
 

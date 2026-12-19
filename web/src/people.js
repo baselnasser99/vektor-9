@@ -90,14 +90,15 @@ function weighted(rand, table) {
 // One person's look, from their own seed and their district's archetype weights.
 const BLACK = 'clothObsidian', GREY = 'clothGunmetal', BLUE = 'clothSteelBlue';
 const RED = 'clothCrimson', SILVER = 'clothTitanium';
-const WARDROBE = [
-  { tops: [GREY, BLACK, GREY, BLUE, RED], panels: [BLUE, RED, GREY, BLUE], lights: ['cyberCyan', 'neonRed', 'badgeAmber', 'mutedViolet'] },
-  { tops: [BLACK, GREY, BLACK, BLUE], panels: [BLUE, SILVER, GREY], lights: ['iceWhite', 'cyberCyan'] },
-  { tops: [GREY, BLUE, GREY, RED], panels: [BLUE, GREY, RED], lights: ['badgeAmber', 'iceWhite'] },
-  { tops: [BLACK, RED, BLACK, BLUE], panels: [RED, GREY, SILVER], lights: ['mutedViolet', 'iceWhite'] },
-  { tops: [BLACK, GREY], panels: [BLUE], lights: ['neonRed'] },
-];
-const TROUSERS = [BLACK, GREY, BLACK], HARDWARE = [GREY, BLUE, GREY];
+// One dark foundation, one large contrast block and one signal colour.
+const WARDROBE = {
+  [ROLE.civilian]: { panels: [BLUE, RED, BLUE, RED, SILVER], lights: ['cyberCyan', 'neonRed', 'badgeAmber', 'mutedViolet'] },
+  [ROLE.corporate]: { panels: [BLUE, SILVER, BLUE], lights: ['iceWhite', 'cyberCyan'] },
+  [ROLE.industrial]: { panels: [BLUE, RED, RED], lights: ['badgeAmber', 'iceWhite'] },
+  [ROLE.wealthy]: { panels: [RED, BLUE, SILVER], lights: ['mutedViolet', 'iceWhite'] },
+  [ROLE.security]: { panels: [BLUE], lights: ['neonRed'] },
+};
+const FOUNDATION = [BLACK, GREY], TROUSERS = [BLACK, GREY, BLACK];
 
 function dress(rand, weights, avatars) {
   const total = weights.reduce((a, b) => a + b, 0);
@@ -119,14 +120,14 @@ function dress(rand, weights, avatars) {
   const role = a === 4 ? ROLE.security : a === 2 ? ROLE.industrial :
     a === 5 || (a === 1 && roll < 0.24) ? ROLE.wealthy : a === 1 ? ROLE.corporate : ROLE.civilian;
   const kit = WARDROBE[role];
-  const tops = avatars ? kit.tops : roll < 0.32
+  const tops = avatars ? FOUNDATION : roll < 0.32
     ? ['clothTeal', 'clothRust', 'clothOxblood', 'clothBone', 'clothSand'] : kind.tops;
   const fabric = pick(rand, tops);
   const top = colour(fabric), bottom = colour(pick(rand, avatars ? TROUSERS : kind.bottoms));
   const panel = pick(rand, avatars ? kit.panels : kind.accents);
-  const accent = colour(avatars && panel === fabric ? (fabric === GREY ? BLUE : GREY) : panel);
+  const accent = colour(panel);
   const skin = colour(pick(rand, SKINS)), hair = colour(weighted(rand, HAIR));
-  const gear = colour(pick(rand, avatars ? HARDWARE : kind.gear));
+  const gear = colour(pick(rand, avatars ? FOUNDATION : kind.gear));
   const glow = colour(pick(rand, avatars ? kit.lights : kind.glows));
   const [lo, hi] = kind.speed, spread = CROWD.speed;
   return {

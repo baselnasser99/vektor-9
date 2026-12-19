@@ -6,7 +6,10 @@ test('figure previews preserve module coverage and bind the painted outfit block
   const original = globalThis.location;
   const kit = (style) => {
     globalThis.location = { search: '?fig=' + style };
-    return figures(1).meshes.map((levels) => levels.map((entry) => entry?.mesh.geometry));
+    const { meshes, group } = figures(1);
+    assert.equal(new Set(group.children.map(mesh => mesh.material)).size, 1);
+    assert.equal(group.children[0].material.flatShading, style === 'a');
+    return meshes.map((levels) => levels.map((entry) => entry?.mesh.geometry));
   };
   try {
     const base = kit('0');
@@ -20,10 +23,10 @@ test('figure previews preserve module coverage and bind the painted outfit block
       assert.ok(a.position.array.every(Number.isFinite) && a.normal.array.every(Number.isFinite), label);
       const bones = new Set(a.aBone.array), slots = new Set(a.aSlot.array);
       if (level < 2 && MODULES[name][0] === 'top') {
-        // Every top can extend into a wrap. The same box must reach the
+        // Each top has a separate collar or hood. Its box must reach the
         // torso, pelvis and both hem pivots without extra panel geometry.
         assert.deepEqual(bones, new Set([0, 1, 3, 4, 5, 6, 11, 12]), label);
-        const box = Array.from(g.index.array).filter(i => a.aCut.getX(i) >= 10);
+        const box = Array.from(g.index.array).filter(i => a.aCut.getX(i) === a.aCut.getX(0));
         assert.equal(box.length / 3, 26, label); // 3 rows x 4 sides x 2, plus the top
         assert.deepEqual(new Set(box.map(i => a.aBone.getX(i))), new Set([0, 1, 11, 12]), label);
         assert.deepEqual(new Set(box.map(i => a.aSlot.getX(i))), new Set([1]), label);

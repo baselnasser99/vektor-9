@@ -63,8 +63,13 @@ test('preview wardrobes reuse the same crowd and pack five roles without changin
     assert.deepEqual(styled.map(identity), base.map(identity));
     assert.deepEqual(new Set(styled.map(l => l.role)), new Set(Object.values(ROLE)));
     const accents = new Set();
+    const darkCloth = new Set(['clothObsidian', 'clothGunmetal']);
+    const panels = new Set(['clothSteelBlue', 'clothCrimson', 'clothTitanium']);
     let dark = 0;
     for (const look of styled) {
+      assert.ok(darkCloth.has(COLOURS[look.A % 64]));
+      assert.ok(darkCloth.has(COLOURS[Math.floor(look.A / 64)]));
+      assert.ok(panels.has(COLOURS[look.B % 64]));
       const packed = Math.fround(look.glow);
       assert.equal(Math.floor(packed) % 8, look.role);
       assert.equal(packed >= 8, look.mods.includes(NAMES.indexOf('messenger')));

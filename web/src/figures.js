@@ -79,18 +79,27 @@ const sleeves = (P, q, r, slot = S.top) => {
       P(tube(r * 1.17, r * 1.16, 0.105, 8), ua, S.accent, s * SX, 1.406, 0);
     }
     const paint = q.blocks ? { cut: CUT.sleeve } : {};
-    P(limb(q, r, r * 0.88, 0.31), ua, slot, s * SX, SY + 0.03, 0, paint);
+    // One bevel across the cap of the sleeve. The rig widens this same
+    // shoulder for work suits and raises its outer edge for city security.
+    const upper = q.blocks ? profile(8, [
+      [-0.31, r * 1.7, r * 1.8], [-0.16, r * 2, r * 2.1], [-0.13, r * 2.12, r * 2.3],
+      [-0.014, r * 2.12, r * 2.3], [0.023, r * 1.52, r * 1.68],
+    ], true) : limb(q, r, r * 0.88, 0.31);
+    P(upper, ua, slot, s * SX, SY + 0.03, 0, paint);
     P(limb(q, r * 0.86, r * 0.72, 0.27), fa, slot, s * SX, EY + 0.01, 0, paint);
   }
 };
-// Closed elliptical sections [height, width, depth, forward offset]. The same
-// bone drives every ring, including each independently swinging coat panel.
-function profile(n, rings) {
+// Sections are [height, width, depth, forward offset]. Eight corners give
+// four broad faces and four short chamfers on the box-shaped profiles.
+const chamfer = [0.68, 1, 1, 0.68, -0.68, -1, -1, -0.68];
+function profile(n, rings, bevel = false) {
   const xyz = [], indices = [];
   rings.forEach(([y, w, d, z = 0], j) => {
     for (let i = 0; i < n; i++) {
       const a = 2 * Math.PI * i / n;
-      xyz.push(w * Math.sin(a) / 2, y, z + d * Math.cos(a) / 2);
+      const u = bevel ? chamfer[i] : Math.sin(a);
+      const v = bevel ? chamfer[(i + 2) % 8] : Math.cos(a);
+      xyz.push(w * u / 2, y, z + d * v / 2);
       const k = j * n + i, next = j * n + (i + 1) % n;
       if (j) indices.push(k - n, next - n, k, k, next - n, next);
     }
@@ -107,7 +116,7 @@ function profile(n, rings) {
 // selects a cut per person without splitting a draw by outfit or body type.
 const CUT = {
   bun: 1, tie: 2, brim: 3, hair: 4, sleeve: 5, boot: 6, pack: 7, trouser: 8, metal: 9,
-  jacket: 10, hoodie: 11, longcoat: 12, corpcoat: 13, suit: 14, workwear: 15, street: 16, armor: 17, lens: 18,
+  jacket: 10, hoodie: 11, longcoat: 12, corpcoat: 13, suit: 14, workwear: 15, street: 16, armor: 17, lens: 18, collar: 19, glove: 20,
 };
 function wardrobe(P, q, def) {
   if (!q.blocks) return;
@@ -122,7 +131,6 @@ function wardrobe(P, q, def) {
   }
   if ([MODULES.hood, MODULES.helmet, MODULES.hardhat, MODULES.patrolHelmet].some((m) => def === m[1])) {
     for (const s of [-1, 1]) P(tube(0.029, 0.014, 0.15, 5), B.head, S.hair, s * 0.083, 1.64, 0.043, { cut: CUT.hair });
-    if (def !== MODULES.hood[1]) P(tube(0.131, 0.131, 0.015, 10), B.head, S.glow, 0, 1.675, -0.014);
   }
 }
 
@@ -165,9 +173,9 @@ function blockOutfit(P, q, name) {
   g.clearGroups();
   P(g, B.torso, S.top, 0, 0, 0, { cut: CUT[name], joints });
   if (collar) {
-    const w = name === 'corpcoat' ? 0.23 : 0.28;
+    const w = name === 'corpcoat' ? 0.26 : 0.28;
     P(slab(w, w - 0.025, collar, 0.205, 0.19), B.torso, name === 'suit' ? S.accent : S.gear,
-      0, 1.45 + collar / 2, -0.008);
+      0, 1.45 + collar / 2, -0.008, { cut: CUT.collar });
   } else {
     P(slab(0.24, 0.29, 0.15, 0.10, 0.12), B.torso, S.top, 0, 1.47, -0.13);
   }
@@ -200,12 +208,17 @@ export const MODULES = {
     const trouser = q.blocks ? { cut: CUT.trouser } : {};
     for (const [s, th, sh, , fa] of SIDES) {
       P(limb(q, 0.08, 0.062, 0.44), th, S.bottom, s * HX, HY + 0.02, 0, trouser);
-      P(limb(q, 0.06, 0.046, 0.43), sh, S.bottom, s * HX, KY + 0.01, 0, trouser);
+      const lower = q.blocks ? profile(8, [
+        [0.08, 0.092, 0.105], [0.34, 0.116, 0.126], [0.405, 0.118, 0.13],
+        [0.426, 0.12, 0.14], [0.51, 0.12, 0.14],
+      ], true) : limb(q, 0.06, 0.046, 0.43);
+      P(lower, sh, S.bottom, s * HX, q.blocks ? 0 : KY + 0.01, 0, trouser);
       if (q.blocks) {
         P(profile(8, [[0, 0.145, 0.295, 0.045], [0.043, 0.148, 0.30, 0.045],
-          [0.09, 0.139, 0.27, 0.045], [0.125, 0.134, 0.16], [0.21, 0.145, 0.15]]), sh, S.shoe, s * HX, 0, 0, { cut: CUT.boot });
-        P(ball(0.043, q), fa, S.skin, s * SX, EY - 0.32, 0.005, { s: [0.82, 1.48, 0.93] });
-        P(ball(0.018, { ws: 5, hs: 3 }), fa, S.skin, s * (SX - 0.024), EY - 0.31, 0.029, { s: [1, 1.6, 1], fine: true });
+          [0.09, 0.139, 0.27, 0.045], [0.125, 0.134, 0.16], [0.21, 0.145, 0.15]], true), sh, S.shoe, s * HX, 0, 0, { cut: CUT.boot });
+        P(profile(8, [[-0.064, 0.062, 0.07], [-0.047, 0.08, 0.086], [0.035, 0.078, 0.089],
+          [0.065, 0.065, 0.068]], true), fa, S.skin, s * SX, EY - 0.32, 0.005, { cut: CUT.glove });
+        P(ball(0.018, { ws: 5, hs: 3 }), fa, S.skin, s * (SX - 0.024), EY - 0.31, 0.029, { s: [1, 1.6, 1], fine: true, cut: CUT.glove });
         continue;
       }
       P(slab(0.105, 0.09, 0.085, 0.27, 0.2), sh, S.shoe, s * HX, 0.043, 0.04);
@@ -379,8 +392,7 @@ const POSE = /* glsl */ `
   vec4 p4 = texelFetch(uPeople, ivec2(4, row), 0), p5 = texelFetch(uPeople, ivec2(5, row), 0), p6 = texelFetch(uPeople, ivec2(6, row), 0);
   float ph = p1.x, walk = p1.y, dev = p2.y, talk = p2.z, sit = p2.w, seed = fract(p4.x);
   bool styled = p4.x >= 1.0, woman = styled && seed < 0.5;
-  float outfit = fract(seed * 37.0), hair = fract(seed * 23.0);
-  bool wrap = woman && p4.x < 2.0 && outfit < 0.36;
+  float hair = fract(seed * 23.0);
   int cut = int(aCut);
   bool garment = cut >= ${CUT.jacket} && cut <= ${CUT.armor};
   bool showPart = cut == 0 || cut >= ${CUT.sleeve} ||
@@ -450,21 +462,47 @@ const POSE = /* glsl */ `
     if (b == 2) P.x *= 0.84 + 0.14 * smoothstep(1.52, 1.66, P.y);
     lean -= 0.026 * (1.0 - max(sit, crouch));
   }
-  if (cut == ${CUT.trouser} && (b == 7 || b == 9) && !wrap && p4.x < 2.0 && (!woman || outfit > 0.8)) {
-    P.x += (P.x - side * ${HX}) * 0.18;
-    P.z *= 1.2;
+  int job = int(mod(floor(p4.w), 8.0));
+  bool worker = job == ${ROLE.industrial}, guard = job == ${ROLE.security};
+  bool rich = job == ${ROLE.wealthy}, coat = job == ${ROLE.corporate} || rich;
+  if (cut == ${CUT.collar} && coat) {
+    // A high back, cut down at the chin, with a wider flare on evening coats.
+    if (P.y > 1.47) {
+      P.y = P.z < 0.0 ? (rich ? 1.625 : 1.60) : 1.525;
+      P.x *= rich ? 1.34 : 1.08;
+    }
+    P.z -= 0.025;
   }
+  if (cut == ${CUT.sleeve} && (worker || guard) && P.y > 1.30) {
+    float cap = smoothstep(1.30, 1.36, P.y);
+    P.z *= 1.0 + 0.34 * cap;
+    P.y += cap * (guard ? 0.058 : 0.03);
+    if (guard) P.y += cap * (side * position.x - ${SX}) * 0.26;
+  }
+  if (cut == ${CUT.trouser}) {
+    float ease = worker ? 1.14 : guard ? 1.04 : 0.91;
+    if ((b == 8 || b == 10) && P.y > 0.41 && (worker || guard)) {
+      ease += worker ? 0.19 : 0.08;
+      if (P.z > 0.0) P.z += worker ? 0.035 : 0.017;
+    }
+    P.x = side * ${HX} + (P.x - side * ${HX}) * ease;
+    P.z *= ease;
+  }
+  if (cut == ${CUT.glove} && (worker || guard || fract(seed * 31.0) < 0.25)) sl = 6;
   // Lift the front bag clear of the lap when sitting or ducking into a taxi.
   if (cut == ${CUT.pack} && b == 0) {
     P.y += 0.18 * max(sit, crouch);
     P.z += 0.065 * max(sit, crouch);
   }
-  if (cut == ${CUT.boot} && P.y > 0.12) P.y += (P.y - 0.12) * (fract(seed * 43.0) - 0.5);
-  if (garment && b >= 11 && wrap) {
-    P.x *= 1.15;
-    P.y = 0.575;
-    P.z *= 1.1;
+  if (cut == ${CUT.boot} && P.y > 0.16) {
+    P.y = (job == ${ROLE.civilian} ? 0.345 : worker ? 0.25 : 0.21) + 0.055 * fract(seed * 43.0);
   }
+  if (garment && b >= 11) {
+    P.x = sign(P.x) * (rich ? 0.245 : coat ? 0.218 : worker ? 0.212 : 0.193);
+    P.y = rich ? 0.34 : coat ? 0.49 : worker ? 0.86 : guard ? 0.887 : woman ? 0.935 : 0.915;
+    if (rich) P.z *= 1.12;
+  }
+  float patternY = P.y;
   // Measure across the fitted block before posing it. Normalizing each
   // row independently would kink the seam along triangle diagonals.
   float fittedX = P.x;
@@ -473,7 +511,7 @@ const POSE = /* glsl */ `
     P.y = 0.96 + (P.y - 0.96) * (1.0 - 0.35 * fold);
     P.z = max(P.z, -0.15 + 0.108 * fold);
   }
-  if (b >= 11) P.y = 0.96 + (P.y - 0.96) * mix(0.68, 1.06, fract(seed * 13.7));
+  if (b >= 11) P.y = 0.96 + (P.y - 0.96) * mix(garment ? 0.90 : 0.68, 1.06, fract(seed * 13.7));
   if (sl == 8) P = mix(vec3(-${SX}, ${EY - 0.32}, 0.03), P, dev); // the phone, folded into the hand when not in use
   if (sl == 8) P.z -= 0.018 * dev; // seat the screen against the palm before the forearm rotates
   if (b == 4 || b == 6) { vec3 e = vec3(side * ${SX}, ${EY}, 0.0); P = e + rx(P - e, -eb); N = rx(N, -eb); }
@@ -516,9 +554,8 @@ const POSE = /* glsl */ `
   // Stable per-person finish and piping, independent of devices and their lights.
   float finish = fract(seed * 17.0), light = styled ? fract(p4.w) : p4.w;
   // Rest-space coordinates keep the painted details attached through bends.
-  bool cropped = woman && outfit < 0.8;
-  vPattern = vec4(position, garment && cropped ? -aCut : aCut);
-  if (garment) vPattern.x = fittedX;
+  vPattern = vec4(position, aCut);
+  if (garment) vPattern.xy = vec2(fittedX, patternY);
   vKit = vec2(floor(p4.w), fract(seed * 13.0));
   if (cut == ${CUT.lens}) vCol = uCols[${colour('clothObsidian')}];
   vAccent = uCols[iAcc];
@@ -551,7 +588,7 @@ const POSE = /* glsl */ `
 const titanium = new THREE.Color(palette.clothTitanium).toArray().join(', ');
 const PAINT = /* glsl */ `
   totalEmissiveRadiance = vEmit;
-  int pattern = int(abs(vPattern.w) + 0.5), role = int(mod(vKit.x, 8.0));
+  int pattern = int(vPattern.w + 0.5), role = int(mod(vKit.x, 8.0));
   float x = vPattern.x, y = vPattern.y, z = vPattern.z;
   bool front = z > 0.09, bag = vKit.x >= 8.0;
   bool staff = role == ${ROLE.corporate}, crew = role == ${ROLE.industrial};
@@ -560,42 +597,42 @@ const PAINT = /* glsl */ `
   int region = 0;
   if (pattern == ${CUT.lens}) {
     if (abs(y - 1.648) < 0.005) region = LIGHT;
-  } else if (pattern >= ${CUT.jacket}) {
-    float seam = formal ? 0.07 : staff ? -0.038 : 0.0;
-    float shoulder = y - 1.363 - (staff || patrol ? 0.0 : x * (vKit.y < 0.5 ? 0.19 : -0.22));
-    if (shoulder > 0.0) region = PANEL;
-    if (abs(shoulder) < 0.013) region = LIGHT;
-    if (front && abs(x - seam) < 0.005 && y > 1.0) region = HARDWARE;
-    if (vPattern.w < 0.0 && y > 1.20 && y < 1.235 && x < 0.08) region = PANEL;
-    if (abs(y - 0.987) < (crew ? 0.022 : 0.012)) {
-      region = front && abs(x) < 0.034 ? METAL : HARDWARE;
+  } else if (pattern >= ${CUT.jacket} && pattern <= ${CUT.armor}) {
+    float slope = staff || patrol ? 0.0 : (vKit.y < 0.5 ? 0.16 : -0.16);
+    float edge = y - 1.292 - x * slope;
+    if (edge > 0.0) region = PANEL;
+    if (abs(edge) < 0.024) region = LIGHT;
+    if (edge < -0.024 && z < -0.09 && x < 0.0 && y > 0.99) region = PANEL;
+    if (front && (formal || staff)) {
+      // The opening widens below the belt. Above it the dark inner shirt
+      // shows between the two contrasting lapels.
+      float opening = 0.024 + max(0.0, 0.98 - y) * (formal ? 0.19 : 0.12);
+      float facing = abs(x) - opening - max(0.0, y - 1.12) * 0.22;
+      if (y < 0.965 && facing < 0.0) discard;
+      if (facing < 0.0) region = 0;
+      else if (facing < (formal ? 0.045 : 0.026) && region != LIGHT) region = PANEL;
     }
-    if (crew && (abs(y - 1.13) < 0.016 || abs(y - 1.29) < 0.014)) region = METAL;
-    if (patrol && y > 1.27 && y < 1.31) region = LIGHT;
-    if (staff && front && abs(abs(x) - 0.29 * (y - 1.12)) < 0.014 && y > 1.12) region = PANEL;
-    if (formal && front && abs(x - seam) < 0.008) region = LIGHT;
+    if (abs(y - 0.987) < (crew || vKit.y > 0.68 ? 0.021 : 0.012))
+      region = front && abs(x) < (vKit.y > 0.68 ? 0.046 : 0.024) ? METAL : HARDWARE;
+    if (crew && y > 1.10 && y < 1.18) region = PANEL;
     if (front && bag && abs(x + 0.59 * (y - 1.22)) < 0.022) region = HARDWARE;
-    // Inset ID with a single illuminated corner. No lettering.
-    if (front && (staff || crew || patrol) && abs(x - 0.106) < 0.036 && abs(y - 1.285) < 0.026)
-      region = x > 0.119 || y > 1.301 ? LIGHT : HARDWARE;
+    if (front && (staff || crew || patrol) && abs(x - 0.118) < 0.032 && abs(y - 1.228) < 0.023)
+      region = x > 0.129 ? METAL : HARDWARE;
   } else if (pattern == ${CUT.sleeve}) {
-    if (y > 1.32) region = PANEL;
-    if (y > 1.414 && abs(x) > 0.226) region = HARDWARE;
-    if (abs(y - 0.90) < 0.016 || abs(y - 1.31) < 0.011) region = LIGHT;
-    if (crew && abs(y - 1.01) < 0.025) region = METAL;
+    float edge = y - 1.292 - x * (staff || patrol ? 0.0 : vKit.y < 0.5 ? 0.16 : -0.16);
+    if (edge > -0.15) region = PANEL;
+    if ((patrol || crew) && y > 1.395) region = HARDWARE;
+    // Continue the chest stripe down the outer seam of each sleeve.
+    if (abs(edge) < 0.024 || (edge < 0.0 && abs(x) > 0.245 && abs(z) < 0.025)) region = LIGHT;
   } else if (pattern == ${CUT.trouser}) {
-    if (abs(y - 0.46) < 0.042 && z > 0.037) region = HARDWARE;
-    if (abs(x) > 0.14 && abs(y - 0.46) < 0.012) region = LIGHT;
-    if (abs(x) > 0.14 && abs(z) < 0.011 && y > 0.34 && y < 0.88) region = LIGHT;
-    if (crew && abs(y - 0.32) < 0.018) region = METAL;
+    if (abs(y - 0.46) < 0.042 && z > 0.035) region = crew ? PANEL : HARDWARE;
   } else if (pattern == ${CUT.boot}) {
-    if (y > 0.15) region = PANEL;
-    if (abs(y - 0.09) < 0.012) region = LIGHT;
+    if (y > 0.16) region = PANEL;
   } else if (pattern == ${CUT.pack}) {
-    if (abs(y - 1.11) < 0.025 || abs(y - 0.97) < 0.023) region = PANEL;
-    if (abs(y - 1.34) < 0.012 || abs(y - 0.935) < 0.009) region = LIGHT;
-  } else if (pattern == ${CUT.metal} && abs(y - 1.12) < 0.02) region = LIGHT;
-  if (region == LIGHT && vTrim.a == 0.0) region = HARDWARE;
+    if (abs(y - 1.11) < 0.037 || y < 0.95) region = PANEL;
+  }
+
+  if (region == LIGHT && vTrim.a == 0.0) region = 0;
   if (region != 0) {
     diffuseColor.rgb = region == PANEL ? vAccent : region == LIGHT ? vTrim.rgb : region == HARDWARE ? vGear : vec3(${titanium});
     totalEmissiveRadiance = diffuseColor.rgb * (region == PANEL ? 0.82 : region == LIGHT ? vTrim.a : region == METAL ? 0.18 : 0.54);
@@ -631,6 +668,12 @@ export function figures(capacity) {
   const time = { value: 0 }, far = { value: 450 }, mat = material(data, time, far), group = new THREE.Group();
   const preview = new URLSearchParams(globalThis.location?.search).get('fig');
   const style = preview === 'a' ? preview : null;
+  // Face normals come from the final posed triangles. The open coat
+  // fronts expose the inside of the back panel through the split.
+  if (style) {
+    mat.flatShading = true;
+    mat.side = THREE.DoubleSide;
+  }
   const levels = LODS.map((q) => ({ ...q, style, blocks: style && q.n > 4 }));
   const meshes = NAMES.map((name) => levels.map((q) => {
     const geo = build(name, q);
