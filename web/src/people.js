@@ -88,9 +88,13 @@ function weighted(rand, table) {
 }
 
 // One person's look, from their own seed and their district's archetype weights.
-const DYES = ['clothMarine', 'clothPine', 'clothGarnet', 'clothTeal', 'clothRust', 'clothOxblood', 'workYellow', 'clothSand'];
-const TRIMS = [...DYES, 'workOrange', 'clothBone'];
-const PLAIN = ['clothCharcoal', 'clothGraphite', 'clothBone', 'clothBlack', 'clothBrown', 'clothSlate', 'clothBrown', 'clothBone'];
+const REDS = ['clothGarnet', 'clothOxblood', 'clothBurgundy'];
+const DARKS = ['clothBlack', 'clothLeather', 'gunmetal', 'clothNavy', 'clothCharcoal', 'clothOlive',
+  'clothGraphite', 'clothMarine', 'clothPine', 'clothTeal', 'clothBlack', 'clothNavy', 'clothSand', 'clothGraphite'];
+const PANELS = ['clothGarnet', 'clothGarnet', 'clothOxblood', 'clothBurgundy', 'gunmetal', 'clothSlate',
+  'clothTeal', 'clothMarine', 'clothRust', 'clothSand'];
+const TROUSERS = ['clothBlack', 'clothLeather', 'clothLeather', 'clothCharcoal', 'clothBlack', 'clothNavy'];
+const WORK = ['clothEmber', 'clothOlive', 'clothGraphite', 'clothEmber', 'workYellow', 'clothNavy'];
 function dress(rand, weights, avatars) {
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rand() * total, a = 0;
@@ -107,12 +111,15 @@ function dress(rand, weights, avatars) {
   // Reuse the same three picks and the original nonpatrol roll. Changing
   // cloth must never reseed the next person or change a route.
   const roll = kind.patrol ? 1 : rand();
-  const uniform = kind.patrol || a === 2;
+  const worker = a === 2;
   const tops = !avatars ? (roll < 0.32
     ? ['clothTeal', 'clothRust', 'clothOxblood', 'clothBone', 'clothSand'] : kind.tops)
-    : uniform ? kind.tops : roll < 0.32 ? DYES : PLAIN;
-  const top = colour(pick(rand, tops)), bottom = colour(pick(rand, kind.bottoms));
-  const accent = colour(pick(rand, avatars && !uniform ? TRIMS : kind.accents));
+    : kind.patrol ? kind.tops : worker ? WORK : roll < 0.39 ? REDS : DARKS;
+  const fabric = pick(rand, tops);
+  const top = colour(fabric), bottom = colour(pick(rand, avatars ? TROUSERS : kind.bottoms));
+  const panels = !avatars || worker || kind.patrol ? kind.accents : PANELS;
+  const panel = pick(rand, panels);
+  const accent = colour(avatars && panel === fabric ? (worker ? 'clothEmber' : 'clothGraphite') : panel);
   const skin = colour(pick(rand, SKINS)), hair = colour(weighted(rand, HAIR)), gear = colour(pick(rand, kind.gear));
   const glow = colour(pick(rand, kind.glows));
   const [lo, hi] = kind.speed, spread = CROWD.speed;

@@ -16,14 +16,15 @@ import { palette } from './palette.js';
 // Joints of the rest pose, in metres (feet at 0, facing +z). The shader uses the same numbers.
 const HX = 0.095, HY = 0.92, KY = 0.5, SX = 0.215, SY = 1.41, EY = 1.12, NY = 1.5, WY = 1.0;
 const B = { pelvis: 0, torso: 1, head: 2, uarmL: 3, farmL: 4, uarmR: 5, farmR: 6, thighL: 7, shinL: 8, thighR: 9, shinR: 10, skirtL: 11, skirtR: 12 };
-const S = { skin: 0, top: 1, bottom: 2, shoe: 3, accent: 4, hair: 5, gear: 6, glow: 7, screen: 8, strip: 9 };
+const S = { skin: 0, top: 1, bottom: 2, shoe: 3, accent: 4, hair: 5, gear: 6, glow: 7, screen: 8, strip: 9, trim: 10 };
 export const TEXELS = 7; // per person in the data texture (people.js writes them)
 
 // Colours a person can wear, by name; people.js packs indices into this list.
 export const COLOURS = ['clothBlack', 'clothCharcoal', 'clothGraphite', 'clothSlate', 'clothNavy', 'clothOlive', 'clothBrown',
   'clothSand', 'clothBone', 'clothOxblood', 'clothTeal', 'clothRust', 'workOrange', 'workYellow', 'reflective', 'gearSteel',
   'skinLight', 'skinFair', 'skinTan', 'skinBrown', 'skinDeep', 'hairBlack', 'hairBrown', 'hairAsh', 'hairBleach', 'hairRed',
-  'coldCyan', 'coreScarlet', 'agedAmber', 'glare', 'charcoal', 'gunmetal', 'deepRed', 'clothMarine', 'clothPine', 'clothGarnet'];
+  'coldCyan', 'coreScarlet', 'agedAmber', 'glare', 'charcoal', 'gunmetal', 'deepRed', 'clothMarine', 'clothPine', 'clothGarnet',
+  'clothBurgundy', 'clothLeather', 'clothEmber'];
 export const colour = (name) => COLOURS.indexOf(name);
 
 // Shapes, top at y = 0 for limbs (they hang from their joint).
@@ -69,8 +70,8 @@ const SIDES = [[1, B.thighL, B.shinL, B.uarmL, B.farmL, B.skirtL], [-1, B.thighR
 const sleeves = (P, q, r, slot = S.top) => {
   for (const [s, , , ua, fa] of SIDES) {
     if (q.style) {
-      P(tube(r * 0.88, r * 0.87, 0.021, q.n), fa, S.glow, s * SX, 0.91, 0);
-      P(tube(r * 1.17, r * 1.16, 0.055, 8), ua, S.accent, s * SX, 1.33, 0);
+      P(tube(r * 0.88, r * 0.87, 0.012, q.n), fa, S.trim, s * SX, 0.91, 0);
+      P(tube(r * 1.17, r * 1.16, 0.105, 8), ua, S.accent, s * SX, 1.406, 0);
     }
     P(limb(q, r, r * 0.88, 0.31), ua, slot, s * SX, SY + 0.03, 0);
     P(limb(q, r * 0.86, r * 0.72, 0.27), fa, slot, s * SX, EY + 0.01, 0);
@@ -146,8 +147,14 @@ function torso(P, q, w0, w1, d0, d1) {
   P(shell, B.torso, S.top, 0, 0, 0);
   if (!q.style) return;
   P(tube(0.155, 0.216, 0.123, 10), B.torso, S.gear, 0, 1.571, 0, { s: [1, 1, 0.79] });
-  P(tube(0.164, 0.177, 0.018, 10), B.torso, S.glow, 0, 1.557, 0, { s: [1, 1, 0.8] });
+  P(tube(0.164, 0.177, 0.011, 10), B.torso, S.trim, 0, 1.557, 0, { s: [1, 1, 0.8] });
   if (q.n === 4) return;
+  // Wrap the shoulder yoke around the back, with piping along its lower edge.
+  const n = q.fine ? 10 : 6;
+  P(profile(n, [[1.355, w1 * 1.04, d1 + 0.012, 0.007], [1.44, w1 * 1.11, d1 + 0.01],
+    [1.493, 0.305, 0.22]]), B.torso, S.accent, 0, 0, 0);
+  P(profile(n, [[1.345, w1 * 1.04, d1 + 0.012, 0.008], [1.355, w1 * 1.04, d1 + 0.012, 0.007]]),
+    B.torso, S.trim, 0, 0, 0, { fine: true });
   // Cropped bolero panels or a diagonal utility sling with a clasp.
   for (const s of [-1, 1]) {
     P(profile(8, [[1.22, 0.211, 0.29], [1.41, 0.25, 0.298], [1.48, 0.178, 0.216]]),
@@ -333,7 +340,7 @@ const LODS = [{ n: 7, ws: 9, hs: 6, fine: true }, { n: 5, ws: 6, hs: 4, fine: fa
 const VERTEX_HEAD = /* glsl */ `
 uniform highp sampler2D uPeople; uniform float uTime, uFar; uniform vec3 uCols[${COLOURS.length}];
 attribute float aPerson, aBone, aSlot, aCut;
-varying vec3 vCol; varying vec3 vEmit;
+varying vec3 vCol; varying vec3 vEmit; varying float vFinish;
 vec3 rx(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
 vec3 ry(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
 vec3 rz(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z); }
@@ -458,13 +465,27 @@ const POSE = /* glsl */ `
   int iHair = int(mod(C, 64.0)), iGear = int(mod(floor(C / 64.0), 64.0)), iGlow = int(C / 4096.0);
   vCol = sl == 0 ? uCols[iSkin] : sl == 1 ? uCols[iTop] : sl == 2 ? uCols[iBot] : sl == 3 ? uCols[${colour('clothBlack')}]
     : sl == 4 ? uCols[iAcc] : sl == 5 ? uCols[iHair] : sl == 6 ? uCols[iGear] : sl == 9 ? uCols[${colour('reflective')}] : vec3(0.02);
+  // Stable per-person finish and piping, independent of devices and their lights.
+  float finish = fract(seed * 17.0), piping = fract(seed * 29.0);
+  vFinish = 0.78;
+  if (styled && (sl == 1 || sl == 4)) {
+    vFinish = sl == 1 && iTop == ${colour('clothLeather')} ? 0.49 :
+      (finish < 0.55 ? 0.88 : finish < 0.88 ? 0.54 : 0.37);
+    if (sl == 4) vFinish = 0.66;
+    if (iTop == ${colour('workYellow')} || sl == 4 && iAcc == ${colour('workOrange')}) vCol *= 0.52;
+  }
   // A little of the street's light bounced back off them (the lamps and shopfronts are not real lights), so
   // dark clothes still read as people at night; lit parts glow.
   vEmit = sl == 7 ? uCols[iGlow] * p4.w * 1.6 : sl == 8 ? uCols[${colour('coldCyan')}] * dev * 0.9
     : sl == 9 ? uCols[${colour('reflective')}] * 0.14 : vCol * 0.22;
   // Let the dyed fabric carry the bounced light. A constant white lift
   // overwhelms the blue and red channels of dark cloth at street distance.
-  if (styled && (sl == 1 || sl == 4)) vEmit += vCol * (sl == 1 ? 1.75 : 1.35);
+  if (sl == 10) {
+    vCol = piping < 0.29 ? uCols[${colour('coreScarlet')}] : piping < 0.4 ? uCols[${colour('agedAmber')}]
+      : piping < 0.45 ? uCols[${colour('coldCyan')}] : uCols[iBot];
+    vEmit = vCol * (piping < 0.45 ? 0.74 : 0.12);
+  } else if (styled && (sl == 1 || sl == 4)) vEmit += vCol * (sl == 1 ? 0.82 : 1.06);
+  else if (styled && sl == 6) vEmit += vCol * 0.54;
   else if (sl == 1 || sl == 6) vEmit += vCol * 1.4 + uCols[${colour('reflective')}] * 0.045;
   else if (sl >= 7) vEmit *= 2.0;`;
 
@@ -479,7 +500,8 @@ function material(data, time, far) {
       .replace('#include <beginnormal_vertex>', POSE)
       .replace('#include <begin_vertex>', 'vec3 transformed = pedP;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCol; varying vec3 vEmit;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCol; varying vec3 vEmit; varying float vFinish;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vFinish;')
       .replace('#include <color_fragment>', 'diffuseColor.rgb = vCol;')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vEmit;');
   };
