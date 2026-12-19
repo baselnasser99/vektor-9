@@ -114,10 +114,21 @@ function balconies(c, w, d, y0, y1, stacks, side = 1, x = 0, z = 0) {
   for (let s = 0; s < stacks; s++) {
     const bx = x + (s - (stacks - 1) / 2) * (w / stacks);
     if (Math.abs(bx - x) + bw / 2 > w / 2 - soft(c, w, d)) continue; // never past a rounded corner
-    for (let y = y0 + F; y < y1 - 0.5; y += F) {
-      part(c.d, box(bw, 0.18, 1.1, 0), slab, bx, y, z + side * (d / 2 + 0.55));
-      part(c.d, box(bw, 0.9, 0.06, 0), rail, bx, y + 0.5, z + side * (d / 2 + 1.08));
-    }
+    const count = Math.ceil((y1 - 0.5 - y0) / F) - 1;
+    if (count < 1) continue;
+    // One upright stack per profile. The sector merge supplies the remaining
+    // floors, so none of the individual panels needs a scene node per floor.
+    const repeatY = { count, step: F }, y = y0 + F;
+    part(c.d, box(bw, 0.18, 1.1, 0), slab, bx, y, z + side * (d / 2 + 0.55)).userData.repeatY = repeatY;
+    const cube = box(1, 1, 1, 0);
+    const panel = (u, v, depth, width, height, thickness) => {
+      const mesh = part(c.d, cube, rail, bx + u, y + v, z + side * (d / 2 + depth));
+      mesh.scale.set(width, height, thickness);
+      mesh.userData.repeatY = repeatY;
+    };
+    panel(0, 0.43, 1.04, bw, 0.68, 0.08);
+    panel(0, 1.065, 1.04, bw, 0.09, 0.14);
+    for (const dir of [-1, 1]) panel(dir * (bw / 2 - 0.05), 0.6, 0.5, 0.1, 1.02, 1);
   }
 }
 
