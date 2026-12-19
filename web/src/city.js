@@ -239,11 +239,18 @@ export function buildCity(kit, snap) {
     heavy.delete(i);
   }
   if (hqTiles.has(flag)) flag = -1;
-  const courts = courtPlan(snap, layout, hq), standing = [], visitors = []; // the HQ's court: each tile's dressing; where people stand on it (people.js)
+  const courts = courtPlan(snap, layout, hq), standing = [], visitors = [], kiosks = []; // the HQ's court: each tile's dressing; where people stand on it (people.js)
   const lots = lotPlan(snap, layout, hq); // each empty lot's dressing (ADR-0012, amendment 2026-11-28)
   const cuts = layout.expressway ? blockCuts(layout).verge : []; // the verge left out where a landed ramp's lane runs (a sweep's closed sidewalk, a slip road low over it), and a metre either side
   const edgeInfo = edgeTiles(snap, layout); // the growing edge and the outskirts (edge.js), drawn with the desert
   root.add(buildEnds(kit, layout, edgeInfo.on)); // the built edge's corners and turning heads (ends.js)
+  function recordKiosk(g) {
+    const booth = g.children.find((o) => o.userData.booth || o.userData.kiosk);
+    if (!booth) return;
+    booth.updateWorldMatrix(true, true);
+    const { min, max } = new THREE.Box3().setFromObject(booth);
+    if (min.x <= max.x) kiosks.push([(min.x + max.x) / 2, (min.z + max.z) / 2, (max.x - min.x) / 2, (max.z - min.z) / 2]);
+  }
   snap.tiles.forEach((t, i) => {
     const col = i % n, row = Math.floor(i / n);
     if (hqTiles.has(i)) return; // drawn as the headquarters, below
@@ -279,7 +286,9 @@ export function buildCity(kit, snap) {
     for (const [x, z, count] of g.userData.visitors ?? []) visitors.push({ sector, tile: i, x: pos(col) + x, z: pos(row) + z, count }); // at trucks and markets (people.js visitorPlan)
     if (TERRAIN.includes(t.k)) { // terrain fills its whole tile, square to the grid
       g.position.y = 0.18;
-      return settle(lot, warp);
+      settle(lot, warp);
+      if (t.k === 'site') recordKiosk(g);
+      return;
     }
     if (t.k === 'lot' && lots.get(i).kind !== 'parking') g.position.y = 0.18; // open ground and its props: square on the tile, as lotPlan's sides say (tiles.js emptyLot)
     else {
@@ -329,6 +338,7 @@ export function buildCity(kit, snap) {
     });
     if (small !== false && !detail.has(sector)) detail.set(sector, [pos(Math.floor(col / BLOCK) * BLOCK + BLOCK / 2), pos(Math.floor(row / BLOCK) * BLOCK + BLOCK / 2)]);
     settle(lot, warp);
+    if (t.k === 'lot' || t.k === 'site') recordKiosk(g);
     for (const [x, z, color] of g.userData.parked ?? []) { // a plaza's cars, placed where the settled lot puts them
       lot.updateMatrixWorld(true);
       const at = g.localToWorld(new THREE.Vector3(x, 0.85, z)); // on its paving, 0.65 m up like the street's
@@ -393,7 +403,7 @@ export function buildCity(kit, snap) {
     o.children.length = 0;
   }
   return { edgeInfo, city, details, warp, rail, hub: streets.hub, roads: streets.roads, parked, lines: streets.lines, edge: streets.hi,
-    benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, crowns: crowned, stages,
+    benches: streets.benches, lamps: streets.lamps, food: streets.food, standing, visitors, kiosks, crowns: crowned, stages,
     // release(): empties the tree of parts as built before the merge. Nothing draws them once merged, but closures handed
     // out here (warp, roads.openGate) share this function's context, which holds that tree, so its meshes would live as
     // long as the page. main.js calls it once the city is built; the tests that walk the tree (crowns) do not.
@@ -482,7 +492,7 @@ function flagshipTower(snap, { inTown }, signature, heavy) {
 
 // Storefront tiles: the buildings on the corners where the boulevard (through the centre) meets the next full
 // street toward the opening view, or the one the other way if that crossing has fewer than three. Up to three.
-function storefrontTiles(snap) {
+export function storefrontTiles(snap) {
   return new Set(crossing(snap).houses.slice(0, 3));
 }
 
@@ -724,7 +734,7 @@ function openAbove({ size: n, tiles }, col, row, turn, k) {
 }
 
 // Which side of its quarter-block a tile row or column faces: -1 or 1 on the edge, 0 inside.
-const frontage = (i) => (i % HALF === 0 ? -1 : i % HALF === HALF - 1 ? 1 : 0);
+export const frontage = (i) => (i % HALF === 0 ? -1 : i % HALF === HALF - 1 ? 1 : 0);
 
 // A one-storey strip of shops along each street side of the lot, the full lot wide, so neighbouring strips join
 // into a street wall even where the buildings above are narrow. Each side is one of the Blender strips
@@ -733,11 +743,26 @@ const frontage = (i) => (i % HALF === 0 ? -1 : i % HALF === HALF - 1 ? 1 : 0);
 // capped parapet, all dark steel. Construction sites get a site hoarding instead.
 export const STRIP_CANOPY = 1.7;
 const STRIPS = ['stalls', 'counter', 'frame', 'arcade'];
+// Both the renderer and the pavement clearance index need the same bay,
+// including the compressed return on a corner. Consume strip decoration
+// choices here so the second side always has the same seed sequence.
+export function* shopFaces(t, dx, dz) {
+  const site = t.k === 'build', own = rng(t.s * 17 + 9);
+  const cut = !site && dx && dz ? 1.8 : 0;
+  for (const [axis, s, side] of [['x', dx, dz], ['z', dz, dx]]) {
+    if (!s) continue;
+    const kind = !site && own() >= 0.4 && pick(own, STRIPS);
+    const offset = cut ? -side * 1.75 : t.s % 2 ? 1.75 : -1.75;
+    const decor = kind && [pick(own, [3, 3, 6]), pick(own, WORDS), pick(own, WARM)];
+    yield { axis, s, kind, offset, scale: (TILE - cut) / TILE, shift: -side * cut / 2, decor };
+  }
+}
+
 export function shopfronts(kit, lot, t, rand, dx, dz, strips) {
   const site = t.k === 'build', [h, d] = site ? [2.4, 0.3] : [4.5, 3];
   const wall = site ? kit.steel(palette.gunmetal, 0.8) : kit.windows(3, t.on, true, 'shop');
   const awning = t.on && !site && kit.glow(pick(rand, WARM), 1.2);
-  const at = TILE / 2 - 0.3 - d / 2, own = rng(t.s * 17 + 9); // its own generator: the tile's other choices stay
+  const at = TILE / 2 - 0.3 - d / 2;
   // The wall is 0.3 m inside the lot. Reserve the shared corner through
   // the deepest recess (arcade, 1.4 m). Keep the other end on the lot line.
   const cut = !site && dx && dz ? 1.8 : 0;
@@ -747,18 +772,16 @@ export function shopfronts(kit, lot, t, rand, dx, dz, strips) {
       dx * centre, 0.18 + (h + 0.1) / 2, dz * centre);
   }
   // x-facing strips are a hair lower than z-facing ones so their roofs never fight at the corner.
-  for (const [axis, s] of [['x', dx], ['z', dz]]) {
-    if (!s) continue;
+  for (const { axis, s, kind, offset, scale, shift, decor } of shopFaces(t, dx, dz)) {
     const root = cut ? new THREE.Group() : lot;
-    const alongAxis = axis === 'x' ? 'z' : 'x', side = axis === 'x' ? dz : dx;
     if (cut) {
-      root.scale[alongAxis] = (TILE - cut) / TILE;
-      root.position[alongAxis] = -side * cut / 2;
+      const alongAxis = axis === 'x' ? 'z' : 'x';
+      root.scale[alongAxis] = scale;
+      root.position[alongAxis] = shift;
       lot.add(root);
     }
-    const kind = !site && own() >= 0.4 && pick(own, STRIPS);
     if (kind) {
-      root.add(strip(kit, kind, t.on, own, axis, s, at + d / 2, strips));
+      root.add(strip(kit, kind, t.on, decor, axis, s, at + d / 2, strips));
       continue;
     }
     const tall = axis === 'z' ? 0.1 : 0;
@@ -775,7 +798,6 @@ export function shopfronts(kit, lot, t, rand, dx, dz, strips) {
     if (site) continue;
     const along = (w, hh, out, y, mat, o) => (axis === 'x' ? part(root, box(out, hh, w, 0), mat, s * o, y, 0) : part(root, box(w, hh, out, 0), mat, 0, y, s * o));
     const dark = kit.steel(palette.graphite, 0.5), fore = at + d / 2;
-    const offset = cut ? -side * 1.75 : t.s % 2 ? 1.75 : -1.75;
     shopEntry(kit, root, t.on, axis === 'x' ? s * fore : offset, 0.18,
       axis === 'z' ? s * fore : offset, outward(axis, s));
     along(TILE - 0.6, 0.26, STRIP_CANOPY, h - 0.75, dark, fore + STRIP_CANOPY / 2); // the canopy
@@ -787,8 +809,8 @@ export function shopfronts(kit, lot, t, rand, dx, dz, strips) {
 }
 
 // One Blender shop strip with its front (the model's +z) on the street side s of axis, `front` metres out.
-function strip(kit, kind, lit, rand, axis, s, front, strips) {
-  const shopwall = kit.windows(pick(rand, [3, 3, 6]), lit, true, 'shop'), word = pick(rand, WORDS), color = pick(rand, WARM);
+function strip(kit, kind, lit, [variant, word, color], axis, s, front, strips) {
+  const shopwall = kit.windows(variant, lit, true, 'shop');
   const sign = lit ? kit.sign(word, color) : null;
   const key = kind + (lit ? 'On' : 'Off');
   let g;

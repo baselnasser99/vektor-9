@@ -535,7 +535,7 @@ export function plaza(kit, rand, lit) {
 // A kiosk at (x, z), its lit sign and window facing +z.
 function kiosk(kit, g, rand, lit, x, z) {
   const warm = pick(rand, WARM);
-  part(g, box(3, 2.6, 2.4, 1), kit.steel(palette.charcoal), x, 1.5, z);
+  part(g, box(3, 2.6, 2.4, 1), kit.steel(palette.charcoal), x, 1.5, z).userData.booth = true;
   if (lit) {
     signBoard(g, 2.6, 0.6, 0.15, kit.steel(palette.graphite, 0.6), kit.sign(pick(rand, WORDS), warm), x, 3.2, z + 1.25);
     part(g, box(2.4, 0.9, 0.1, 1), kit.glow(palette.warmWindow, 1), x, 1.4, z + 1.22);

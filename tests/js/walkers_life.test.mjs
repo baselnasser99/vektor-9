@@ -14,6 +14,7 @@ test('door visits and kerb service share the traffic clock', { timeout: 120000 }
     const camera = new PerspectiveCamera();
     camera.position.set(115, 2, 84);
     let t = 0, update, live, illegal = 0, inside = 0;
+    let faceSamples = 0, crossed = 0;
     const stops = new Set(), times = [], events = { entry: 0, exit: 0, pickup: 0, drop: 0 };
     const observe = (event, p) => {
       if (event === 'crowd') { live = p; return; }
@@ -53,6 +54,17 @@ test('door visits and kerb service share the traffic clock', { timeout: 120000 }
           assert.equal(p.ride.car.v, 0);
           assert.equal(p.ride.car.d, p.ride.d);
         }
+        // Independently test the rendered shoulder envelope, not just the route centre.
+        if (p.dist <= 450 && !p.lastStep && !p.transfer && p.floor === undefined) {
+          const r = 0.279 * 1.24 * p.look.build + 0.05;
+          const i = layout.tileAt(p.x), j = layout.tileAt(p.z), k = snap.tiles[j * layout.n + i].k;
+          const face = p.trip && (p.pts[p.k]?.threshold ? p.pts[p.k] : !p.k && p.exitFace);
+          const opening = face && Math.abs(p.x - face.threshold[0]) < 0.55 && Math.abs(p.z - face.threshold[1]) < 0.55
+            && Math.abs(face[0] === face.threshold[0] ? p.x - face[0] : p.z - face[1]) + r <= 0.72;
+          faceSamples++;
+          if (!opening && (k === 'house' || k === 'market') &&
+              Math.max(Math.abs(layout.pos(i) - p.x), Math.abs(layout.pos(j) - p.z)) < (k === 'market' ? 6.5 : 6.7) + r) crossed++;
+        }
         const x = p.ux + p.dx, z = p.uz + p.dz;
         const col = layout.tileAt(x), row = layout.tileAt(z);
         const tile = snap.tiles[row * layout.n + col];
@@ -60,10 +72,12 @@ test('door visits and kerb service share the traffic clock', { timeout: 120000 }
           Math.abs(layout.pos(row) - z)) < (tile.k === 'market' ? 6.5 : 6.7)) inside++;
       }
     });
-    console.log({ events, stops: stops.size, illegal, inside, median: times.sort((a, b) => a - b)[times.length >> 1] });
+    console.log({ events, stops: stops.size, illegal, inside, faceSamples, crossed, median: times.sort((a, b) => a - b)[times.length >> 1] });
     assert.ok(stops.size > 0);
     assert.equal(illegal, 0);
     assert.equal(inside, 0);
+    assert.ok(faceSamples > 0);
+    assert.equal(crossed, 0);
     for (const count of Object.values(events)) assert.ok(count > 0);
     // Frozen round 2 schedule with a valid demo target but no lifedemo flag.
     if (!process.env.SNAPSHOT) {
