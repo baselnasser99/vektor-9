@@ -30,7 +30,7 @@ import { taxiStand, rampClear, walkLight, zebraUse } from './life.js';
 import { blockCuts, landCuts, plan, sidewalkCrossings } from './interchange.js';
 import { BLOCK, CARS, STREETS, TILE, WIDE } from './world.js';
 import { ZEBRA_W, hasZebra, kerbOf, zebraAt } from './streets.js';
-import { NAMES, TEXELS, colour, figures } from './figures.js';
+import { NAMES, TEXELS, ROLE, colour, figures } from './figures.js';
 import { ENTRANCE, HQ, entranceRise, siteFrame } from './headquarters.js';
 
 // Settings (the P panel): people per sector, the most alive at once, walking-speed spread, how often people stop
@@ -88,13 +88,17 @@ function weighted(rand, table) {
 }
 
 // One person's look, from their own seed and their district's archetype weights.
-const REDS = ['clothGarnet', 'clothOxblood', 'clothBurgundy'];
-const DARKS = ['clothBlack', 'clothLeather', 'gunmetal', 'clothNavy', 'clothCharcoal', 'clothOlive',
-  'clothGraphite', 'clothMarine', 'clothPine', 'clothTeal', 'clothBlack', 'clothNavy', 'clothSand', 'clothGraphite'];
-const PANELS = ['clothGarnet', 'clothGarnet', 'clothOxblood', 'clothBurgundy', 'gunmetal', 'clothSlate',
-  'clothTeal', 'clothMarine', 'clothRust', 'clothSand'];
-const TROUSERS = ['clothBlack', 'clothLeather', 'clothLeather', 'clothCharcoal', 'clothBlack', 'clothNavy'];
-const WORK = ['clothEmber', 'clothOlive', 'clothGraphite', 'clothEmber', 'workYellow', 'clothNavy'];
+const BLACK = 'clothObsidian', GREY = 'clothGunmetal', BLUE = 'clothSteelBlue';
+const RED = 'clothCrimson', SILVER = 'clothTitanium';
+const WARDROBE = [
+  { tops: [GREY, BLACK, GREY, BLUE, RED], panels: [BLUE, RED, GREY, BLUE], lights: ['cyberCyan', 'neonRed', 'badgeAmber', 'mutedViolet'] },
+  { tops: [BLACK, GREY, BLACK, BLUE], panels: [BLUE, SILVER, GREY], lights: ['iceWhite', 'cyberCyan'] },
+  { tops: [GREY, BLUE, GREY, RED], panels: [BLUE, GREY, RED], lights: ['badgeAmber', 'iceWhite'] },
+  { tops: [BLACK, RED, BLACK, BLUE], panels: [RED, GREY, SILVER], lights: ['mutedViolet', 'iceWhite'] },
+  { tops: [BLACK, GREY], panels: [BLUE], lights: ['neonRed'] },
+];
+const TROUSERS = [BLACK, GREY, BLACK], HARDWARE = [GREY, BLUE, GREY];
+
 function dress(rand, weights, avatars) {
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rand() * total, a = 0;
@@ -111,20 +115,22 @@ function dress(rand, weights, avatars) {
   // Reuse the same three picks and the original nonpatrol roll. Changing
   // cloth must never reseed the next person or change a route.
   const roll = kind.patrol ? 1 : rand();
-  const worker = a === 2;
-  const tops = !avatars ? (roll < 0.32
-    ? ['clothTeal', 'clothRust', 'clothOxblood', 'clothBone', 'clothSand'] : kind.tops)
-    : kind.patrol ? kind.tops : worker ? WORK : roll < 0.39 ? REDS : DARKS;
+  // A wardrobe is independent of the job that drives visits and routing.
+  const role = a === 4 ? ROLE.security : a === 2 ? ROLE.industrial :
+    a === 5 || (a === 1 && roll < 0.24) ? ROLE.wealthy : a === 1 ? ROLE.corporate : ROLE.civilian;
+  const kit = WARDROBE[role];
+  const tops = avatars ? kit.tops : roll < 0.32
+    ? ['clothTeal', 'clothRust', 'clothOxblood', 'clothBone', 'clothSand'] : kind.tops;
   const fabric = pick(rand, tops);
   const top = colour(fabric), bottom = colour(pick(rand, avatars ? TROUSERS : kind.bottoms));
-  const panels = !avatars || worker || kind.patrol ? kind.accents : PANELS;
-  const panel = pick(rand, panels);
-  const accent = colour(avatars && panel === fabric ? (worker ? 'clothEmber' : 'clothGraphite') : panel);
-  const skin = colour(pick(rand, SKINS)), hair = colour(weighted(rand, HAIR)), gear = colour(pick(rand, kind.gear));
-  const glow = colour(pick(rand, kind.glows));
+  const panel = pick(rand, avatars ? kit.panels : kind.accents);
+  const accent = colour(avatars && panel === fabric ? (fabric === GREY ? BLUE : GREY) : panel);
+  const skin = colour(pick(rand, SKINS)), hair = colour(weighted(rand, HAIR));
+  const gear = colour(pick(rand, avatars ? HARDWARE : kind.gear));
+  const glow = colour(pick(rand, avatars ? kit.lights : kind.glows));
   const [lo, hi] = kind.speed, spread = CROWD.speed;
   return {
-    mods: mods.map((m) => NAMES.indexOf(m)), kind: a, patrol: !!kind.patrol, fast: !!kind.fast,
+    role, mods: mods.map((m) => NAMES.indexOf(m)), kind: a, patrol: !!kind.patrol, fast: !!kind.fast,
     A: top + bottom * 64, B: accent + skin * 64, C: hair + gear * 64 + glow * 4096, glow: kind.glow * (0.6 + 0.4 * rand()),
     height: 0.88 + rand() * 0.23,
     build: 0.81 + rand() * 0.39, seed: rand(),
@@ -692,7 +698,12 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       const tails = top === 'longcoat' || top === 'corpcoat' || top === 'street';
       // Keep the gait fraction in the low part of the existing seed texel.
       look.variant = look.seed + (avatars ? (tails ? 2 : 1) : 0);
-      if (avatars) look.glow = Math.max(0.24, look.glow);
+      if (avatars) {
+        // Integer flags and fractional brightness share the existing glow channel.
+        const bag = look.mods.includes(NAMES.indexOf('messenger'));
+        const lit = look.role !== ROLE.civilian || (look.seed * 29) % 1 < 0.58;
+        look.glow = look.role + (bag ? 8 : 0) + (lit ? 0.38 + look.glow * 0.26 : 0);
+      }
       if (look.woman) look.height = 0.85 + (look.height - 0.88) * 0.94;
       const p = { id: free.pop(), look, home: s, rand, ux: 0, uz: 0, y: 0.18, heading: 0, phase: rand() * 6.28, walk: 0, v: 0,
         dev: 0, talk: 0, sit: 0, yaw: 0, pitch: 0, fwd: 0, recline: 0, cross: 0, tap: 0, pose: [0, 0, 0, 0], eat: 0, work: 0, lean: (rand() - 0.5) * 0.04, lat: 0, latV: 0, dirx: 0, dirz: 1,

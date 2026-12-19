@@ -24,7 +24,10 @@ export const COLOURS = ['clothBlack', 'clothCharcoal', 'clothGraphite', 'clothSl
   'clothSand', 'clothBone', 'clothOxblood', 'clothTeal', 'clothRust', 'workOrange', 'workYellow', 'reflective', 'gearSteel',
   'skinLight', 'skinFair', 'skinTan', 'skinBrown', 'skinDeep', 'hairBlack', 'hairBrown', 'hairAsh', 'hairBleach', 'hairRed',
   'coldCyan', 'coreScarlet', 'agedAmber', 'glare', 'charcoal', 'gunmetal', 'deepRed', 'clothMarine', 'clothPine', 'clothGarnet',
-  'clothBurgundy', 'clothLeather', 'clothEmber'];
+  'clothBurgundy', 'clothLeather', 'clothEmber',
+  'clothObsidian', 'clothGunmetal', 'clothSteelBlue', 'clothCrimson', 'clothTitanium',
+  'cyberCyan', 'neonRed', 'badgeAmber', 'iceWhite', 'mutedViolet'];
+export const ROLE = { civilian: 0, corporate: 1, industrial: 2, wealthy: 3, security: 4 };
 export const colour = (name) => COLOURS.indexOf(name);
 
 // Shapes, top at y = 0 for limbs (they hang from their joint).
@@ -104,7 +107,7 @@ function profile(n, rings) {
 // selects a cut per person without splitting a draw by outfit or body type.
 const CUT = {
   bun: 1, tie: 2, brim: 3, hair: 4, sleeve: 5, boot: 6, pack: 7, trouser: 8, metal: 9,
-  jacket: 10, hoodie: 11, longcoat: 12, corpcoat: 13, suit: 14, workwear: 15, street: 16, armor: 17,
+  jacket: 10, hoodie: 11, longcoat: 12, corpcoat: 13, suit: 14, workwear: 15, street: 16, armor: 17, lens: 18,
 };
 function wardrobe(P, q, def) {
   if (!q.blocks) return;
@@ -133,14 +136,14 @@ function limb(q, r, end, length) {
 // follow the torso while the bottom corners follow the two thigh pivots.
 const patterns = {
   // shoulder width, depth, sleeve radius, hem height, collar height
-  jacket:   [0.42, 0.25, 0.060, 0.89, 0.09],
+  jacket:   [0.42, 0.25, 0.060, 0.89, 0.105],
   hoodie:   [0.41, 0.26, 0.064, 0.88, 0],
   longcoat: [0.42, 0.26, 0.062, 0.44, 0.095],
   corpcoat: [0.43, 0.25, 0.058, 0.40, 0.095],
   suit:     [0.43, 0.24, 0.057, 0.86, 0.08],
   workwear: [0.43, 0.27, 0.064, 0.89, 0.07],
   street:   [0.41, 0.25, 0.062, 0.58, 0.09],
-  armor:    [0.45, 0.28, 0.064, 0.89, 0.11],
+  armor:    [0.42, 0.26, 0.061, 0.89, 0.10],
 };
 
 function blockOutfit(P, q, name) {
@@ -199,8 +202,8 @@ export const MODULES = {
       P(limb(q, 0.08, 0.062, 0.44), th, S.bottom, s * HX, HY + 0.02, 0, trouser);
       P(limb(q, 0.06, 0.046, 0.43), sh, S.bottom, s * HX, KY + 0.01, 0, trouser);
       if (q.blocks) {
-        P(profile(8, [[0, 0.118, 0.28, 0.043], [0.055, 0.13, 0.29, 0.045],
-          [0.108, 0.125, 0.16], [0.20, 0.139, 0.142]]), sh, S.shoe, s * HX, 0, 0, { cut: CUT.boot });
+        P(profile(8, [[0, 0.145, 0.295, 0.045], [0.043, 0.148, 0.30, 0.045],
+          [0.09, 0.139, 0.27, 0.045], [0.125, 0.134, 0.16], [0.21, 0.145, 0.15]]), sh, S.shoe, s * HX, 0, 0, { cut: CUT.boot });
         P(ball(0.043, q), fa, S.skin, s * SX, EY - 0.32, 0.005, { s: [0.82, 1.48, 0.93] });
         P(ball(0.018, { ws: 5, hs: 3 }), fa, S.skin, s * (SX - 0.024), EY - 0.31, 0.029, { s: [1, 1.6, 1], fine: true });
         continue;
@@ -300,7 +303,8 @@ export const MODULES = {
   }],
   helmet: ['head', (P, q) => { // courier: smoked visor, a small lit tail light
     P(ball(0.126, q), B.head, S.gear, 0, 1.676, -0.012, { s: [1, 0.9, 1.1] });
-    P(slab(0.18, 0.18, 0.045, 0.035), B.head, S.accent, 0, 1.645, 0.105);
+    if (q.blocks) P(slab(0.17, 0.19, 0.052, 0.037), B.head, S.accent, 0, 1.642, 0.114, { cut: CUT.lens });
+    else P(slab(0.18, 0.18, 0.045, 0.035), B.head, S.accent, 0, 1.645, 0.105);
     P(slab(0.045, 0.045, 0.02, 0.02), B.head, S.glow, 0, 1.7, -0.142, { fine: true });
   }],
   hardhat: ['head', (P, q) => {
@@ -309,6 +313,11 @@ export const MODULES = {
     P(slab(0.27, 0.27, 0.016, 0.3), B.head, S.accent, 0, 1.69, 0.01);
   }],
   patrolHelmet: ['head', (P, q) => {
+    if (q.blocks) {
+      P(slab(0.21, 0.18, 0.08, 0.22), B.head, S.gear, 0, 1.715, -0.008);
+      P(slab(0.18, 0.18, 0.019, 0.035), B.head, S.glow, 0, 1.648, 0.103);
+      return;
+    }
     P(ball(0.128, q), B.head, S.gear, 0, 1.675, -0.012, { s: [1, 0.92, 1.1] });
     P(slab(0.19, 0.19, 0.045, 0.035), B.head, S.glow, 0, 1.648, 0.108);
   }],
@@ -323,12 +332,19 @@ export const MODULES = {
     P(slab(0.16, 0.16, 0.02, 0.01), B.torso, S.glow, 0, 1.36, -0.315, { fine: true });
   }],
   messenger: ['extra', (P, q) => {
+    if (q.blocks) {
+      P(slab(0.21, 0.23, 0.175, 0.095), B.pelvis, S.gear, 0.092, 0.93, 0.158, { rz: 0.14, cut: CUT.pack });
+      return;
+    }
     P(slab(0.3, 0.3, 0.24, 0.09), B.pelvis, S.gear, 0.06, 0.93, -0.17);
-    if (!q.blocks) P(slab(0.05, 0.05, 0.64, 0.02), B.torso, S.gear, 0, 1.24, 0.127, { rz: 0.72 });
+    P(slab(0.05, 0.05, 0.64, 0.02), B.torso, S.gear, 0, 1.24, 0.127, { rz: 0.72 });
   }],
-  mask: ['extra', (P) => P(slab(0.13, 0.12, 0.075, 0.06, 0.05), B.head, S.gear, 0, 1.588, 0.086)],
+  mask: ['extra', (P, q) => P(slab(0.13, 0.12, 0.075, 0.06, 0.05), B.head, S.gear, 0, 1.588, q.blocks ? 0.098 : 0.086)],
   visor: ['extra', (P) => P(slab(0.19, 0.19, 0.028, 0.04), B.head, S.glow, 0, 1.655, 0.094)],
-  earpiece: ['extra', (P) => P(slab(0.015, 0.015, 0.035, 0.025), B.head, S.glow, 0.096, 1.64, 0.01, { fine: true })],
+  earpiece: ['extra', (P, q) => {
+    if (q.blocks) P(slab(0.017, 0.017, 0.027, 0.056), B.head, S.glow, 0.093, 1.64, 0.042, { fine: true });
+    else P(slab(0.015, 0.015, 0.035, 0.025), B.head, S.glow, 0.096, 1.64, 0.01, { fine: true });
+  }],
   cyberarm: ['extra', (P, q) => { // the left arm replaced: steel segments with lit seams
     if (q.blocks) {
       P(tube(0.066, 0.058, 0.31, q.n), B.uarmL, S.gear, SX, SY + 0.03, 0, { cut: CUT.metal });
@@ -351,7 +367,7 @@ const LODS = [{ n: 7, ws: 9, hs: 6, fine: true }, { n: 5, ws: 6, hs: 4, fine: fa
 const VERTEX_HEAD = /* glsl */ `
 uniform highp sampler2D uPeople; uniform float uTime, uFar; uniform vec3 uCols[${COLOURS.length}];
 attribute float aPerson, aBone, aSlot, aCut;
-varying vec3 vCol; varying vec3 vEmit; varying float vFinish; varying vec4 vPattern; varying vec3 vAccent, vGear; varying vec4 vTrim;
+varying vec3 vCol; varying vec3 vEmit; varying float vFinish; varying vec4 vPattern; varying vec3 vAccent, vGear; varying vec4 vTrim; varying vec2 vKit;
 vec3 rx(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c); }
 vec3 ry(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c); }
 vec3 rz(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(v.x * c - v.y * s, v.x * s + v.y * c, v.z); }
@@ -366,7 +382,7 @@ const POSE = /* glsl */ `
   float outfit = fract(seed * 37.0), hair = fract(seed * 23.0);
   bool wrap = woman && p4.x < 2.0 && outfit < 0.36;
   int cut = int(aCut);
-  bool garment = cut >= ${CUT.jacket};
+  bool garment = cut >= ${CUT.jacket} && cut <= ${CUT.armor};
   bool showPart = cut == 0 || cut >= ${CUT.sleeve} ||
     (cut == ${CUT.bun} && woman && hair < 0.33) ||
     (cut == ${CUT.tie} && woman && hair >= 0.33 && hair < 0.67) ||
@@ -438,6 +454,12 @@ const POSE = /* glsl */ `
     P.x += (P.x - side * ${HX}) * 0.18;
     P.z *= 1.2;
   }
+  // Lift the front bag clear of the lap when sitting or ducking into a taxi.
+  if (cut == ${CUT.pack} && b == 0) {
+    P.y += 0.18 * max(sit, crouch);
+    P.z += 0.065 * max(sit, crouch);
+  }
+  if (cut == ${CUT.boot} && P.y > 0.12) P.y += (P.y - 0.12) * (fract(seed * 43.0) - 0.5);
   if (garment && b >= 11 && wrap) {
     P.x *= 1.15;
     P.y = 0.575;
@@ -489,79 +511,97 @@ const POSE = /* glsl */ `
   float A = p3.x, Bc = p3.y, C = p3.z;
   int iTop = int(mod(A, 64.0)), iBot = int(A / 64.0), iAcc = int(mod(Bc, 64.0)), iSkin = int(Bc / 64.0);
   int iHair = int(mod(C, 64.0)), iGear = int(mod(floor(C / 64.0), 64.0)), iGlow = int(C / 4096.0);
-  vCol = sl == 0 ? uCols[iSkin] : sl == 1 ? uCols[iTop] : sl == 2 ? uCols[iBot] : sl == 3 ? uCols[${colour('clothBlack')}]
+  vCol = sl == 0 ? uCols[iSkin] : sl == 1 ? uCols[iTop] : sl == 2 ? uCols[iBot] : sl == 3 ? uCols[styled ? ${colour('clothObsidian')} : ${colour('clothBlack')}]
     : sl == 4 ? uCols[iAcc] : sl == 5 ? uCols[iHair] : sl == 6 ? uCols[iGear] : sl == 9 ? uCols[${colour('reflective')}] : vec3(0.02);
   // Stable per-person finish and piping, independent of devices and their lights.
-  float finish = fract(seed * 17.0), piping = fract(seed * 29.0);
+  float finish = fract(seed * 17.0), light = styled ? fract(p4.w) : p4.w;
   // Rest-space coordinates keep the painted details attached through bends.
   bool cropped = woman && outfit < 0.8;
   vPattern = vec4(position, garment && cropped ? -aCut : aCut);
   if (garment) vPattern.x = fittedX;
-  vAccent = uCols[iAcc] * (iAcc == ${colour('workOrange')} ? 0.52 : 1.0);
+  vKit = vec2(floor(p4.w), fract(seed * 13.0));
+  if (cut == ${CUT.lens}) vCol = uCols[${colour('clothObsidian')}];
+  vAccent = uCols[iAcc];
   vGear = uCols[iGear];
-  vTrim.rgb = piping < 0.29 ? uCols[${colour('coreScarlet')}] : piping < 0.4 ? uCols[${colour('agedAmber')}]
-    : piping < 0.45 ? uCols[${colour('coldCyan')}] : uCols[iBot];
-  vTrim.a = piping < 0.45 ? 0.74 : 0.12;
+  vTrim = vec4(light > 0.0 ? uCols[iGlow] : vGear, light);
   vFinish = 0.78;
   if (styled && (sl == 1 || sl == 4)) {
-    vFinish = sl == 1 && iTop == ${colour('clothLeather')} ? 0.49 :
-      (finish < 0.55 ? 0.88 : finish < 0.88 ? 0.54 : 0.37);
-    if (sl == 4) vFinish = 0.66;
-    if (iTop == ${colour('workYellow')} || sl == 4 && iAcc == ${colour('workOrange')}) vCol *= 0.52;
+    vFinish = mod(vKit.x, 8.0) == ${ROLE.wealthy}.0 ? 0.36 : finish < 0.63 ? 0.86 : 0.52;
   }
   // A little of the street's light bounced back off them (the lamps and shopfronts are not real lights), so
   // dark clothes still read as people at night; lit parts glow.
-  vEmit = sl == 7 ? uCols[iGlow] * p4.w * 1.6 : sl == 8 ? uCols[${colour('coldCyan')}] * dev * 0.9
+  vEmit = sl == 7 ? uCols[iGlow] * light * (styled ? 0.74 : 1.6) : sl == 8 ? uCols[styled ? iGlow : ${colour('coldCyan')}] * dev * 0.9
     : sl == 9 ? uCols[${colour('reflective')}] * 0.14 : vCol * 0.22;
   // Let the dyed fabric carry the bounced light. A constant white lift
   // overwhelms the blue and red channels of dark cloth at street distance.
+  if (styled && sl >= 1 && sl <= 6 && sl != 5) {
+    // Cool bounce on upward-facing cloth, leaving the crimson key light intact.
+    vEmit += uCols[${colour('clothSteelBlue')}] * (0.045 + 0.105 * max(0.0, N.y));
+  }
   if (sl == 10) {
     vCol = vTrim.rgb;
     vEmit = vCol * vTrim.a;
-  } else if (styled && (sl == 1 || sl == 4)) vEmit += vCol * (sl == 1 ? 0.82 : 1.06);
-  else if (styled && sl == 6) vEmit += vCol * 0.54;
+  } else if (styled && (sl == 1 || sl == 4)) vEmit += vCol * (sl == 1 ? 0.72 : 0.62);
+  else if (styled && sl == 6) vEmit += vCol * 0.46;
   else if (sl == 1 || sl == 6) vEmit += vCol * 1.4 + uCols[${colour('reflective')}] * 0.045;
   else if (sl >= 7) vEmit *= 2.0;`;
 
 // No second surface for a band, strap or plate. Each region changes the
 // standard material's dye, bounce and roughness on the same face.
-const reflective = new THREE.Color(palette.reflective).toArray().join(', ');
+const titanium = new THREE.Color(palette.clothTitanium).toArray().join(', ');
 const PAINT = /* glsl */ `
   totalEmissiveRadiance = vEmit;
-  int pattern = int(abs(vPattern.w) + 0.5);
+  int pattern = int(abs(vPattern.w) + 0.5), role = int(mod(vKit.x, 8.0));
   float x = vPattern.x, y = vPattern.y, z = vPattern.z;
-  bool front = z > 0.09;
+  bool front = z > 0.09, bag = vKit.x >= 8.0;
+  bool staff = role == ${ROLE.corporate}, crew = role == ${ROLE.industrial};
+  bool formal = role == ${ROLE.wealthy}, patrol = role == ${ROLE.security};
+  const int PANEL = 1, LIGHT = 2, HARDWARE = 3, METAL = 4;
   int region = 0;
-  if (pattern >= ${CUT.jacket}) {
-    if (y > 1.355) region = 1;
-    else if (y > 1.343) region = 2;
-    if (abs(y - 0.984) < 0.016) region = 3;
-    if (pattern != ${CUT.corpcoat} && front && abs(x) < 0.0035 && y > 1.0) region = 3;
-    if (vPattern.w < 0.0) {
-      if (abs(y - 1.24) < 0.018 && abs(x) > 0.025) region = 1;
-    } else if (front && abs(x + 0.68 * (y - 1.25)) < 0.022) region = 3;
-    if (pattern == ${CUT.workwear} && (abs(y - 1.12) < 0.016 || abs(y - 1.29) < 0.016)) region = 4;
-    if (pattern == ${CUT.armor} && front && y > 1.15 && abs(x) < 0.16) {
-      region = abs(y - 1.33) < 0.009 ? 2 : 3;
+  if (pattern == ${CUT.lens}) {
+    if (abs(y - 1.648) < 0.005) region = LIGHT;
+  } else if (pattern >= ${CUT.jacket}) {
+    float seam = formal ? 0.07 : staff ? -0.038 : 0.0;
+    float shoulder = y - 1.363 - (staff || patrol ? 0.0 : x * (vKit.y < 0.5 ? 0.19 : -0.22));
+    if (shoulder > 0.0) region = PANEL;
+    if (abs(shoulder) < 0.013) region = LIGHT;
+    if (front && abs(x - seam) < 0.005 && y > 1.0) region = HARDWARE;
+    if (vPattern.w < 0.0 && y > 1.20 && y < 1.235 && x < 0.08) region = PANEL;
+    if (abs(y - 0.987) < (crew ? 0.022 : 0.012)) {
+      region = front && abs(x) < 0.034 ? METAL : HARDWARE;
     }
-    if (pattern == ${CUT.corpcoat} && front && abs(x - 0.045) < 0.006) region = 2;
-    if (pattern == ${CUT.suit} && front && y > 1.12 && abs(abs(x) - 0.28 * (y - 1.12)) < 0.014) region = 1;
+    if (crew && (abs(y - 1.13) < 0.016 || abs(y - 1.29) < 0.014)) region = METAL;
+    if (patrol && y > 1.27 && y < 1.31) region = LIGHT;
+    if (staff && front && abs(abs(x) - 0.29 * (y - 1.12)) < 0.014 && y > 1.12) region = PANEL;
+    if (formal && front && abs(x - seam) < 0.008) region = LIGHT;
+    if (front && bag && abs(x + 0.59 * (y - 1.22)) < 0.022) region = HARDWARE;
+    // Inset ID with a single illuminated corner. No lettering.
+    if (front && (staff || crew || patrol) && abs(x - 0.106) < 0.036 && abs(y - 1.285) < 0.026)
+      region = x > 0.119 || y > 1.301 ? LIGHT : HARDWARE;
   } else if (pattern == ${CUT.sleeve}) {
-    if (y > 1.30) region = 1;
-    if (abs(y - 0.90) < 0.009) region = 2;
+    if (y > 1.32) region = PANEL;
+    if (y > 1.414 && abs(x) > 0.226) region = HARDWARE;
+    if (abs(y - 0.90) < 0.016 || abs(y - 1.31) < 0.011) region = LIGHT;
+    if (crew && abs(y - 1.01) < 0.025) region = METAL;
   } else if (pattern == ${CUT.trouser}) {
-    if (abs(y - 0.455) < 0.042 && z > 0.032) region = 3;
+    if (abs(y - 0.46) < 0.042 && z > 0.037) region = HARDWARE;
+    if (abs(x) > 0.14 && abs(y - 0.46) < 0.012) region = LIGHT;
+    if (abs(x) > 0.14 && abs(z) < 0.011 && y > 0.34 && y < 0.88) region = LIGHT;
+    if (crew && abs(y - 0.32) < 0.018) region = METAL;
   } else if (pattern == ${CUT.boot}) {
-    if (y < 0.021 || abs(y - 0.173) < 0.012) region = 1;
+    if (y > 0.15) region = PANEL;
+    if (abs(y - 0.09) < 0.012) region = LIGHT;
   } else if (pattern == ${CUT.pack}) {
-    if (abs(y - 1.11) < 0.018) region = 4;
-    if (abs(y - 1.34) < 0.01 && abs(x) < 0.08) region = 2;
-  } else if (pattern == ${CUT.metal} && abs(y - 1.12) < 0.02) region = 2;
+    if (abs(y - 1.11) < 0.025 || abs(y - 0.97) < 0.023) region = PANEL;
+    if (abs(y - 1.34) < 0.012 || abs(y - 0.935) < 0.009) region = LIGHT;
+  } else if (pattern == ${CUT.metal} && abs(y - 1.12) < 0.02) region = LIGHT;
+  if (region == LIGHT && vTrim.a == 0.0) region = HARDWARE;
   if (region != 0) {
-    diffuseColor.rgb = region == 1 ? vAccent : region == 2 ? vTrim.rgb : region == 3 ? vGear : vec3(${reflective});
-    totalEmissiveRadiance = diffuseColor.rgb * (region == 1 ? 1.28 : region == 2 ? vTrim.a : region == 4 ? 0.28 : 0.76);
-    roughnessFactor = region == 1 ? 0.66 : region == 3 ? 0.49 : 0.37;
+    diffuseColor.rgb = region == PANEL ? vAccent : region == LIGHT ? vTrim.rgb : region == HARDWARE ? vGear : vec3(${titanium});
+    totalEmissiveRadiance = diffuseColor.rgb * (region == PANEL ? 0.82 : region == LIGHT ? vTrim.a : region == METAL ? 0.18 : 0.54);
+    roughnessFactor = region == PANEL ? 0.66 : region == HARDWARE ? 0.49 : 0.37;
   }`;
+
 
 // One material for every module and level: a standard lit surface, posed and coloured by the shader above.
 function material(data, time, far) {
@@ -574,7 +614,7 @@ function material(data, time, far) {
       .replace('#include <beginnormal_vertex>', POSE)
       .replace('#include <begin_vertex>', 'vec3 transformed = pedP;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCol; varying vec3 vEmit; varying float vFinish; varying vec4 vPattern; varying vec3 vAccent, vGear; varying vec4 vTrim;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCol; varying vec3 vEmit; varying float vFinish; varying vec4 vPattern; varying vec3 vAccent, vGear; varying vec4 vTrim; varying vec2 vKit;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = vFinish;')
       .replace('#include <color_fragment>', 'diffuseColor.rgb = vCol;')
       .replace('#include <emissivemap_fragment>', PAINT);
