@@ -55,6 +55,10 @@ function build(def, q) {
     parts.push(geo);
   };
   def(P, q);
+  if (q.style && q.fine && (def === MODULES.hairShort[1] || def === MODULES.hairLong[1])) {
+    P(profile(10, [[1.61, 0.16, 0.094, -0.065], [1.69, 0.222, 0.223, -0.012],
+      [1.765, 0.163, 0.175, 0.012]]), B.head, S.hair, 0, 0, 0);
+  }
   return parts.length ? mergeGeometries(parts) : null;
 }
 
@@ -62,15 +66,66 @@ function build(def, q) {
 const SIDES = [[1, B.thighL, B.shinL, B.uarmL, B.farmL, B.skirtL], [-1, B.thighR, B.shinR, B.uarmR, B.farmR, B.skirtR]];
 const sleeves = (P, q, r, slot = S.top) => {
   for (const [s, , , ua, fa] of SIDES) {
-    P(tube(r, r * 0.88, 0.31, q.n), ua, slot, s * SX, SY + 0.03, 0);
-    P(tube(r * 0.86, r * 0.72, 0.27, q.n), fa, slot, s * SX, EY + 0.01, 0);
+    if (q.style) {
+      P(tube(r * 1.17, r * 1.16, 0.055, 8), ua, q.style === 'b' ? S.strip : S.accent, s * SX, 1.33, 0);
+    }
+    P(limb(q, r, r * 0.88, 0.31), ua, slot, s * SX, SY + 0.03, 0);
+    P(limb(q, r * 0.86, r * 0.72, 0.27), fa, slot, s * SX, EY + 0.01, 0);
   }
 };
-const torso = (P, w0, w1, d0, d1, slot = S.top) => P(slab(w0, w1, 0.52, d0, d1), B.torso, slot, 0, WY - 0.02 + 0.26, 0);
-const belt = (P, slot = S.accent) => P(slab(0.335, 0.335, 0.045, 0.225), B.pelvis, slot, 0, 0.97, 0, { fine: true });
-const skirt = (P, len, flare, slot = S.top, only = 0) => {
+// Closed elliptical sections [height, width, depth, forward offset]. The same
+// bone drives every ring, including each independently swinging coat panel.
+function profile(n, rings) {
+  const xyz = [], indices = [];
+  rings.forEach(([y, w, d, z = 0], j) => {
+    for (let i = 0; i < n; i++) {
+      const a = 2 * Math.PI * i / n;
+      xyz.push(w * Math.sin(a) / 2, y, z + d * Math.cos(a) / 2);
+      const k = j * n + i, next = j * n + (i + 1) % n;
+      if (j) indices.push(k - n, next - n, k, k, next - n, next);
+    }
+  });
+  const t = (rings.length - 1) * n;
+  for (let i = 1; i < n - 1; i++) indices.push(0, i + 1, i, t, t + i, t + i + 1);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+  g.setIndex(indices);
+  return g;
+}
+
+function limb(q, r, end, length) {
+  if (!q.style || !q.fine) return tube(r, end, length, q.n);
+  return profile(8, [[-length, end * 1.8, end * 1.9], [-length * 0.38, r * 2, r * 2.18],
+    [-0.045, r * 2.08, r * 2.1], [0, r * 1.45, r * 1.5]]);
+}
+
+function torso(P, q, w0, w1, d0, d1) {
+  const shell = q.style && q.n > 4 ? profile(q.fine ? 10 : 6, [
+    [0.97, w0 * 1.1, d0 * 1.1], [1.09, w0, d0], [1.34, w1, d1, 0.008],
+    [1.44, w1 * 1.09, d1], [1.5, 0.27, 0.2],
+  ]) : slab(w0, w1, 0.52, d0, d1).translate(0, 1.24, 0);
+  P(shell, B.torso, S.top, 0, 0, 0);
+  if (!q.style) return;
+  // A fitted collar versus a broad, layered storm cape with a luminous edge.
+  if (q.style === 'b') {
+    P(profile(8, [[1.33, 0.65, 0.39, -0.008], [1.46, 0.62, 0.37], [1.56, 0.28, 0.23]]),
+      B.torso, S.gear, 0, 0, 0);
+    P(tube(0.327, 0.331, 0.038, 8), B.torso, S.glow, 0, 1.36, -0.008, { s: [1, 1, 0.61] });
+  } else {
+    P(tube(0.19, 0.21, 0.082, 8), B.torso, S.accent, 0, 1.535, 0, { s: [1, 1, 0.77] });
+  }
+}
+
+const belt = (P, q) => {
+  const band = q.style ? profile(10, [[-0.025, 0.41, 0.3], [0.025, 0.41, 0.3]]) : slab(0.335, 0.335, 0.045, 0.225);
+  P(band, B.pelvis, S.accent, 0, 0.97, 0, { fine: true });
+};
+const skirt = (P, q, len, flare, slot = S.top, only = 0) => {
   for (const [s, , , , , sk] of SIDES) if (!only || only === s) {
-    P(slab(0.165 + flare, 0.165, len, 0.25 + flare, 0.24), sk, slot, s * 0.085, 0.96 - len / 2, 0);
+    const panel = q.style && q.n > 4 ? profile(8, [
+      [-len / 2, 0.21 + flare, 0.31 + flare, -0.035], [0, 0.21, 0.29], [len / 2, 0.19, 0.26],
+    ]) : slab(0.165 + flare, 0.165, len, 0.25 + flare, 0.24);
+    P(panel, sk, slot, s * 0.085, 0.96 - len / 2, 0);
   }
 };
 
@@ -78,48 +133,63 @@ const skirt = (P, len, flare, slot = S.top, only = 0) => {
 export const MODULES = {
   body: ['body', (P, q) => {
     for (const [s, th, sh, , fa] of SIDES) {
-      P(tube(0.08, 0.062, 0.44, q.n), th, S.bottom, s * HX, HY + 0.02, 0);
-      P(tube(0.06, 0.046, 0.43, q.n), sh, S.bottom, s * HX, KY + 0.01, 0);
+      P(limb(q, 0.08, 0.062, 0.44), th, S.bottom, s * HX, HY + 0.02, 0);
+      P(limb(q, 0.06, 0.046, 0.43), sh, S.bottom, s * HX, KY + 0.01, 0);
+      if (q.style && q.n > 4) {
+        P(profile(8, [[0, 0.118, 0.28, 0.043], [0.055, 0.13, 0.29, 0.045],
+          [0.108, 0.102, 0.15], [0.15, 0.094, 0.11]]), sh, S.shoe, s * HX, 0, 0);
+        P(profile(8, [[0.008, 0.121, 0.285], [0.026, 0.13, 0.297]]), sh, S.accent, s * HX, 0, 0.044);
+        P(ball(0.043, q), fa, S.skin, s * SX, EY - 0.32, 0.005, { s: [0.82, 1.48, 0.93] });
+        P(ball(0.018, q), fa, S.skin, s * (SX - 0.024), EY - 0.31, 0.029, { s: [1, 1.6, 1], fine: true });
+        continue;
+      }
       P(slab(0.105, 0.09, 0.085, 0.27, 0.2), sh, S.shoe, s * HX, 0.043, 0.04);
       P(slab(0.07, 0.06, 0.1, 0.035, 0.03), fa, S.skin, s * SX, EY - 0.32, 0.005);
     }
     P(slab(0.32, 0.31, 0.2, 0.21), B.pelvis, S.bottom, 0, 0.94, 0);
     P(tube(0.047, 0.052, 0.13, q.n), B.head, S.skin, 0, 1.58, 0);
-    P(ball(0.1, q), B.head, S.skin, 0, 1.635, 0.005, { s: [0.9, 1.12, 1] });
+    if (q.style && q.fine) {
+      P(profile(12, [[1.526, 0.09, 0.1, 0.032], [1.56, 0.153, 0.16, 0.02],
+        [1.63, 0.19, 0.202], [1.697, 0.185, 0.19], [1.737, 0.115, 0.135]]), B.head, S.skin, 0, 0, 0);
+      for (const s of [-1, 1]) {
+        P(ball(0.019, q), B.head, S.skin, s * 0.091, 1.614, 0, { s: [0.68, 1.54, 1] });
+        P(slab(0.033, 0.03, 0.009, 0.01), B.head, S.hair, s * 0.039, 1.646, 0.092);
+      }
+    } else P(ball(0.1, q), B.head, S.skin, 0, 1.635, 0.005, { s: [0.9, 1.12, 1] });
     P(slab(0.028, 0.026, 0.045, 0.03), B.head, S.skin, 0, 1.625, 0.1, { fine: true }); // nose
     P(slab(0.066, 0.066, 0.13, 0.013), B.farmR, S.screen, -SX, EY - 0.34, 0.045); // phone, shown only in use
   }],
   // Tops.
   jacket: ['top', (P, q) => {
-    torso(P, 0.34, 0.42, 0.23, 0.25);
+    torso(P, q, 0.34, 0.42, 0.23, 0.25);
     P(slab(0.27, 0.25, 0.075, 0.19, 0.17), B.torso, S.top, 0, 1.5, -0.005);
     P(slab(0.36, 0.35, 0.06, 0.25, 0.25), B.torso, S.top, 0, 0.99, 0, { fine: true }); // hem band
     sleeves(P, q, 0.06);
-    belt(P);
+    belt(P, q);
   }],
   hoodie: ['top', (P, q) => {
-    torso(P, 0.35, 0.41, 0.24, 0.26);
+    torso(P, q, 0.35, 0.41, 0.24, 0.26);
     P(slab(0.25, 0.29, 0.15, 0.1, 0.12), B.torso, S.top, 0, 1.47, -0.13); // the hood, down
     P(slab(0.21, 0.2, 0.11, 0.02), B.torso, S.accent, 0, 1.08, 0.13, { fine: true }); // front pocket
     sleeves(P, q, 0.064);
   }],
   longcoat: ['top', (P, q) => {
-    torso(P, 0.35, 0.42, 0.24, 0.26);
+    torso(P, q, 0.35, 0.42, 0.24, 0.26);
     P(slab(0.31, 0.29, 0.11, 0.21, 0.2), B.torso, S.top, 0, 1.5, -0.01); // turned-up collar
-    skirt(P, 0.52, 0.04);
+    skirt(P, q, 0.52, 0.04);
     sleeves(P, q, 0.062);
-    belt(P);
+    belt(P, q);
   }],
   corpcoat: ['top', (P, q) => {
-    torso(P, 0.34, 0.43, 0.23, 0.25);
+    torso(P, q, 0.34, 0.43, 0.23, 0.25);
     P(slab(0.2, 0.22, 0.17, 0.17, 0.18), B.torso, S.top, 0, 1.53, -0.005); // high collar
     for (const s of [1, -1]) P(slab(0.13, 0.11, 0.05, 0.15, 0.14), B.torso, S.top, s * 0.19, 1.48, 0); // squared shoulders
     P(slab(0.012, 0.012, 0.4, 0.012), B.torso, S.glow, 0.045, 1.2, 0.128); // a thin lit seam down the placket
-    skirt(P, 0.56, 0.015);
+    skirt(P, q, 0.56, 0.015);
     sleeves(P, q, 0.058);
   }],
   suit: ['top', (P, q) => {
-    torso(P, 0.33, 0.45, 0.22, 0.24);
+    torso(P, q, 0.33, 0.45, 0.22, 0.24);
     P(slab(0.21, 0.21, 0.1, 0.17, 0.17), B.torso, S.accent, 0, 1.52, 0); // band collar
     for (const s of [1, -1]) P(slab(0.03, 0.03, 0.32, 0.01), B.torso, S.accent, s * 0.06, 1.28, 0.118, { rz: s * 0.25, fine: true }); // lapels
     P(slab(0.02, 0.02, 0.02, 0.01), B.torso, S.glow, 0.11, 1.38, 0.122, { fine: true }); // a small lit pin
@@ -127,7 +197,7 @@ export const MODULES = {
     sleeves(P, q, 0.057);
   }],
   workwear: ['top', (P, q) => {
-    torso(P, 0.36, 0.43, 0.25, 0.27);
+    torso(P, q, 0.36, 0.43, 0.25, 0.27);
     for (const y of [1.12, 1.3]) P(slab(0.37, 0.4, 0.035, 0.26, 0.265), B.torso, S.strip, 0, y, 0); // reflective bands
     P(slab(0.36, 0.36, 0.07, 0.25), B.pelvis, S.gear, 0, 0.97, 0); // tool belt
     for (const s of [1, -1]) P(slab(0.07, 0.07, 0.1, 0.07), B.pelvis, S.gear, s * 0.17, 0.92, 0.06, { fine: true }); // pouches
@@ -135,15 +205,15 @@ export const MODULES = {
     sleeves(P, q, 0.064);
   }],
   street: ['top', (P, q) => { // asymmetric: one long panel down the left side, a patch on the right shoulder
-    torso(P, 0.34, 0.41, 0.23, 0.25);
-    skirt(P, 0.38, 0.02, S.top, 1);
+    torso(P, q, 0.34, 0.41, 0.23, 0.25);
+    skirt(P, q, 0.38, 0.02, S.top, 1);
     P(slab(0.1, 0.1, 0.12, 0.14), B.torso, S.accent, -0.17, 1.38, 0, { fine: true });
     P(slab(0.3, 0.27, 0.07, 0.2, 0.18), B.torso, S.accent, 0, 1.5, -0.01);
     sleeves(P, q, 0.062);
     P(tube(0.066, 0.064, 0.05, q.n), B.farmR, S.accent, -SX, EY - 0.1, 0, { fine: true }); // a band on one sleeve
   }],
   armor: ['top', (P, q) => { // security patrol: dark uniform, plates, a lit strip across the chest
-    torso(P, 0.37, 0.45, 0.26, 0.28);
+    torso(P, q, 0.37, 0.45, 0.26, 0.28);
     P(slab(0.3, 0.34, 0.26, 0.06), B.torso, S.gear, 0, 1.27, 0.13);
     P(slab(0.3, 0.3, 0.02, 0.01), B.torso, S.glow, 0, 1.34, 0.163);
     for (const s of [1, -1]) P(slab(0.15, 0.13, 0.07, 0.17, 0.15), B.torso, S.gear, s * 0.21, 1.46, 0);
@@ -181,7 +251,18 @@ export const MODULES = {
     P(slab(0.19, 0.19, 0.045, 0.035), B.head, S.glow, 0, 1.648, 0.108);
   }],
   // Extras.
-  backpack: ['extra', (P) => { // delivery box with a reflective band and a status light
+  backpack: ['extra', (P, q) => { // delivery box with a reflective band and a status light
+    if (q.style && q.n > 4) {
+      const w = q.style === 'b' ? 0.39 : 0.325;
+      P(profile(10, [[1, 0.24, 0.16], [1.07, w, 0.22], [1.35, w, 0.22], [1.43, 0.23, 0.16]]),
+        B.torso, S.gear, 0, 0, -0.216);
+      P(profile(10, [[1.095, w + 0.01, 0.23], [1.13, w + 0.01, 0.23]]), B.torso, S.strip, 0, 0, -0.216);
+      for (const s of [-1, 1]) {
+        P(slab(0.046, 0.046, 0.21, 0.032), B.torso, S.accent, s * 0.09, 1.24, -0.3);
+        P(slab(0.022, 0.022, 0.12, 0.014), B.torso, S.glow, s * 0.09, 1.26, -0.319);
+      }
+      return;
+    }
     P(slab(0.32, 0.3, 0.42, 0.2, 0.17), B.torso, S.gear, 0, 1.2, -0.22);
     P(slab(0.33, 0.33, 0.035, 0.21), B.torso, S.strip, 0, 1.1, -0.22);
     P(slab(0.16, 0.16, 0.02, 0.01), B.torso, S.glow, 0, 1.36, -0.315, { fine: true });
@@ -339,7 +420,10 @@ export function figures(capacity) {
   const data = new THREE.DataTexture(new Float32Array(TEXELS * 4 * capacity), TEXELS, capacity, THREE.RGBAFormat, THREE.FloatType);
   data.magFilter = data.minFilter = THREE.NearestFilter;
   const time = { value: 0 }, far = { value: 450 }, mat = material(data, time, far), group = new THREE.Group();
-  const meshes = NAMES.map((name) => LODS.map((q) => {
+  const preview = new URLSearchParams(globalThis.location?.search).get('fig');
+  const style = preview === 'a' || preview === 'b' ? preview : null;
+  const levels = LODS.map((q) => ({ ...q, style }));
+  const meshes = NAMES.map((name) => levels.map((q) => {
     const geo = build(MODULES[name][1], q);
     if (!geo) return null;
     const g = new THREE.InstancedBufferGeometry();
