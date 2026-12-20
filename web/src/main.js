@@ -62,7 +62,7 @@ const kit = await loadKit(renderer, [...ROOFTECH, ...HQ_MODELS, towerModel(landm
   ...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS, ...KIT_TREES, ...KIT_VEHICLES]);
 facadeClock(((snap.tick * 5) / 60) % 24, onFrame); // ticks are 5 minutes; room lights follow the hour
 facadePop(popTexture(snap, layout)); // and each block's residents
-const { edgeInfo, city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors, stages, gateRoad, expressway, release } = buildCity(kit, snap);
+const { edgeInfo, city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors, kiosks, stages, gateRoad, expressway, release } = buildCity(kit, snap);
 release(); // Only the merged city and placement data are needed from here on (040c).
 console.info(`landmarks: tower stage ${stages.tower}, headquarters stage ${stages.hq} (3 complete, 0 not drawn; ADR-0022)`);
 // Small building parts (balconies, rooftop plant, pipes) only near the camera: one group per sector.
@@ -87,7 +87,7 @@ scene.add(outskirts(kit, layout, edge, snap.seed, onFrame, stage.still));
 // People on the sidewalks, crossing with the cars' lights (P shows the crowd settings).
 scene.add(steam(food, warp, onFrame));
 if (hq) scene.add(hqEye(hq, camera, onFrame), hqFleet(kit, hq, onFrame, stage.still)); // IKARO's eye and hovercars
-scene.add(people({ snap, layout, warp, benches, lamps, food, hq, standing, visitors, clock: cars.userData.clock, camera, controls, onFrame, still: stage.still }));
+scene.add(people({ snap, layout, warp, benches, lamps, food, hq, standing, visitors, kiosks, clock: cars.userData.clock, camera, controls, onFrame, still: stage.still }));
 if (rail) scene.add(trains(kit, rail, onFrame));
 scene.add(stars(sky), ...moon(sky), ...horizon(sky, onFrame), ...cloudDeck(REACH * 6, onFrame), ...airships(kit, half, onFrame, stage.still));
 // ?rain=0..1 previews weather the snapshot does not have; ?rainspeed=, ?raincount=, ?rainstreak= tune it (atmosphere.js RAIN).

@@ -21,6 +21,7 @@
 // in the same places and a lower budget simply drops the last. Everyone is drawn by figures.js: three levels of
 // detail by distance, culled to the view, fading in and out by size beyond the crowd's distance.
 import * as THREE from 'three';
+import { streetBounds } from './street_bounds.js';
 import { buildingDoors } from './doors.js';
 import { css, ui } from './palette.js';
 import { insideRing, rng } from './geometry.js';
@@ -29,7 +30,7 @@ import { taxiStand, rampClear, walkLight, zebraUse } from './life.js';
 import { blockCuts, landCuts, plan, sidewalkCrossings } from './interchange.js';
 import { BLOCK, CARS, STREETS, TILE, WIDE } from './world.js';
 import { ZEBRA_W, hasZebra, kerbOf, zebraAt } from './streets.js';
-import { NAMES, TEXELS, colour, figures } from './figures.js';
+import { NAMES, TEXELS, ROLE, colour, figures } from './figures.js';
 import { ENTRANCE, HQ, entranceRise, siteFrame } from './headquarters.js';
 
 // Settings (the P panel): people per sector, the most alive at once, walking-speed spread, how often people stop
@@ -44,32 +45,17 @@ const zebraKey = ({ x, z, axis }) => `${Math.round(x)}|${Math.round(z)}|${axis}`
 // Who they are. share: of the whole city before district bias. Modules (figures.js) by weight; extras by chance.
 const ARCHETYPES = [
   { share: 0.5, speed: [1.22, 1.42], top: { jacket: 3, hoodie: 3, longcoat: 2, street: 0.6 },
-    head: { hairShort: 4, hairLong: 3, cap: 2, hood: 1.4 }, extra: { messenger: 0.25, backpack: 0.07, mask: 0.08 },
-    tops: ['clothCharcoal', 'clothGraphite', 'clothSlate', 'clothNavy', 'clothOlive', 'clothBrown', 'clothBlack', 'clothSand'],
-    bottoms: ['clothBlack', 'clothCharcoal', 'clothGraphite', 'clothNavy', 'clothOlive', 'clothBrown'],
-    accents: ['clothGraphite', 'clothSlate', 'clothBlack', 'clothSand', 'clothOxblood', 'clothTeal'],
-    gear: ['clothBlack', 'clothCharcoal', 'clothBrown', 'clothOlive'], glows: ['coldCyan'], glow: 0 },
+    head: { hairShort: 4, hairLong: 3, cap: 2, hood: 1.4 }, extra: { messenger: 0.25, backpack: 0.07, mask: 0.08 }, glow: 0 },
   { share: 0.2, speed: [1.32, 1.5], top: { corpcoat: 4, suit: 3, longcoat: 2 }, head: { hairShort: 5, hairLong: 3 },
-    extra: { earpiece: 0.5, messenger: 0.08 }, tops: ['clothBlack', 'clothCharcoal', 'clothNavy', 'clothBone', 'clothGraphite'],
-    bottoms: ['clothBlack', 'clothCharcoal', 'clothNavy'], accents: ['clothBlack', 'clothSlate', 'clothBone', 'clothOxblood'],
-    gear: ['clothBlack', 'gearSteel'], glows: ['coldCyan', 'glare', 'agedAmber'], glow: 0.5 },
+    extra: { earpiece: 0.5, messenger: 0.08 }, glow: 0.5 },
   { share: 0.15, speed: [1.62, 1.9], fast: true, top: { workwear: 3, jacket: 2, hoodie: 1 }, head: { helmet: 3, hardhat: 2, cap: 1.5 },
-    extra: { backpack: 0.6, mask: 0.08 }, tops: ['workOrange', 'clothOlive', 'clothGraphite', 'clothSlate', 'workYellow', 'clothNavy'],
-    bottoms: ['clothCharcoal', 'clothOlive', 'clothGraphite', 'clothNavy'], accents: ['workYellow', 'workOrange', 'clothBlack'],
-    gear: ['clothBlack', 'gearSteel', 'workOrange', 'clothCharcoal'], glows: ['agedAmber', 'coreScarlet'], glow: 0.6 },
+    extra: { backpack: 0.6, mask: 0.08 }, glow: 0.6 },
   { share: 0.1, speed: [1.08, 1.3], top: { street: 3, hoodie: 3, longcoat: 1.5, jacket: 1 }, head: { hood: 5, hairShort: 1, hairLong: 1, cap: 1 },
-    extra: { mask: 0.45, visor: 0.08, cyberarm: 0.1, messenger: 0.2 },
-    tops: ['clothBlack', 'clothCharcoal', 'clothBrown', 'clothOlive', 'clothRust', 'clothGraphite'],
-    bottoms: ['clothBlack', 'clothCharcoal', 'clothBrown', 'clothOlive'], accents: ['clothOxblood', 'clothTeal', 'clothRust', 'clothSand'],
-    gear: ['clothBlack', 'clothBrown', 'gearSteel'], glows: ['coreScarlet', 'coldCyan'], glow: 0.8 },
+    extra: { mask: 0.45, visor: 0.08, cyberarm: 0.1, messenger: 0.2 }, glow: 0.8 },
   // The rare ones: a security patrol, and the visibly augmented.
-  { share: 0.025, speed: [1.0, 1.15], patrol: true, top: { armor: 1 }, head: { patrolHelmet: 1 }, extra: {},
-    tops: ['clothBlack', 'clothNavy'], bottoms: ['clothBlack', 'clothNavy'], accents: ['clothBlack'], gear: ['gunmetal', 'gearSteel'],
-    glows: ['coreScarlet', 'coldCyan'], glow: 0.9 },
+  { share: 0.025, speed: [1.0, 1.15], patrol: true, top: { armor: 1 }, head: { patrolHelmet: 1 }, extra: {}, glow: 0.9 },
   { share: 0.025, speed: [1.2, 1.4], top: { corpcoat: 2, street: 2, longcoat: 1 }, head: { hairShort: 2, hairLong: 2, hood: 1 },
-    extra: { cyberarm: 0.8, visor: 0.45, earpiece: 0.3 }, tops: ['clothBlack', 'clothCharcoal', 'clothBone', 'clothTeal', 'clothOxblood'],
-    bottoms: ['clothBlack', 'clothCharcoal'], accents: ['clothTeal', 'clothOxblood', 'clothBone'], gear: ['gearSteel', 'gunmetal'],
-    glows: ['coldCyan', 'coreScarlet'], glow: 1 },
+    extra: { cyberarm: 0.8, visor: 0.45, earpiece: 0.3 }, glow: 1 },
 ];
 const SKINS = ['skinLight', 'skinFair', 'skinTan', 'skinBrown', 'skinDeep'];
 const HAIR = { hairBlack: 5, hairBrown: 4, hairAsh: 1, hairBleach: 0.6, hairRed: 0.4 };
@@ -87,6 +73,18 @@ function weighted(rand, table) {
 }
 
 // One person's look, from their own seed and their district's archetype weights.
+const BLACK = 'clothObsidian', GREY = 'clothGunmetal', BLUE = 'clothSteelBlue';
+const RED = 'clothCrimson', SILVER = 'clothTitanium';
+// One dark foundation, one large contrast block and one signal colour.
+const WARDROBE = {
+  [ROLE.civilian]: { panels: [BLUE, RED, BLUE, RED, SILVER], lights: ['cyberCyan', 'neonRed', 'badgeAmber', 'mutedViolet'] },
+  [ROLE.corporate]: { panels: [BLUE, SILVER, BLUE], lights: ['iceWhite', 'cyberCyan'] },
+  [ROLE.industrial]: { panels: [BLUE, RED, RED], lights: ['badgeAmber', 'iceWhite'] },
+  [ROLE.wealthy]: { panels: [RED, BLUE, SILVER], lights: ['mutedViolet', 'iceWhite'] },
+  [ROLE.security]: { panels: [BLUE], lights: ['neonRed'] },
+};
+const FOUNDATION = [BLACK, GREY], TROUSERS = [BLACK, GREY, BLACK];
+
 function dress(rand, weights) {
   const total = weights.reduce((a, b) => a + b, 0);
   let r = rand() * total, a = 0;
@@ -100,13 +98,21 @@ function dress(rand, weights) {
       mods.push(rand() < 0.45 ? 'backpack' : 'messenger');
     }
   }
-  const top = colour(!kind.patrol && rand() < 0.32
-    ? pick(rand, ['clothTeal', 'clothRust', 'clothOxblood', 'clothBone', 'clothSand']) : pick(rand, kind.tops)), bottom = colour(pick(rand, kind.bottoms)), accent = colour(pick(rand, kind.accents));
-  const skin = colour(pick(rand, SKINS)), hair = colour(weighted(rand, HAIR)), gear = colour(pick(rand, kind.gear));
-  const glow = colour(pick(rand, kind.glows));
+  // Reuse the same three picks and the original nonpatrol roll. Changing
+  // cloth must never reseed the next person or change a route.
+  const roll = kind.patrol ? 1 : rand();
+  // A wardrobe is independent of the job that drives visits and routing.
+  const role = a === 4 ? ROLE.security : a === 2 ? ROLE.industrial :
+    a === 5 || (a === 1 && roll < 0.24) ? ROLE.wealthy : a === 1 ? ROLE.corporate : ROLE.civilian;
+  const kit = WARDROBE[role];
+  const top = colour(pick(rand, FOUNDATION)), bottom = colour(pick(rand, TROUSERS));
+  const accent = colour(pick(rand, kit.panels));
+  const skin = colour(pick(rand, SKINS)), hair = colour(weighted(rand, HAIR));
+  const gear = colour(pick(rand, FOUNDATION));
+  const glow = colour(pick(rand, kit.lights));
   const [lo, hi] = kind.speed, spread = CROWD.speed;
   return {
-    mods: mods.map((m) => NAMES.indexOf(m)), kind: a, patrol: !!kind.patrol, fast: !!kind.fast,
+    role, mods: mods.map((m) => NAMES.indexOf(m)), kind: a, patrol: !!kind.patrol, fast: !!kind.fast,
     A: top + bottom * 64, B: accent + skin * 64, C: hair + gear * 64 + glow * 4096, glow: kind.glow * (0.6 + 0.4 * rand()),
     height: 0.88 + rand() * 0.23,
     build: 0.81 + rand() * 0.39, seed: rand(),
@@ -563,8 +569,9 @@ function seatsOf(benches, food, layout, net) {
   return out;
 }
 
-export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], visitors = [], clock, camera, controls, onFrame, still, observe }) {
+export function people({ snap, layout, warp, benches, lamps, food, hq, standing = [], visitors = [], kiosks = [], clock, camera, controls, onFrame, still, observe }) {
   const params = new URLSearchParams(globalThis.location?.search);
+  const bounds = streetBounds(snap, layout, food, kiosks);
   const demo = !still && params.has('lifedemo') && controls?.target;
   const net = network(layout), info = districts(snap, layout, net), { S, G, N, adj, dist, next } = net;
   // The headquarters (headquarters.js), if there is one: its frame (u across its front, w out from it), its paved
@@ -666,6 +673,17 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       if (!free.length || m?.seat?.taken) return null; // out of room, or a walker sat there first
       if (!m && !homeCorners(s).length) return null; // a sector with no open sidewalk (ADR-0021)
       const look = dress(rand, weights);
+      // No extra route RNG draws. The existing independent style seed picks a build.
+      look.woman = look.seed < 0.5;
+      const top = NAMES[look.mods[1]];
+      const tails = top === 'longcoat' || top === 'corpcoat' || top === 'street';
+      // Keep the gait fraction in the low part of the existing seed texel.
+      look.variant = look.seed + (tails ? 2 : 1);
+      // Integer flags and fractional brightness share the existing glow channel.
+      const bag = look.mods.includes(NAMES.indexOf('messenger'));
+      const lit = look.role !== ROLE.civilian || (look.seed * 29) % 1 < 0.58;
+      look.glow = look.role + (bag ? 8 : 0) + (lit ? 0.38 + look.glow * 0.26 : 0);
+      if (look.woman) look.height = 0.85 + (look.height - 0.88) * 0.94;
       const p = { id: free.pop(), look, home: s, rand, ux: 0, uz: 0, y: 0.18, heading: 0, phase: rand() * 6.28, walk: 0, v: 0,
         dev: 0, talk: 0, sit: 0, yaw: 0, pitch: 0, fwd: 0, recline: 0, cross: 0, tap: 0, pose: [0, 0, 0, 0], eat: 0, work: 0, lean: (rand() - 0.5) * 0.04, lat: 0, latV: 0, dirx: 0, dirz: 1,
         fade: still || frame === 1 ? 1 : 0, fadeTo: 1, mode: 'idle', act: 'stand', timer: 0, actTimer: 0, yawT: 0, pitchT: 0, talkT: 0,
@@ -676,7 +694,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         bucket: null, key: 0, bypass: null, bx: 0, bz: 0, passX: 0, passZ: 0, pass: 0,
         rx: 0, rz: 0, gx: NaN, gz: NaN, gy: 0, x: 0, z: 0,
         trip: null, ride: null, hail: 0, end: null, transfer: null, exitFace: null, lastStep: null,
-        static: false, dying: false, approach: false, bridge: false, entering: false, settled: false,
+        static: false, inCircle: false, showX: 0, showZ: 0, shoulder: 0, laneEdge: null, dying: false, approach: false, bridge: false, entering: false, settled: false,
         floor: undefined, start: null, wait: null, seat: null, partner: null, resume: false, groupSize: 1 };
       p.radius = halfWidth(p);
       p.retry = 1.5 * ((p.id * 37) % 100) / 100; // stagger the grid queries
@@ -690,12 +708,21 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         }
       } else startWalk(p, true, s.live.at(-1)?.[0]);
       if (!p.bridge) {
+        if (!slot.trip && !circle && p.static && !p.seat && p.floor === undefined && !occupied(p)) {
+          const spot = { x: p.ux, z: p.uz };
+          bounds.place(spot, p.radius + 0.055, (x, z) => paved(x, z) && !occupied(p, x, z));
+          p.showX = spot.x - p.ux;
+          p.showZ = spot.z - p.uz;
+        }
         if (!circle && occupied(p)) {
           if (p.seat?.taken === p) p.seat.taken = null;
           free.push(p.id);
           return null;
         }
-        if (!circle) index(p, p.ux, p.uz);
+        if (!circle) {
+          index(p, p.ux, p.uz);
+          bounds.reserve(p, p.ux, p.uz);
+        }
       }
       p.y = p.floor ?? ground(p.ux, p.uz);
       if (!circle) live.push(p);
@@ -706,12 +733,21 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       const leader = made[0];
       leader.groupSize = made.length;
       leader.radius = circle.radius + Math.max(...made.map(halfWidth));
-      if (occupied(leader, circle.x, circle.z)) {
+      // Keep the route reservation at the original coordinates. Taxi dispatch
+      // and route choice use this grid. Translate all rendered members equally.
+      const x = circle.x, z = circle.z;
+      if (occupied(leader, x, z) || !bounds.place(circle, leader.radius + 0.055, (u, v) => paved(u, v) && !occupied(leader, u, v))) {
         for (const p of made) free.push(p.id);
         return [];
       }
+      for (const p of made) {
+        p.inCircle = true;
+        p.showX = circle.x - x;
+        p.showZ = circle.z - z;
+      }
       live.push(...made);
-      index(leader, circle.x, circle.z);
+      index(leader, x, z);
+      bounds.reserve(leader, x, z);
     }
     if (made.length > 1 && made[0].mode === 'sit') made.forEach((p, i) => (p.partner = made[(i + 1) % made.length])); // a bench or table shared
     for (const p of made) if (p.static) {
@@ -732,6 +768,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     }
     p.fadeTo = 0;
     p.dying = true;
+    bounds.release(p);
     unindex(p);
     if (p.seat?.taken === p) p.seat.taken = null;
   };
@@ -1065,7 +1102,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         }
       }
       if (!trip.demo && (residentCount >= CROWD.max || occupied({ radius: 0.45 }, ...start))) continue;
-      const [p] = spawn(s, { seed: trip.seed++, n: 1, spot: {
+      const [p] = spawn(s, { trip: true, seed: trip.seed++, n: 1, spot: {
         members: [{ x: start[0], z: start[1], heading: 0 }], acts: ['stand'],
       } });
       if (!p) continue;
@@ -1481,6 +1518,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
   // A bypass must fit between the kerb and the building line. Ground alone
   // also reports raised land behind the sidewalk, so check the corridor.
   function room(x, z, radius) {
+    if (!bounds.clear(x, z, radius + 0.055, true)) return false;
     for (const l of layout.lines) {
       if (Math.min(Math.abs(x - l.c), Math.abs(z - l.c)) + radius <= l.w / 2) return paved(x, z);
     }
@@ -1493,7 +1531,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
     const moving = p.mode === 'walk', waiting = p.mode === 'wait';
     let obstacle = null, nearest = Infinity, target = 0, contact = null, clearance = Infinity;
     if (moving || waiting) {
-      let push = 0, near = 0;
+      let push = 0, near = 0, shoulder = 0;
       const exit = p.pts[p.k - 1];
       const crossing = moving && (p.pts[p.k]?.[3] || (exit?.[3] &&
         (p.ux - exit[0]) ** 2 + (p.uz - exit[1]) ** 2 < 2.25));
@@ -1534,6 +1572,11 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
           }
           if (ahead < -0.6 || ahead > 4 || Math.abs(side) > 1.45) continue;
           const dot = q.mode === 'walk' ? q.dirx * p.dirx + q.dirz * p.dirz : 0;
+          // Leave a little shoulder clearance on the right when two
+          // walkers approach. Keep this visual offset out of the trip clock.
+          if (dot < -0.6 && !crossing && Math.abs(side) < 0.45 && p.v > 0.8 && q.v > 0.8) {
+            shoulder = Math.max(shoulder, Math.min(0.1, (2.2 - ahead) * 0.08));
+          }
           // Keep the crossing speed used by canCross. Queue on the approach.
           if (!crossing && ahead > 0 && ahead < 1.5 && Math.abs(side) < 0.64 && (dot > 0.6 || q.mode === 'wait')) {
             p.limit = Math.min(p.limit, Math.max(0, (q.mode === 'wait' ? 0 : q.v) + (ahead - 0.9) * 1.8));
@@ -1544,6 +1587,12 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
           push += (dot < -0.3 || side < 0 ? 1 : -1) * w;
           near = Math.max(near, w);
         }
+      }
+      // Widen the planned pass only if steering agrees with it.
+      if (push <= 0 || obstacle) shoulder = 0;
+      if (shoulder !== p.shoulder) {
+        const step = dt * 0.24;
+        p.shoulder += Math.max(-step, Math.min(step, shoulder - p.shoulder));
       }
       if (waiting) {
         p.latV = 0;
@@ -1787,10 +1836,15 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
         p.gz = rz;
         p.gy = p.floor ?? ground(rx, rz);
         warp(rx, rz, shift);
-        p.x = rx + shift[0];
-        p.z = rz + shift[1];
+        const shoulder = !p.trip && p.mode === 'walk' ? p.shoulder * Math.min(1, p.v) : 0;
+        p.x = rx + shift[0] + p.showX - p.dirz * shoulder;
+        p.z = rz + shift[1] + p.showZ + p.dirx * shoulder;
         if (p.trip && p.pts[p.k]?.threshold) threshold(p, p.pts[p.k]);
         else if (p.trip && !p.k && p.exitFace) threshold(p, p.exitFace);
+        if (!p.bridge && p.floor === undefined && !p.inCircle) {
+          const door = p.trip && (p.pts[p.k]?.threshold ? p.pts[p.k] : !p.k && p.exitFace);
+          bounds.slide(p, door);
+        }
       }
       p.y += (p.gy - p.y) * Math.min(1, dt * 12 || 1);
       const L = p.look;
@@ -1820,7 +1874,7 @@ export function people({ snap, layout, warp, benches, lamps, food, hq, standing 
       arr[o++] = p.phase; arr[o++] = p.walk; arr[o++] = L.height; arr[o++] = L.build;
       arr[o++] = p.yaw; arr[o++] = p.dev; arr[o++] = p.talk; arr[o++] = p.sit;
       arr[o++] = L.A; arr[o++] = L.B; arr[o++] = L.C; arr[o++] = p.fade;
-      arr[o++] = L.seed; arr[o++] = p.lean; arr[o++] = p.pitch; arr[o++] = L.glow;
+      arr[o++] = L.variant; arr[o++] = p.lean; arr[o++] = p.pitch; arr[o++] = L.glow;
       arr[o++] = p.fwd; arr[o++] = p.recline; arr[o++] = p.cross; arr[o++] = p.tap;
       arr[o++] = p.eat; arr[o++] = p.work;
       arr[o++] = p.hail; arr[o] = crouch;
