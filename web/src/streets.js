@@ -765,6 +765,8 @@ function plaza({ kit, root, paint, layout }, hub) {
 // is cut into short edges so the old town's warp bends it with the streets.
 function blocks(ctx, hub) {
   const { kit, root, cross } = ctx, paving = kit.paving(palette.slate), curb = kit.kerb(palette.roseGrey);
+  const cuts = ctx.layout.expressway ? blockCuts(ctx.layout).paving : [];
+  const nearby = kerbCuts(cuts);
   const reach = hub.w / 2 + HUB * TILE;
   const radius = (x, z) => Math.min(STREETS[x.kind.z].r, STREETS[z.kind.x].r); // x runs along z, z along x
   for (let j = 0; j + 1 < cross.length; j++) for (let k = 0; k + 1 < cross.length; k++) {
@@ -788,8 +790,7 @@ function blocks(ctx, hub) {
       pts = [...pts.slice(0, at), ...notch, ...pts.slice(at + 1)];
     }
     // Cut where a landed ramp's lane crosses the sidewalk at road height, a sweep's closed sidewalk, and under a slip road low over the block (interchange.js blockCuts).
-    const cuts = ctx.layout.expressway ? blockCuts(ctx.layout).paving : [];
-    for (const ring of cuts.reduce((rings, c) => rings.flatMap((r) => cutRing(r, c)), [outline(pts)])) slabOutline(kit, root, ring, paving, curb, cuts);
+    for (const ring of cuts.reduce((rings, c) => rings.flatMap((r) => cutRing(r, c)), [outline(pts)])) slabOutline(kit, root, ring, paving, curb, nearby);
   }
 }
 
@@ -825,7 +826,7 @@ const norm = (x, z) => {
 // Paving inside an outline (0.18 m, textured in metres) and a kerb along it (0.35 m wide, standing 0.04 m proud).
 // cuts: plan polygons [x, z] the kerb must stay out of (interchange.js blockCuts): a kerb piece reaching into one is
 // cut back to its outline (its plan shape less the cut, extruded).
-function slabOutline(kit, root, pts, paving, curb, cuts = []) {
+function slabOutline(kit, root, pts, paving, curb, nearby) {
   const shape = (ring) => ring.map(([x, z]) => new THREE.Vector2(x, -z)); // shape y is -z: rotateX(-90 deg) lays it flat
   const geo = (s, depth) => {
     const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 1 });
@@ -840,6 +841,7 @@ function slabOutline(kit, root, pts, paving, curb, cuts = []) {
     if (len < 0.01) continue;
     const [nx, nz] = norm(-(z1 - z0), x1 - x0); // inward for a counter-clockwise ring (x right, z down the page)
     const [tx, tz] = norm(x1 - x0, z1 - z0), q = [[-0.02, 0], [len + 0.02, 0], [len + 0.02, 0.35], [-0.02, 0.35]].map(([u, w]) => [x0 + tx * u + nx * w, z0 + tz * u + nz * w]);
+    const cuts = nearby(x0, z0, x1, z1);
     const own = cuts.filter((c) => toRing(c, x0, z0) < 1e-6 && toRing(c, x1, z1) < 1e-6);
     const reach = (r) => cuts.filter((c) => !own.includes(c) && (r.some(([x, z]) => insideRing(c, x, z)) || cutRing(r, c)[0] !== r));
     if (own.length && !reach([[0, 0.005], [len, 0.005], [len, 0.35], [0, 0.35]].map(([u, w]) => [x0 + tx * u + nx * w, z0 + tz * u + nz * w])).length) { // along a cut's own edge: no overlap at its ends, just off the edge
@@ -854,6 +856,19 @@ function slabOutline(kit, root, pts, paving, curb, cuts = []) {
     const kerb = part(root, box(len + 0.04, 0.22, 0.35, 0), curb, (x0 + x1) / 2 + nx * 0.175, 0.11, (z0 + z1) / 2 + nz * 0.175);
     kerb.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
   }
+}
+
+// Expand each cut once by more than the kerb width (0.35) plus its end overlap (0.02).
+// Keep the original polygon order because each subtraction acts on the previous result.
+export function kerbCuts(cuts) {
+  const boxes = cuts.map((ring) => {
+    const x = ring.map((p) => p[0]), z = ring.map((p) => p[1]);
+    return { left: Math.min(...x) - 0.4, right: Math.max(...x) + 0.4, top: Math.min(...z) - 0.4, bottom: Math.max(...z) + 0.4 };
+  });
+  return (x0, z0, x1, z1) => cuts.filter((_, i) => {
+    const b = boxes[i];
+    return Math.max(x0, x1) >= b.left && Math.min(x0, x1) <= b.right && Math.max(z0, z1) >= b.top && Math.min(z0, z1) <= b.bottom;
+  });
 }
 
 // A service alley (the outer sectors' mid streets): the asphalt between two blocks, with dumpsters and the odd
