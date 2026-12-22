@@ -20,3 +20,24 @@ test('kerb bounds preserve the full scan of owned and intersecting cuts in order
     assert.deepEqual(hits(nearby(x, z, u, v)), hits(cuts));
   }
 });
+
+import { builtDistance } from '../../web/src/desert.js';
+
+test('row lookup matches every open rectangle, including holes and points beyond the city', () => {
+  const rand = rng(91), cross = [-44, -22, -5, 8, 21, 59].map((c) => ({ c }));
+  for (let i = 0; i < 40; i++) {
+    const extent = Array.from({ length: 25 }, () => rand() < i / 39 ? 0 : -1);
+    const near = builtDistance({ cross, extent });
+    for (let k = 0; k < 200; k++) {
+      const x = k < 6 ? cross[k].c : rand() * 240 - 120, z = rand() * 240 - 120;
+      let d = Infinity;
+      extent.forEach((open, j) => {
+        if (open < 0) return;
+        const a = j % 5, b = Math.floor(j / 5);
+        d = Math.min(d, Math.hypot(Math.max(cross[a].c - x, 0, x - cross[a + 1].c), Math.max(cross[b].c - z, 0, z - cross[b + 1].c)));
+      });
+      const noise = 14 * Math.sin(x * 0.019 + 1.3) * Math.cos(z * 0.023) + 7 * Math.sin((x - z) * 0.047) + 4 * Math.sin((x + 2 * z) * 0.11);
+      assert.equal(near(x, z), d === 0 ? 0 : Math.max(0.01, d + noise * Math.min(1, d / 40)));
+    }
+  }
+});
