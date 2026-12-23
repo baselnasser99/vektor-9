@@ -219,7 +219,41 @@ export function cityPlan(snap) {
   return { layout, hq };
 }
 
+// Headless callers can drain the same steps synchronously.
 export function buildCity(kit, snap) {
+  const steps = citySteps(kit, snap);
+  let next = steps.next();
+  while (!next.done) next = steps.next();
+  return next.value;
+}
+
+// Report the stage about to start. Give the page a task boundary to paint
+// progress, keeping the unfinished parts private until the last step returns.
+export async function buildCityAsync(kit, snap, onProgress) {
+  const steps = citySteps(kit, snap);
+  // Chained timers can add a full timer tick to every batch on Windows.
+  const { port1, port2 } = new MessageChannel();
+  try {
+    for (;;) {
+      const next = steps.next();
+      if (next.done) {
+        onProgress?.(1, 'done');
+        return next.value;
+      }
+      onProgress?.(...next.value);
+      await new Promise((resolve) => {
+        port1.onmessage = resolve;
+        port2.postMessage(null);
+      });
+    }
+  } finally {
+    port1.close();
+    port2.close();
+  }
+}
+
+function* citySteps(kit, snap) {
+  yield [0, 'streets'];
   const { layout, hq } = cityPlan(snap), { n, pos, inTown } = layout, root = new THREE.Group(), stages = landmarkStage(snap);
   const strips = new Map(); // shared shop models for this build
   const rails = snap.tiles.flatMap((t, i) => (t.k === 'rail' ? [[pos(i % n), pos(Math.floor(i / n))]] : []));
@@ -228,6 +262,7 @@ export function buildCity(kit, snap) {
   // warp, (x, z, out) -> [dx, dz], now none.
   layout.towerStage = stages.tower; // the plaza's tower (streets.js), built in stages (ADR-0022)
   const warp = (x, z, out) => ((out[0] = out[1] = 0), out), streets = buildStreets(kit, layout, root);
+  yield [0.2, 'interchange'];
   if (layout.expressway) buildInterchange(kit, root, layout, snap); // the highway in on a viaduct, its ramps on the road land
   const signature = signatureTowers(snap), heavy = heavyTowers(snap, layout, signature), shops = storefrontTiles(snap), towers = new Map(), near = surroundings(snap, layout), detail = new Map(); // sector -> centre
 
@@ -251,7 +286,7 @@ export function buildCity(kit, snap) {
     const { min, max } = new THREE.Box3().setFromObject(booth);
     if (min.x <= max.x) kiosks.push([(min.x + max.x) / 2, (min.z + max.z) / 2, (max.x - min.x) / 2, (max.z - min.z) / 2]);
   }
-  snap.tiles.forEach((t, i) => {
+  function buildLot(t, i) {
     const col = i % n, row = Math.floor(i / n);
     if (hqTiles.has(i)) return; // drawn as the headquarters, below
     if (unfinishedLot(layout, t, col, row)) return; // drawn unfinished, by edge.js
@@ -353,13 +388,20 @@ export function buildCity(kit, snap) {
       if (t.on) part(root, box(b - a, 0.12, 0.12, 1), kit.glow(palette.neonCyan, 2), (a + b) / 2, y - 1.7, cz + 1.8);
       if (t.on) for (const x of [a + 6.5, b - 6.5]) warningLamp(kit, root, x, y - 1.7, cz - 1.85); // clearance lamps
     }
-  });
+  }
+  // One sector's worth at a time, still in snapshot order for the merge.
+  for (let i = 0; i < snap.tiles.length; i++) {
+    if (i % (BLOCK * BLOCK) === 0) yield [0.3 + 0.4 * i / snap.tiles.length, 'lots'];
+    buildLot(snap.tiles[i], i);
+  }
+  yield [0.7, 'parks'];
   const parkLand = parkPlan(snap, layout, new Set([...hqTiles, ...snap.tiles.flatMap((t, i) => (layout.openTile(i % n, Math.floor(i / n)) ? [] : [i]))]));
   parks(kit, root, parkLand); // one per connected set of park tiles
   for (const a of parkLand.areas) for (const [x, z, count, y, tile] of a.visitors) { // on its squares and by its pond (people.js visitorPlan)
     const col = tile % n, row = Math.floor(tile / n);
     visitors.push({ sector: Math.floor(row / BLOCK) * (n / BLOCK) + Math.floor(col / BLOCK), tile, x, z, count, y, park: true });
   }
+  yield [0.75, 'signs and crowns'];
   const bridges = bridgePairs(snap, layout, new Set([...signature, ...heavy, flag, ...hqTiles]), towers); // their machinery faces the streets
   for (const bridge of bridges) root.add(skybridge(kit, snap, bridge));
   billboards(kit, root, snap, towers);
@@ -383,6 +425,7 @@ export function buildCity(kit, snap) {
   }
   detail.set('tower', [streets.hub.c, streets.hub.c]); // the tower's small parts (landmarks.js)
   settleProps(root, warp, streets.food, streets.benches);
+  yield [0.8, 'merge'];
   const city = mergeByMaterial(root, warp);
   // Depth first: the facades are drawn once more, before everything, writing only depth (nudged back a hair so
   // the real pass still meets it), so the facade shader and every part behind a wall only run where they show.
@@ -393,6 +436,7 @@ export function buildCity(kit, snap) {
     first.renderOrder = -1;
     city.add(first);
   }
+  yield [0.95, 'trees'];
   const trees = treeField(kit, root); // every street, plaza and park tree (trees.js), instanced
   if (trees) city.add(trees);
   city.userData.trees = trees;

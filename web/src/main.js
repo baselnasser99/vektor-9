@@ -15,7 +15,7 @@ import { towerModel } from './landmarks.js';
 import { landmarkStage } from './stages.js';
 import { hqEye } from './eye.js';
 import { hqFleet } from './aircars.js';
-import { buildCity, cityLayout } from './city.js';
+import { buildCityAsync, cityLayout } from './city.js';
 import { REACH, buildDesert } from './desert.js';
 import { wet as wetRoads } from './streets.js';
 import { steam, traffic, trains } from './life.js';
@@ -62,7 +62,7 @@ const kit = await loadKit(renderer, [...ROOFTECH, ...HQ_MODELS, towerModel(landm
   ...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS, ...KIT_TREES, ...KIT_VEHICLES]);
 facadeClock(((snap.tick * 5) / 60) % 24, onFrame); // ticks are 5 minutes; room lights follow the hour
 facadePop(popTexture(snap, layout)); // and each block's residents
-const { edgeInfo, city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors, kiosks, stages, gateRoad, expressway, release } = buildCity(kit, snap);
+const { edgeInfo, city, details, warp, hub, rail, roads, parked, edge, lines, benches, lamps, food, hq, standing, visitors, kiosks, stages, gateRoad, expressway, release } = await buildCityAsync(kit, snap);
 release(); // Only the merged city and placement data are needed from here on (040c).
 console.info(`landmarks: tower stage ${stages.tower}, headquarters stage ${stages.hq} (3 complete, 0 not drawn; ADR-0022)`);
 // Small building parts (balconies, rooftop plant, pipes) only near the camera: one group per sector.

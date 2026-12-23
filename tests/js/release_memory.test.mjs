@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { buildCity } from '../../web/src/city.js';
+import { buildCityAsync } from '../../web/src/city.js';
 import { buildDesert } from '../../web/src/desert.js';
 import { mergeByMaterial } from '../../web/src/merge.js';
 import { fixture, kitModel } from './harness.mjs';
@@ -28,9 +28,20 @@ const upload = (root) => root.traverse((o) => {
   for (const a of [...Object.values(o.geometry.attributes), o.geometry.index].filter(Boolean)) a.onUploadCallback();
 });
 
-test('release empties the tree as built and leaves what main.js uses working', () => {
+test('the page build yields, reports ordered progress and releases only the unmerged parts', async () => {
   const snap = fixture('sim-v8-seed11-edge.json.gz').at(-1);
-  const built = quiet(() => buildCity(kit, snap));
+  const stages = [];
+  let last = -1, yielded = false;
+  queueMicrotask(() => { yielded = true; });
+  const built = await buildCityAsync(kit, snap, (fraction, stage) => {
+    if (last < 0) assert.equal(fraction, 0);
+    else assert.ok(yielded);
+    assert.ok(fraction > last && fraction <= 1);
+    if (stage !== stages.at(-1)) stages.push(stage);
+    last = fraction;
+  });
+  assert.equal(last, 1);
+  assert.deepEqual(stages, ['streets', 'interchange', 'lots', 'parks', 'signs and crowns', 'merge', 'trees', 'done']);
   let root = built.crowns.values().next().value.group;
   while (root.parent) root = root.parent;
   assert.ok(root.children.length > 1000, `${root.children.length} lots and parts before`);
