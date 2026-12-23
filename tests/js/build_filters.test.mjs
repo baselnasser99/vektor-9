@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cutRing, insideRing, rng, toRing } from '../../web/src/geometry.js';
 import { kerbCuts } from '../../web/src/streets.js';
+import { builtDistance } from '../../web/src/desert.js';
+import { deckOutline, heightOn } from '../../web/src/interchange.js';
 
 test('kerb bounds preserve the full scan of owned and intersecting cuts in order', () => {
   const rand = rng(11), coord = () => rand() * 100;
@@ -21,8 +23,6 @@ test('kerb bounds preserve the full scan of owned and intersecting cuts in order
   }
 });
 
-import { builtDistance } from '../../web/src/desert.js';
-
 test('row lookup matches every open rectangle, including holes and points beyond the city', () => {
   const rand = rng(91), cross = [-44, -22, -5, 8, 21, 59].map((c) => ({ c }));
   for (let i = 0; i < 40; i++) {
@@ -40,4 +40,23 @@ test('row lookup matches every open rectangle, including holes and points beyond
       assert.equal(near(x, z), d === 0 ? 0 : Math.max(0.01, d + noise * Math.min(1, d / 40)));
     }
   }
+});
+
+test('bounded deck heights match a full quad scan on bends and boundaries', () => {
+  const rand = rng(42);
+  const pts = Array.from({ length: 20 }, (_, i) => [5 * i, 10 * rand(), 20 * rand()]);
+  const side = (s) => pts.map(([x, y, z]) => [x, y, z + s]);
+  const L = side(-3), R = side(3), deck = deckOutline({ pts }, L, R);
+  const scan = ([x, , z]) => {
+    for (let i = 1; i < pts.length; i++) {
+      const ring = [L[i - 1], L[i], R[i], R[i - 1]].map(([u, , v]) => [u, v]);
+      if (!insideRing(ring, x, z)) continue;
+      const a = pts[i - 1], b = pts[i], dx = b[0] - a[0], dz = b[2] - a[2];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz)));
+      return a[1] + (b[1] - a[1]) * t;
+    }
+    return null;
+  };
+  const queries = Array.from({ length: 2000 }, () => [140 * rand() - 20, 0, 50 * rand() - 15]);
+  for (const q of [...queries, ...L, ...R, ...pts]) assert.equal(heightOn(deck, q), scan(q));
 });
