@@ -766,21 +766,30 @@ function outlines(layout) {
   const P = plan(layout);
   return (P.outlines ??= decksDrawn(layout).filter((D) => D.pts.length > 1).map((D) => {
     const side = (s) => D.pts.map((p, i) => { const [nx, nz] = normal(D.pts, i), o = s * D.half(i); return [p[0] + nx * o, p[1], p[2] + nz * o]; });
-    return { D, L: side(-1), R: side(1) };
+    return deckOutline(D, side(-1), side(1));
   }));
 }
+
+// Cache the quads in crossing order so a point query needs no temporary arrays.
+export function deckOutline(D, L, R) {
+  const corners = L.concat(R), x = corners.map((p) => p[0]), z = corners.map((p) => p[2]);
+  const quads = L.slice(1).map((p, i) => [L[i], p, R[i + 1], R[i]]);
+  return { D, L, R, quads, x0: Math.min(...x), x1: Math.max(...x), z0: Math.min(...z), z1: Math.max(...z) };
+}
+
 // The height of outline S's deck at q [x, y, z] if q is on it in plan, else null.
-function heightOn(S, q) {
-  const { D, L, R } = S;
-  for (let i = 1; i < L.length; i++) {
-    const poly = [L[i - 1], L[i], R[i], R[i - 1]];
+export function heightOn(S, q) {
+  if (q[0] < S.x0 || q[0] > S.x1 || q[2] < S.z0 || q[2] > S.z1) return null;
+  const { D, quads } = S;
+  for (let i = 0; i < quads.length; i++) {
+    const poly = quads[i];
     let inside = false;
     for (let a = 0, b = 3; a < 4; b = a++) {
       const [xa, , za] = poly[a], [xb, , zb] = poly[b];
       if (za > q[2] !== zb > q[2] && q[0] < ((xb - xa) * (q[2] - za)) / (zb - za) + xa) inside = !inside;
     }
     if (!inside) continue;
-    const [a, b] = [D.pts[i - 1], D.pts[i]], dx = b[0] - a[0], dz = b[2] - a[2];
+    const a = D.pts[i], b = D.pts[i + 1], dx = b[0] - a[0], dz = b[2] - a[2];
     const t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[2] - a[2]) * dz) / (dx * dx + dz * dz || 1)));
     return a[1] + (b[1] - a[1]) * t;
   }

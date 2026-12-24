@@ -176,13 +176,32 @@ export const LAND = 0.7;
 // orange square the size of the map.
 export function builtDistance(layout, edge) {
   if (!layout?.extent) return Object.assign((x, z) => Math.max(0, Math.max(Math.abs(x), Math.abs(z)) - edge), { square: true });
-  const { cross, extent } = layout, nb = cross.length - 1, blocks = [];
-  for (let a = 0; a < nb; a++) for (let b = 0; b < nb; b++) if (extent[b * nb + a] >= 0) blocks.push([cross[a].c, cross[a + 1].c, cross[b].c, cross[b + 1].c]);
+  const { cross, extent } = layout, nb = cross.length - 1, rows = [];
+  // Within a row every block has the same z distance. In a closed cell only
+  // the nearest open edge on either side can win, even beyond the outer ring.
+  for (let b = 0; b < nb; b++) {
+    const left = [], right = [];
+    let edgeL = -Infinity, edgeR = Infinity;
+    for (let a = 0; a < nb; a++) {
+      if (extent[b * nb + a] >= 0) edgeL = cross[a + 1].c;
+      left[a] = edgeL;
+    }
+    if (edgeL === -Infinity) continue;
+    for (let a = nb - 1; a >= 0; a--) {
+      if (extent[b * nb + a] >= 0) edgeR = cross[a].c;
+      right[a] = edgeR;
+    }
+    rows.push({ left, right, z0: cross[b].c, z1: cross[b + 1].c });
+  }
   const noise = (x, z) => 14 * Math.sin(x * 0.019 + 1.3) * Math.cos(z * 0.023) + 7 * Math.sin((x - z) * 0.047) + 4 * Math.sin((x + 2 * z) * 0.11);
   return (x, z) => {
-    let d = Infinity;
-    for (const [x0, x1, z0, z1] of blocks) {
-      d = Math.min(d, Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)));
+    let a = 0, d = Infinity;
+    while (a + 1 < nb && x > cross[a + 1].c) a++;
+    for (const { left, right, z0, z1 } of rows) {
+      const dz = Math.max(z0 - z, 0, z - z1);
+      if (dz >= d) continue;
+      const dx = left[a] >= right[a] ? Math.max(right[a] - x, 0, x - left[a]) : Math.min(x - left[a], right[a] - x);
+      d = Math.min(d, Math.hypot(dx, dz));
       if (d === 0) return 0;
     }
     return Math.max(0.01, d + noise(x, z) * Math.min(1, d / 40));
