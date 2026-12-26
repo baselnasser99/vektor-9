@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { palette } from './palette.js';
 
 const selected = new URLSearchParams(globalThis.location?.search).get('ixmon');
-export const ixMonument = selected === 'a' ? selected : '0';
+export const ixMonument = selected === 'a' || selected === 'b' ? selected : '0';
 
 // One prototype per build. Both islands share the same five geometry/material pairs.
 export function monument(kit, option) {
@@ -71,7 +71,43 @@ export function monument(kit, option) {
       }
     }
   }
-  blades();
+
+  // An open sight through the crown. The two arms cradle a concentric signal ring.
+  function gateway() {
+    const y = 179;
+    for (const s of [-1, 1]) {
+      const arm = (mat, p, depth, bevel) => plate(mat, p.map(([x, h]) => [s * x, h]), depth, bevel);
+      arm(dark, [[0.4, 3], [3.6, 3], [6, 121], [17, 163], [17, 179], [12, 169], [1.6, 124]], 5.5, 0.18);
+      arm(metal, [[2.4, 6], [3.3, 6], [5.7, 121], [16.6, 163], [16.6, 172], [4.3, 122]], 5.96);
+      arm(recess, [[0.6, 6], [2, 6], [3.8, 123], [12, 159], [10, 157], [1.8, 124]], 6);
+      arm(red, [[1.3, 12], [1.8, 12], [3.2, 123], [10.5, 157], [9, 155], [2, 124]], 6.1);
+      for (let i = 0; i < 4; i++) {
+        const h = 122 - i * 3;
+        arm(ice, [[3.9, h], [5.7, h], [5.7, h + 0.45], [3.9, h + 0.45]], 6.2);
+      }
+    }
+    // Closed annular sections, with a stepped lip on both faces.
+    function band(mat, inner, outer, depth) {
+      const z = depth / 2;
+      const section = [[inner, -z], [outer, -z], [outer, z], [inner, z], [inner, -z]];
+      const geo = new THREE.LatheGeometry(section.map(([r, d]) => new THREE.Vector2(r, d)), 80);
+      add(mat, geo.rotateX(Math.PI / 2).translate(0, y, 0));
+    }
+    band(dark, 12.4, 18, 6.4);
+    band(metal, 16.5, 17.6, 6.9);
+    band(recess, 13.3, 16.4, 7.1);
+    band(red, 12, 13.6, 7.4);
+    band(metal, 11.6, 12, 6);
+    for (let i = 0; i < 24; i++) {
+      const cardinal = i % 6 === 0;
+      const tick = new THREE.BoxGeometry(cardinal ? 1.45 : 0.45, cardinal ? 2.4 : 1.2, 7.5);
+      add(cardinal ? ice : metal, tick.translate(0, 15, 0).rotateZ(i * Math.PI / 12).translate(0, y, 0));
+    }
+    plate(dark, [[0, y - 13], [3.2, y], [0, y + 13], [-3.2, y]], 3.8, 0.12);
+    plate(red, [[0, y - 8], [1.9, y], [0, y + 8], [-1.9, y]], 4.2);
+  }
+  if (option === 'b') gateway();
+  else blades();
 
   const group = new THREE.Group();
   Object.assign(group.userData, { rigid: true, instanced: true });
