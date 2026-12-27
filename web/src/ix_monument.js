@@ -1,29 +1,20 @@
-// Interchange study. The local elevation faces +Z, turned toward the bridge in park().
+// The interchange's landmark: three swept, faceted dark blades on each loop island, 162, 184 and 202 m tall,
+// with recessed deep red lines and cold cuts at the wing tips, framing the Relay Tower from the bridge.
+// Built in code. The local elevation faces +Z, turned toward the bridge in park().
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { palette } from './palette.js';
 
-const selected = new URLSearchParams(globalThis.location?.search).get('ixmon');
-export const ixMonument = selected === 'a' || selected === 'c' ? selected : '0';
-
 // One prototype per build. Both islands share the same five geometry/material pairs.
-export function monument(kit, option) {
+export function monument(kit) {
   const dark = kit.steel(palette.graphite, 0.46), metal = kit.steel(palette.slate, 0.32);
   const recess = kit.steel(palette.deepNavy, 0.6);
-  const red = option === 'c' ? kit.glow(palette.coreCrimson, 1.25) : kit.glow(palette.coreScarlet, 2.6);
+  const red = kit.glow(palette.coreCrimson, 1.25);
   const ice = kit.glow(palette.coldCyan, 1.6);
   const batches = new Map();
   function add(mat, geometry) {
     if (!batches.has(mat)) batches.set(mat, []);
     batches.get(mat).push(geometry.index ? geometry.toNonIndexed() : geometry);
-  }
-  // A chamfer catches the sky on the edges of the armour. Thin inlays sit proud of both faces.
-  function plate(mat, points, depth, bevel = 0) {
-    const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth, bevelEnabled: !!bevel, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1,
-    });
-    add(mat, geo.translate(0, 0, -depth / 2));
   }
   function drum(mat, bottom, top, y, h) {
     add(mat, new THREE.CylinderGeometry(top, bottom, h, 48).translate(0, y + h / 2, 0));
@@ -50,29 +41,6 @@ export function monument(kit, option) {
     }
   }
 
-  // Three swept blades around a red spine. The outer pair part as they rise.
-  function blades() {
-    plate(recess, [[-2, 3], [2, 3], [4, 164], [1, 184], [-2.8, 168]], 4.6, 0.14);
-    plate(red, [[-0.55, 8], [0.6, 8], [2.2, 165], [1, 181], [-1.1, 165]], 5);
-    for (const s of [-1, 1]) {
-      const h = s < 0 ? 162 : 202;
-      const wing = (mat, p, depth, bevel) => plate(mat, p.map(([x, y]) => [s * x, y]), depth, bevel);
-      wing(dark, [[1.1, 3], [3.4, 3], [15, h - 18], [16, h], [7, h - 12], [3, 68]], 5.2, 0.22);
-      wing(metal, [[2.5, 12], [4.4, 18], [14.6, h - 18], [15.2, h - 3], [11, h - 14]], 5.7, 0.09);
-      wing(recess, [[6, h - 35], [11, h - 24], [13, h - 8], [8, h - 14]], 5.82);
-      wing(red, [[4.7, h - 72], [5.8, h - 65], [9, h - 13], [7.5, h - 15]], 6);
-      wing(ice, [[10.4, h - 12], [14.5, h - 6.4], [14.6, h - 5], [10.4, h - 10.6]], 6);
-      for (let k = 0; k < 3; k++) {
-        const y = h - 21 - k * 2.4;
-        wing(metal, [[10, y], [13, y + 3], [13, y + 3.6], [10, y + 0.6]], 6);
-      }
-      for (let k = 0; k < 5; k++) {
-        const y = 6 + 2.3 * k;
-        wing(metal, [[1, y], [3.65, y + 1], [3.65, y + 1.65], [1, y + 0.65]], 6.2);
-      }
-    }
-  }
-
   // Cross-sections run from the inside edge to the outside edge. Each row
   // carries both faces, including the floor and cheeks of the light channel.
   function sweptBlade(side, height) {
@@ -90,7 +58,8 @@ export function monument(kit, option) {
       const neck = Math.max(0, (t - 0.89) / 0.11);
       const width = wing ? 2.5 + 6.5 * t : 3.6 + 3.2 * t - 5.6 * neck;
       const ridge = wing ? width * 0.31 : width / 2;
-      const half = wing ? 0.16 : Math.min(0.18 + t * 0.32, width * 0.09);
+      // The wing line is 0.65 m wide; it narrows at the root, where the blade is too thin for its shoulders.
+      const half = wing ? Math.min(0.325, 0.2 + t) : Math.min(0.18 + t * 0.32, width * 0.09);
       const start = wing ? 0.8 + 6.2 * t * t : 0.9 * t - width / 2;
       const offset = wing ? side * (1.05 + 3.8 * t) : -0.7 * t;
       const depth = (wing ? 3.6 : 4.1) - 2.25 * t;
@@ -156,11 +125,9 @@ export function monument(kit, option) {
     }
   }
 
-  if (option === 'c') {
-    sweptBlade(-1, 162);
-    sweptBlade(0, 184);
-    sweptBlade(1, 202);
-  } else blades();
+  sweptBlade(-1, 162);
+  sweptBlade(0, 184);
+  sweptBlade(1, 202);
 
   const group = new THREE.Group();
   Object.assign(group.userData, { rigid: true, instanced: true });

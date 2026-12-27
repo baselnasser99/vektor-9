@@ -4,16 +4,15 @@ import * as THREE from 'three';
 import { fixture } from './harness.mjs';
 import { cityPlan } from '../../web/src/city.js';
 import { decksDrawn, loopCentre, plan } from '../../web/src/interchange.js';
-import { ixMonument, monument } from '../../web/src/ix_monument.js';
+import { monument } from '../../web/src/ix_monument.js';
 import { mergeByMaterial } from '../../web/src/merge.js';
+import { palette } from '../../web/src/palette.js';
 
-const material = () => new THREE.MeshStandardMaterial();
+const material = (color) => Object.assign(new THREE.MeshStandardMaterial(), { userData: { color } });
 const kit = { steel: material, glow: material };
 const { layout } = cityPlan(fixture('sim-v8-seed11-edge.json.gz').at(-1));
 const { ramps, z0 } = plan(layout);
 const ponds = ramps.filter((r) => r.loop).map((r) => loopCentre(r.pts));
-
-test('the original monument remains the default', () => assert.equal(ixMonument, '0'));
 
 // Bound the entire sculpture by a vertical cylinder. Each deck segment fits in
 // a capsule of its larger end width, even where its end normals differ.
@@ -29,8 +28,10 @@ function clearance(x, z, radius) {
   return gap;
 }
 
-for (const option of ['a', 'c']) test(`ixmon=${option} stays inside the pond at its foot and clear of all decks`, () => {
-  const prototype = monument(kit, option), root = new THREE.Group();
+const prototype = monument(kit);
+
+test('the landmark stays inside the pond at its foot and clear of all decks', () => {
+  const root = new THREE.Group();
   assert.equal(ponds.length, 2);
   let radius = 0, height = 0, foot = 0;
   for (const { geometry } of prototype.children) {
@@ -56,4 +57,22 @@ for (const option of ['a', 'c']) test(`ixmon=${option} stays inside the pond at 
   assert.ok(triangles <= 12000, `${triangles} triangles across both islands`);
   assert.equal(merged.children.length, 5);
   assert.ok(merged.children.every((m) => m.isInstancedMesh && m.count === 2));
+});
+
+// Both corners of a row across a red line lie at the same depth (z); the wing lines sit well off the centre
+// line and high above the red band on the base.
+test('the outer red lines are about 0.65 m wide and no triangle is degenerate', () => {
+  const widths = [];
+  for (const { geometry, material } of prototype.children) {
+    const p = geometry.attributes.position, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let i = 0; i < p.count; i += 3) {
+      a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1); c.fromBufferAttribute(p, i + 2);
+      const area = new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a)).length() / 2;
+      assert.ok(area > 1e-4, `a degenerate triangle (${area} m2) at ${a.toArray()}`);
+      if (material.userData.color !== palette.coreCrimson || [a, b, c].some((v) => Math.abs(v.x) < 2.5 || v.y < 10)) continue;
+      for (const [u, v] of [[a, b], [b, c], [c, a]]) if (Math.abs(u.z - v.z) < 1e-5) widths.push(Math.abs(u.x - v.x));
+    }
+  }
+  assert.ok(widths.length > 0);
+  for (const w of widths) assert.ok(Math.abs(w - 0.65) < 0.01, `a wing line ${w} m wide`);
 });

@@ -99,6 +99,12 @@ Renderer only; no sim, snapshot or schema change. The interchange's footprint an
 - **The junction overlap at (293, -80).** A permitted left there could meet an oncoming car still on the inbound sweep's merge: the lane from the merge to the crossing is 15 m long, and the turn checked only cars on it. A permitted left now also counts cars on the ways into a short oncoming lane that starts at a merge (`life.js` `feeding`). `SWEEP_HOLD` stays pinned; deriving it from the merge alone is now possible and left for a later change.
 - **Re-pinned:** the lane-moves fixture (505 lanes to 507) and the left-turn numbers (`left_turns.test.mjs`, old and new there). Two near misses joined the ramp-crossings allowlist: cars on a sweep 3 cm over its own level-across top near its top, now that it is no longer drawn under the expressway there.
 
+## Amendment (2026-12-27): the swept blade landmark (exchange item 050)
+Renderer only; no sim, snapshot or schema change. The ponds, paths and decks are unchanged.
+- **The landmark** in each loop's pond is now three swept, faceted dark blades on an armoured island, 162, 184 and 202 m tall, with recessed deep red lines (`coreCrimson`, 0.65 m wide on the outer blades, narrower at their roots) and cold cuts at the wing tips. Seen from the bridge, the two islands frame the Relay Tower. Design by Astra (version C of the study), chosen by the owner.
+- **Built in code** (`web/src/ix_monument.js`), no Blender model: one build per city, cloned onto both islands, five shared batches, 4,236 triangles per island. The `ix_monument` Blender model (the two 22 and 16.5 m blades above) is removed from `web/assets/models/`; `tools/blender/interchange_props.py` still defines it.
+- **Clearance:** the whole landmark fits in a cylinder 16.8 m in radius, which keeps at least 3 m (about 5 m at seed 11) from every deck and the expressway; its foot stays inside 6.6 m (`tests/js/ix_monument.test.mjs`).
+
 ## Alternatives considered
 - **Out on the dirt past the edge:** built first, as a bypass with a cloverleaf. Dropped: the user wanted it inside the city.
 - **A flyover inside one street's corridor:** no building moves and no schema change, but no loops.

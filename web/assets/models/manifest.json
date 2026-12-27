@@ -271,13 +271,6 @@
     "ix_gantry.bin": "c6d54bfd9408599cf79c93d1a384eded6d4b2ad25cd79b0fd773c1a3a5f6504b"
    }
   },
-  "ix_monument/ix_monument.glb": {
-   "sha256": "913c6cf9a6ed145f6a44812ecfc474a67314db6271a4135e54b699674ca8db82",
-   "source_sha256": {
-    "ix_monument.gltf": "a2c30bedbfee86827db379595fa7424b40c723034d50ee61c261d0d2c32c4d07",
-    "ix_monument.bin": "1ac605e018243ba60bbc21116ce337793f261b77888d308575c74403f61dfa9d"
-   }
-  },
   "ix_stock/ix_stock.glb": {
    "sha256": "2837eb64e53ec7edde831778aa85ad6a1cb7fe84a69bb9de548f985c2b02aceb",
    "source_sha256": {
@@ -1870,28 +1863,6 @@
    "steel": [
     "steel",
     96
-   ]
-  },
-  "ix_monument/ix_monument": {
-   "concrete": [
-    "concrete",
-    240
-   ],
-   "glow_cyan": [
-    "glow_cyan",
-    476
-   ],
-   "graphite": [
-    "graphite",
-    184
-   ],
-   "red": [
-    "red",
-    24
-   ],
-   "titanium": [
-    "titanium",
-    12
    ]
   },
   "ix_stock/ix_stock": {

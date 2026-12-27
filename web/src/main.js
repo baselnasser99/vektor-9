@@ -1,6 +1,5 @@
 // The city: loads one snapshot and draws every tile with the building kit, at night, with its surroundings
 // and ambient life (traffic, trains, rain, mist, clouds).
-import { ixMonument } from './ix_monument.js';
 import { css, palette } from './palette.js';
 import { outskirts } from './outskirts.js';
 import { openingCamera } from './opening.js';
@@ -59,7 +58,7 @@ const kit = await loadKit(renderer, [...ROOFTECH, ...HQ_MODELS, towerModel(landm
   'skybridge_bay', 'skybridge_window', 'skybridge_end', 'billboard_tower', 'billboard_wide', 'billboard_blade',
   'corp_pylon', 'corp_band', 'corp_crown', 'holo_roof', 'holo_wall', 'flagship_extension', 'flagship_lift', 'flagship_lift_top',
   'flagship_armor', 'flagship_crown', 'flagship_ad', 'flagship_conduit', 'flagship_vent',
-  'prop_vending', 'prop_sign', 'prop_cabinet', 'prop_camera', 'prop_locker', 'prop_utility', 'ix_gantry', 'ix_wall', 'ix_depot', 'ix_stock', ...(ixMonument === '0' ? ['ix_monument'] : []),
+  'prop_vending', 'prop_sign', 'prop_cabinet', 'prop_camera', 'prop_locker', 'prop_utility', 'ix_gantry', 'ix_wall', 'ix_depot', 'ix_stock',
   ...KIT_DETAIL, ...KIT_WORKS, ...KIT_PLANT, ...KIT_LAMPS, ...KIT_TREES, ...KIT_VEHICLES]);
 facadeClock(((snap.tick * 5) / 60) % 24, onFrame); // ticks are 5 minutes; room lights follow the hour
 facadePop(popTexture(snap, layout)); // and each block's residents

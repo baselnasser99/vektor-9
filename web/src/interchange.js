@@ -6,7 +6,7 @@
 // inner lanes carry on west as two ramps in the avenue's median, down to the boulevard's inner lanes. The
 // boulevard below carries on as it was. Decoration and ambient traffic only (ADR-0002); the land is the snapshot's.
 import * as THREE from 'three';
-import { ixMonument, monument } from './ix_monument.js';
+import { monument } from './ix_monument.js';
 import { palette } from './palette.js';
 import { box, cyl, insideRing, part, REPEAT, rng, toRing } from './geometry.js';
 import { streetLamp, tree } from './parts.js';
@@ -979,7 +979,7 @@ function gantries(kit, root, layout) {
 }
 
 // The two inner blocks, inside the loops: a small park. A dark pond with a faintly glowing cold rim and the
-// interchange's landmark on an island in it (original blades or the ixmon study), a paved
+// interchange's landmark on an island in it (three swept blades, built in code), a paved
 // path round it and two out to the mid street's sidewalk, passing under the loop where it is high, benches facing
 // the water, two lamps, and trees as tall as fit under the decks above them (a metre under), down to shrubs, none
 // on a path, a deck's low end or under the expressway; on the outer blocks too, round the service yard (yard).
@@ -995,13 +995,13 @@ function park(kit, root, layout, snap) {
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     part(root, box(l, 0.06, 2, 0), paving, (a[0] + b[0]) / 2, 0.45, (a[1] + b[1]) / 2).rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
   };
-  const prototype = ixMonument === '0' ? null : monument(kit, ixMonument);
+  const prototype = monument(kit); // one build, cloned onto both islands
   for (const [x, z] of ponds) {
     part(root, cyl(POND + 0.35, POND + 0.35, 0.06, 40), rim, x, 0.44, z);
     part(root, cyl(POND, POND, 0.08, 40), water, x, 0.46, z);
-    const blades = prototype?.clone() ?? kit.model('ix_monument', { ...kit.industrial(), concrete: kit.concrete(palette.slate) }); // no small parts to fold
+    const blades = prototype.clone();
     blades.position.set(x, 0.48, z); // on its island in the pond
-    blades.rotation.y = (prototype ? Math.PI / 2 : 0) + (z < z0 ? 0 : Math.PI); // the taller blade on the same side seen from the expressway
+    blades.rotation.y = Math.PI / 2 + (z < z0 ? 0 : Math.PI); // the taller blade on the same side seen from the expressway
     root.add(blades);
     const around = (a) => [x + RING * Math.cos(a), z + RING * Math.sin(a)];
     for (let k = 0; k < 24; k++) walk(around((k * Math.PI) / 12), around(((k + 1.05) * Math.PI) / 12));
