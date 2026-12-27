@@ -989,7 +989,7 @@ const POND = 9, RING = POND + 3.5;
 function park(kit, root, layout, snap) {
   const { xs, x0, z0, edge, mid, ramps, decks } = plan(layout), { n, pos } = layout;
   const water = kit.steel(palette.deepNavy, 0.15), rim = kit.glow(palette.coldCyan, 0.5), paving = kit.concrete(palette.roseGrey), seat = kit.steel(palette.charcoal, 0.8);
-  const ponds = ramps.filter((r) => r.loop).map((r) => centre(r.pts)), paths = [], westEdge = mid.c + mid.w / 2;
+  const ponds = ramps.filter((r) => r.loop).map((r) => loopCentre(r.pts)), paths = [], westEdge = mid.c + mid.w / 2;
   const walk = (a, b) => { // a paved path from a to b ([x, z])
     paths.push([a, b]);
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -1110,7 +1110,7 @@ function ribbon(pts, off, half, dy, h, faces = 4, from = 0, stand = (p) => p[1],
   return g;
 }
 // The centre of the circle an arc's points lie on (from its ends and middle).
-function centre(pts) {
+export function loopCentre(pts) {
   const [a, b, c] = [pts[0], pts[pts.length >> 1], pts.at(-1)];
   const d = 2 * (a[0] * (b[2] - c[2]) + b[0] * (c[2] - a[2]) + c[0] * (a[2] - b[2])), s = (p) => p[0] ** 2 + p[2] ** 2;
   return [(s(a) * (b[2] - c[2]) + s(b) * (c[2] - a[2]) + s(c) * (a[2] - b[2])) / d, (s(a) * (c[0] - b[0]) + s(b) * (a[0] - c[0]) + s(c) * (b[0] - a[0])) / d];
