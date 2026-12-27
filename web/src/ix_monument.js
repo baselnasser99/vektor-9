@@ -4,13 +4,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { palette } from './palette.js';
 
 const selected = new URLSearchParams(globalThis.location?.search).get('ixmon');
-export const ixMonument = selected === 'a' || selected === 'b' ? selected : '0';
+export const ixMonument = selected === 'a' || selected === 'c' ? selected : '0';
 
 // One prototype per build. Both islands share the same five geometry/material pairs.
 export function monument(kit, option) {
   const dark = kit.steel(palette.graphite, 0.46), metal = kit.steel(palette.slate, 0.32);
   const recess = kit.steel(palette.deepNavy, 0.6);
-  const red = kit.glow(palette.coreScarlet, 2.6), ice = kit.glow(palette.coldCyan, 1.6);
+  const red = option === 'c' ? kit.glow(palette.coreCrimson, 1.25) : kit.glow(palette.coreScarlet, 2.6);
+  const ice = kit.glow(palette.coldCyan, 1.6);
   const batches = new Map();
   function add(mat, geometry) {
     if (!batches.has(mat)) batches.set(mat, []);
@@ -72,42 +73,94 @@ export function monument(kit, option) {
     }
   }
 
-  // An open sight through the crown. The two arms cradle a concentric signal ring.
-  function gateway() {
-    const y = 179;
-    for (const s of [-1, 1]) {
-      const arm = (mat, p, depth, bevel) => plate(mat, p.map(([x, h]) => [s * x, h]), depth, bevel);
-      arm(dark, [[0.4, 3], [3.6, 3], [6, 121], [17, 163], [17, 179], [12, 169], [1.6, 124]], 5.5, 0.18);
-      arm(metal, [[2.4, 6], [3.3, 6], [5.7, 121], [16.6, 163], [16.6, 172], [4.3, 122]], 5.96);
-      arm(recess, [[0.6, 6], [2, 6], [3.8, 123], [12, 159], [10, 157], [1.8, 124]], 6);
-      arm(red, [[1.3, 12], [1.8, 12], [3.2, 123], [10.5, 157], [9, 155], [2, 124]], 6.1);
-      for (let i = 0; i < 4; i++) {
-        const h = 122 - i * 3;
-        arm(ice, [[3.9, h], [5.7, h], [5.7, h + 0.45], [3.9, h + 0.45]], 6.2);
+  // Cross-sections run from the inside edge to the outside edge. Each row
+  // carries both faces, including the floor and cheeks of the light channel.
+  function sweptBlade(side, height) {
+    const wing = side !== 0, sign = side || 1;
+    const faces = new Map();
+    function quad(mat, a, b, c, d, flip) {
+      if (!faces.has(mat)) faces.set(mat, []);
+      const vertices = faces.get(mat);
+      for (const p of (flip ? [a, c, b, a, d, c] : [a, b, c, a, c, d])) vertices.push(...p);
+    }
+
+    // The two wings rake in opposite directions through the depth of the island.
+    // The spine narrows above its shoulders. The wing tips end in a sloping cut.
+    function section(t, step, face) {
+      const neck = Math.max(0, (t - 0.89) / 0.11);
+      const width = wing ? 2.5 + 6.5 * t : 3.6 + 3.2 * t - 5.6 * neck;
+      const ridge = wing ? width * 0.31 : width / 2;
+      const half = wing ? 0.16 : Math.min(0.18 + t * 0.32, width * 0.09);
+      const start = wing ? 0.8 + 6.2 * t * t : 0.9 * t - width / 2;
+      const offset = wing ? side * (1.05 + 3.8 * t) : -0.7 * t;
+      const depth = (wing ? 3.6 : 4.1) - 2.25 * t;
+      const point = (u, relief, flare = 0) => [
+        sign * (start + u + step * flare),
+        3 + t * (height - 3 - (wing ? 12 * (1 - u / width) : 0)),
+        offset + face * relief,
+      ];
+      // Recessed strip, bevelled shoulders and a narrow metal return on the outside.
+      return [
+        point(0, depth * 0.19, -0.6),
+        point(ridge * 0.48, depth * 0.78 + step),
+        point(ridge - half - 0.08, depth + step),
+        point(ridge - half, depth - 0.28),
+        point(ridge + half, depth - 0.28),
+        point(ridge + half + 0.08, depth + step),
+        point(width * 0.76, depth * 0.64 + step),
+        point(width * 0.94, depth * 0.38 + step),
+        point(width, depth * 0.19, 0.85),
+      ];
+    }
+
+    // A shallow shoulder at each joint leaves a shadow gap between large plates.
+    const rows = [[0, 0], [0.04, 0.18]];
+    for (const end of [0.33, 0.63, 0.82]) {
+      rows.push([end - 0.012, 0.65], [end - 0.01, 0], [end, 0], [end + 0.003, 0.28]);
+    }
+    rows.push([0.89, 0.42], [0.964, 0.32], [0.971, 0.32], [1, 0]);
+    let previous;
+    for (const [t, step] of rows) {
+      const row = [section(t, step, 1), section(t, step, -1)];
+      const last = row[0].length - 1;
+      if (previous) {
+        const light = t > (wing ? 0.63 : 0.04) && t < 1;
+        const cut = wing && t === 0.971;
+        const mats = [metal, dark, recess, light ? red : recess, recess, cut ? ice : dark, cut ? ice : metal, metal];
+        for (let f = 0; f < 2; f++) {
+          const a = previous[f], b = row[f];
+          for (let k = 0; k < last; k++) {
+            const mat = !step && t < 1 && k !== 3 ? recess : mats[k];
+            quad(mat, a[k], a[k + 1], b[k + 1], b[k], (sign < 0) !== (f === 1));
+          }
+        }
+        for (const k of [0, last]) {
+          quad(dark, previous[0][k], row[0][k], row[1][k], previous[1][k], (sign < 0) !== (k === last));
+        }
       }
+      if (t === 0 || t === 1) {
+        for (let k = 0; k < last; k++) {
+          quad(metal, row[0][k], row[0][k + 1], row[1][k + 1], row[1][k], (sign < 0) !== (t === 0));
+        }
+      }
+      previous = row;
     }
-    // Closed annular sections, with a stepped lip on both faces.
-    function band(mat, inner, outer, depth) {
-      const z = depth / 2;
-      const section = [[inner, -z], [outer, -z], [outer, z], [inner, z], [inner, -z]];
-      const geo = new THREE.LatheGeometry(section.map(([r, d]) => new THREE.Vector2(r, d)), 80);
-      add(mat, geo.rotateX(Math.PI / 2).translate(0, y, 0));
+    for (const [mat, vertices] of faces) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+      const uv = [];
+      for (let i = 0; i < vertices.length; i += 3) uv.push((vertices[i] + vertices[i + 2] * 0.25) / 8, vertices[i + 1] / 8);
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.computeVertexNormals();
+      add(mat, geo);
     }
-    band(dark, 12.4, 18, 6.4);
-    band(metal, 16.5, 17.6, 6.9);
-    band(recess, 13.3, 16.4, 7.1);
-    band(red, 12, 13.6, 7.4);
-    band(metal, 11.6, 12, 6);
-    for (let i = 0; i < 24; i++) {
-      const cardinal = i % 6 === 0;
-      const tick = new THREE.BoxGeometry(cardinal ? 1.45 : 0.45, cardinal ? 2.4 : 1.2, 7.5);
-      add(cardinal ? ice : metal, tick.translate(0, 15, 0).rotateZ(i * Math.PI / 12).translate(0, y, 0));
-    }
-    plate(dark, [[0, y - 13], [3.2, y], [0, y + 13], [-3.2, y]], 3.8, 0.12);
-    plate(red, [[0, y - 8], [1.9, y], [0, y + 8], [-1.9, y]], 4.2);
   }
-  if (option === 'b') gateway();
-  else blades();
+
+  if (option === 'c') {
+    sweptBlade(-1, 162);
+    sweptBlade(0, 184);
+    sweptBlade(1, 202);
+  } else blades();
 
   const group = new THREE.Group();
   Object.assign(group.userData, { rigid: true, instanced: true });

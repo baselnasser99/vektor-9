@@ -29,7 +29,7 @@ function clearance(x, z, radius) {
   return gap;
 }
 
-for (const option of ['a', 'b']) test(`ixmon=${option} stays inside the pond at its foot and clear of all decks`, () => {
+for (const option of ['a', 'c']) test(`ixmon=${option} stays inside the pond at its foot and clear of all decks`, () => {
   const prototype = monument(kit, option), root = new THREE.Group();
   assert.equal(ponds.length, 2);
   let radius = 0, height = 0, foot = 0;
@@ -43,7 +43,7 @@ for (const option of ['a', 'b']) test(`ixmon=${option} stays inside the pond at 
       if (h < 4) foot = Math.max(foot, r);
     }
   }
-  assert.ok(foot < 7 && height > 180);
+  assert.ok(foot <= 6.6 + 1e-5 && height >= 202 && height < 203);
   for (const [x, z] of ponds) {
     const gap = clearance(x, z, radius);
     assert.ok(gap > 3, `only ${gap} m to a deck`);
@@ -52,6 +52,8 @@ for (const option of ['a', 'b']) test(`ixmon=${option} stays inside the pond at 
     root.add(copy);
   }
   const merged = mergeByMaterial(root);
+  const triangles = merged.children.reduce((sum, m) => sum + m.count * (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3, 0);
+  assert.ok(triangles <= 12000, `${triangles} triangles across both islands`);
   assert.equal(merged.children.length, 5);
   assert.ok(merged.children.every((m) => m.isInstancedMesh && m.count === 2));
 });
