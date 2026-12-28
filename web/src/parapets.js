@@ -26,10 +26,10 @@ const SHADE = [0.5, 0.95, 1, 0.9, 0.62, 0.46];
 // clean end and the face is the plain one.
 export const IXDECK = new URLSearchParams(globalThis.location?.search).get('ixdeck') === 'a' ? 'a' : '0';
 const LIP = 0.08; // m out from the plain face
-const profileA = (depth) => [[-0.01 - LIP, -depth], [-0.01 - LIP, -0.34], [-0.04, -0.26], [-0.04, -0.13], [-0.005, -0.13],
-  [-0.005, 0.02], [-0.04, 0.02], [-0.04, 0.9], [0.2, 0.9], [0.27, 0.38], [0.47, 0.1], [0.56, -0.35]];
-const SHADE_A = [0.42, 0.6, 1, 0.8, 0.1, 0.1, 0.85, 0.95, 1, 0.9, 0.62, 0.46];
-const FACE = 7; // profileA's points before the barrier's top
+const profileA = (depth) => [[-0.005, -depth], [-0.01 - LIP, -depth], [-0.01 - LIP, -0.34], [-0.04, -0.26], [-0.04, -0.13], [-0.005, -0.055],
+  [-0.04, 0.02], [-0.04, 0.9], [0.2, 0.9], [0.27, 0.38], [0.47, 0.1], [0.56, -0.35]]; // from the lip's underside (closed up to the slab's edge); the line is a V groove
+const SHADE_A = [0.6, 0.75, 0.95, 1.1, 0.35, 0.05, 0.3, 0.95, 1, 0.9, 0.62, 0.46]; // the lip pale, catching the light; the groove dark
+const FACE = 7; // profileA's points before the barrier's top: the fascia, built at the run's own points only (no panel joints)
 const DECKS = [0.6, 1.2]; // a ramp's and the expressway's slab: anything else is a fill's wall
 const FAN = 3; // the section's one reflex corner, where its end face is fanned from
 const PANEL = 3, JOINT = 0.03, TAPER = 1.5, LOW = 0.35; // m; a capped end comes down to LOW of the height
@@ -156,24 +156,29 @@ export function parapetGeometry(runs, deck = IXDECK, all = runs) { // all: every
     const flatAt = (u) => {
       const h = lift(u), d = per(depth, u), plain = a && !lipAt(u);
       return PROFILE.map(([o, y], k) => {
-        if (plain && k < FACE) return [-0.01, (-d * (FACE - 1 - k)) / (FACE - 1)]; // the plain face, its points spread up it
+        if (plain && k < FACE) return [-0.01, k ? (-d * (FACE - 1 - k)) / (FACE - 2) : -d]; // the plain face, its points spread up it (the first two together: no underside)
         if (plain && k === FACE) return [-0.01, y * h];
-        return [o, k === 0 ? -d : k === PROFILE.length - 1 ? -per(foot, u) : y > 0 ? y * h : y];
+        return [o, k === 0 || (a && k === 1) ? -d : k === PROFILE.length - 1 ? -per(foot, u) : y > 0 ? y * h : y];
       });
     };
     const section = (u) => { const A = at(u); return flatAt(u).map(([o, y]) => point(A, o, y)); };
-    let prev = section(0);
-    for (let m = 1; m < knots.length; m++) {
-      const [u0, u1] = [knots[m - 1], knots[m]], next = section(u1), mid = (u0 + u1) / 2;
+    // a: the fascia (profile points 0 to FACE - 1) only at the run's points, the lip's ends and the tapers' starts, where
+    // its shape changes; the barrier above at every joint too. Both meet on the same straight line (point FACE - 1).
+    const coarse = a ? knots.filter((u) => s.includes(u) || ends.includes(u) || u === taper || u === len - taper) : [];
+    for (const [list, from, to] of a ? [[knots, FACE - 1, PROFILE.length - 1], [coarse, 0, FACE - 1]] : [[knots, 0, PROFILE.length - 1]]) {
+    let prev = section(list[0]);
+    for (let m = 1; m < list.length; m++) {
+      const [u0, u1] = [list[m - 1], list[m]], next = section(u1), mid = (u0 + u1) / 2;
       if (u1 - u0 > 1e-4) {
         const dark = joints.some((j) => u0 >= j - JOINT - 1e-6 && u1 <= j + JOINT + 1e-6) ? 0.45 : 0.86 + 0.18 * hash(r, Math.floor(mid / PANEL));
-        for (let k = 0; k < PROFILE.length - 1; k++) {
+        for (let k = from; k < to; k++) {
           const shade = [SHADES[k], SHADES[k + 1], SHADES[k + 1], SHADES[k]].map((v) => v * dark);
           const v0 = (PROFILE[k][0] + PROFILE[k][1]) / REPEAT, v1 = (PROFILE[k + 1][0] + PROFILE[k + 1][1]) / REPEAT;
           C.face([prev[k], prev[k + 1], next[k + 1], next[k]], inside(mid), shade, [[u0 / REPEAT, v0], [u0 / REPEAT, v1], [u1 / REPEAT, v1], [u1 / REPEAT, v0]]);
         }
       }
       prev = next;
+    }
     }
     for (const e of [0, 1]) { // a closed end at each opening, fanned from the section's reflex corner
       if (!cap[e]) continue;

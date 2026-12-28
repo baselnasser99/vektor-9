@@ -11,7 +11,7 @@ import { palette } from './palette.js';
 import { box, cyl, insideRing, part, REPEAT, rng, toRing } from './geometry.js';
 import { streetLamp, tree } from './parts.js';
 import { STREETS } from './world.js';
-import { asphalt, kerbOf, lampPool, lanesMay, stopAt, zebraAt } from './streets.js';
+import { asphalt, hasZebra, kerbOf, lampPool, lanesMay, stopAt, zebraAt } from './streets.js';
 import { IXDECK, parapetGeometry } from './parapets.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -486,7 +486,7 @@ export const underRamps = (layout, s, l) => {
 // every deck edge, open only where it joins something a car drives onto (barriers). Then the land round the ramps.
 export function buildInterchange(kit, root, layout, snap, deck = IXDECK) { // deck: 051's prototype, 'a', or '0' (parapets.js IXDECK)
   const { x0, z0, edge, median } = plan(layout);
-  const pier = kit.concrete(palette.slate), strip = kit.glow(palette.cream, 0.35);
+  const pier = kit.concrete(palette.slate), strip = kit.glow(palette.cream, 0.35), bearing = kit.steel(palette.graphite, 0.45);
   const surface = asphalt(kit); // every driving surface: the streets' asphalt (streets.js)
   const len = edge - x0, mid = (x0 + edge) / 2;
   // The deck: built like every other deck (ribbon), so its asphalt lies and catches the light as theirs does where
@@ -523,6 +523,13 @@ export function buildInterchange(kit, root, layout, snap, deck = IXDECK) { // de
   const crossing = (x) => layout.cross.some((l) => Math.abs(x - l.c) < l.w / 2 + 8);
   for (let x = x0 + 6; x < edge; x += 26) {
     if (crossing(x)) continue;
+    if (deck === 'a') { // a tapered head on four bearings, its underside rising from the old cap's to the tips
+      part(root, box(2.2, HIGH - 1.38, 2.2, 0), pier, x, (HIGH - 1.38) / 2, z0);
+      part(root, head(2.6, 2.6, 3, 15, HIGH - 1.4, HIGH - 0.94), pier, x, 0, z0);
+      part(root, box(3, 0.15, 15, 0), pier, x, HIGH - 0.875, z0);
+      for (const dz of [-6.3, -3, 3, 6.3]) part(root, box(0.7, PAD, 0.7, 0), bearing, x, HIGH - 0.605 - PAD / 2, z0 + dz);
+      continue;
+    }
     part(root, box(2.2, HIGH - 0.6, 2.2, 0), pier, x, (HIGH - 0.6) / 2, z0);
     part(root, box(3, 0.8, 16, 0), pier, x, HIGH - 1, z0);
   }
@@ -533,6 +540,11 @@ export function buildInterchange(kit, root, layout, snap, deck = IXDECK) { // de
     console.assert(Math.abs(y - y1) < 0.01, 'interchange: the median ramps differ in height at a shared pier');
     if (x > x0 || y < FILL) continue;
     part(root, box(1.6, y - 1.2, 1.6, 0), pier, x, (y - 1.2) / 2, z0);
+    if (deck === 'a') { // a head from the old cap's underside, a bearing under each ramp
+      part(root, head(1.9, 2, 2.4, 9, y - 1.23, y - 0.78), pier, x, 0, z0);
+      for (const s of [-1, 1]) part(root, box(0.5, 0.155, 0.6, 0), bearing, x, y - 0.7125, z0 + s * INNER);
+      continue;
+    }
     part(root, box(2.4, 0.6, 9.6, 0), pier, x, y - 0.93, z0);
   }
   gantries(kit, root, layout);
@@ -596,7 +608,13 @@ export function buildInterchange(kit, root, layout, snap, deck = IXDECK) { // de
     if (median.includes(d)) continue;
     pts.forEach((p, i) => {
       const [x, y, z] = p;
-      if (i % 6 === 3 && y > 2.5 && !onExpressway(layout, p)) part(root, box(1.4, y - 0.6, 1.4, 0), pier, x, (y - 0.6) / 2, z);
+      if (!(i % 6 === 3 && y > 2.5 && !onExpressway(layout, p))) return;
+      if (deck !== 'a') return void part(root, box(1.4, y - 0.6, 1.4, 0), pier, x, (y - 0.6) / 2, z);
+      // A head flaring across the deck, two bearings under it; the column stops in the head.
+      const [nx, nz] = normal(pts, i), turn = Math.atan2(nx, nz);
+      part(root, box(1.4, y - 1.2, 1.4, 0), pier, x, (y - 1.2) / 2, z).rotation.y = turn;
+      part(root, head(1.4, 1.4, 1.6, 3, y - 1.22, y - 0.78), pier, x, 0, z).rotation.y = turn;
+      for (const s of [-1, 1]) part(root, box(0.4, 0.155, 0.4, 0), bearing, x + s * 0.9 * nx, y - 0.7125, z + s * 0.9 * nz).rotation.y = turn;
     });
   }
   // The ramps' paint (rampMarkings), in the streets' paint, 1.2 cm over the deck.
@@ -627,7 +645,10 @@ export function buildInterchange(kit, root, layout, snap, deck = IXDECK) { // de
   part(root, parapets.concrete, cast);
   part(root, parapets.steel, kit.steel(palette.wornGunmetal, 0.5));
   part(root, parapets.lamps, kit.glow(palette.agedAmber, 0.5));
-  if (deck === 'a') cutEnds(kit, root, layout);
+  if (deck === 'a') {
+    cutEnds(kit, root, layout);
+    underLights(kit, root, layout, snap);
+  }
   park(kit, root, layout, snap);
   yard(kit, root, layout);
 }
@@ -956,16 +977,54 @@ export function barriers(layout) {
   return (P.barriers = runs);
 }
 
+// 051 a: a pier head, a frustum from w0 x d0 (along x, z) at y0 to w1 x d1 at y1, flat-shaded, for part() at (x, 0, z).
+const PAD = 0.2; // m: the expressway's bearings, from 5 mm into its head to 5 mm under its underside
+function head(w0, d0, w1, d1, y0, y1) {
+  const g = new THREE.BoxGeometry(1, 1, 1).toNonIndexed(), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const top = p.getY(i) > 0;
+    p.setXYZ(i, p.getX(i) * (top ? w1 : w0), top ? y1 : y0, p.getZ(i) * (top ? d1 : d0));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+// Whether no deck but the expressway lies at x, z within a metre of the expressway's underside or above it.
+const clearUnder = (layout, x, z) => outlines(layout).every((S) => { const y = heightOn(S, [x, 0, z]); return y === null || y < HIGH - 1.6 || y - 0.6 > TOP; });
+
+// 051 a: low warm fixtures on the expressway's underside where a street and its zebras across the boulevard pass under
+// it, each a dark housing with a sodium lens and a warm pool on the road (the street lamps' pool), two lanes out
+// either side of the median; dark with their block's power.
+export const FIXTURE = { low: HIGH - 0.115, high: HIGH - 0.005 }; // its lens's underside, its housing's top
+let underPools; // the street lamps' pool, fainter: the crossing reads, it does not shine (one more draw, the same program)
+export function underLights(kit, root, layout, snap) {
+  const { x0, z0, edge } = plan(layout), { n, tileAt } = layout, housing = kit.steel(palette.graphite, 0.45), lens = kit.glow(palette.sodium, 8);
+  const pools = (underPools ??= Object.assign(lampPool().clone(), { opacity: 0.13 }));
+  const blvd = layout.cross.find((l) => Math.abs(l.c - z0) < 0.01), spots = [];
+  for (const l of layout.cross) {
+    if (l.c < x0 + 2 || l.c > edge - 2) continue;
+    spots.push(...[-7.5, 7.5].map((dz) => [l.c, dz])); // over the junction
+    for (const side of [-1, 1]) if (blvd && hasZebra(layout, 'x', blvd, l, side)) spots.push(...[-10, -5, 5, 10].map((dz) => [l.c + side * zebraAt(l), dz]));
+  }
+  for (const [x, dz] of spots) {
+    const z = z0 + dz;
+    if (!onExpressway(layout, [x, 0, z]) || !clearUnder(layout, x, z)) continue;
+    const lit = !!snap.tiles[tileAt(z) * n + tileAt(x)]?.on;
+    part(root, box(1.1, 0.1, 0.36, 0), housing, x, FIXTURE.high - 0.05, z);
+    part(root, box(0.9, 0.012, 0.22, 0), lit ? lens : housing, x, FIXTURE.low + 0.006, z);
+    if (lit) part(root, new THREE.CircleGeometry(3, 20), pools, x, 0.04, z).rotation.x = -Math.PI / 2;
+  }
+}
+
 // 051 a: the expressway's cuts finished as built. A dark steel angle down each outside corner of its inner end and of
 // the notches' cuts, from under its underside to over the barrier, round the fascia's lip; and under each cut end a
 // dark bearing strip set in under the slab, wherever no other deck lies under it.
 export const TRIM = { out: 0.11, in: 0.05, low: HIGH - 0.62, high: TOP + 0.92 }; // m past the edge, in over the deck; its bottom and top
 export const BEARING = { set: 0.15, wide: 0.25, low: HIGH - 0.72, high: HIGH - 0.605 }; // in from the end, across; bottom, top
 export function cutEnds(kit, root, layout) {
-  const { x0, z0, notch: { a: nA, b: nB, half: N } } = plan(layout), H = WIDE / 2, steel = kit.steel(palette.graphite, 0.45), shapes = outlines(layout);
+  const { x0, z0, notch: { a: nA, b: nB, half: N } } = plan(layout), H = WIDE / 2, steel = kit.steel(palette.graphite, 0.45);
   const w = TRIM.out + TRIM.in, h = TRIM.high - TRIM.low, c = (TRIM.out - TRIM.in) / 2;
   for (const s of [-1, 1]) for (const [x, sx] of [[x0, -1], [nA, 1], [nB, -1]]) part(root, box(w, h, w, 0), steel, x + sx * c, TRIM.low + h / 2, z0 + s * (H + c));
-  const clear = (x, z) => shapes.every((S) => { const y = heightOn(S, [x, 0, z]); return y === null || y < BEARING.low - 0.3 || y - 0.6 > TOP; });
+  const clear = (x, z) => clearUnder(layout, x, z);
   const bh = BEARING.high - BEARING.low;
   for (const [x, inward, spans] of [[x0, 1, [[-H, H]]], [nA, -1, [[-H, -N], [N, H]]], [nB, 1, [[-H, -N], [N, H]]]]) {
     const bx = x + inward * (BEARING.set + BEARING.wide / 2);

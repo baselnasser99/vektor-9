@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import * as THREE from 'three';
 import { cityPlan } from '../../web/src/city.js';
 import { duneHeight, highways } from '../../web/src/desert.js';
-import { BEARING, TRIM, barriers, buildInterchange, heightOn, outlines, plan } from '../../web/src/interchange.js';
+import { BEARING, FIXTURE, HIGH, TRIM, barriers, buildInterchange, heightOn, outlines, plan } from '../../web/src/interchange.js';
 import { parapetGeometry } from '../../web/src/parapets.js';
 import { fixture, kitModel } from './harness.mjs';
 
@@ -133,13 +133,50 @@ test('a: the lip stands out at most 0.1 m (the bridge, a straight deck)', () => 
 // The decks but the expressway, each as a test: the volume from 0.6 m under its top to 1.2 m over it (its parapets).
 const inDeck = (v) => outlines(layout).some((S) => { const h = heightOn(S, [v.x, 0, v.z]); return h !== null && v.y > h - 0.62 && v.y < h + 1.25; });
 const under = (v) => v.x > P.x0 - 0.2 && v.x < P.edge && Math.abs(v.z - P.z0) < 15.2 && v.y < 8.4;
-test('a: the trims and bearings stay at 7 m or more under the expressway and out of every other deck', () => {
-  const steel = added.filter((m) => m.material.name.startsWith('steel:'));
+// The pier heads (new slate concrete with a head's 36 corners) and the bearings on them (new steel blocks 0.155 to 0.2 m tall).
+const centre = (m) => new THREE.Vector3().setFromMatrixPosition(m.matrixWorld);
+const heads = added.filter((m) => m.material.name.startsWith('concrete:') && m.geometry.attributes.position.count === 36);
+const onHead = (m) => { const s = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()); return s.y > 0.15 && s.y < 0.21 && Math.max(s.x, s.z) < 0.8; }; // a bearing's block (a fixture's housing is 0.1 m, a strip 0.115 m, a trim 2 m tall)
+const steel = added.filter((m) => m.material.name.startsWith('steel:') && !onHead(m));
+test('a: the trims, bearing strips and fixtures stay at 7 m or more under the expressway and out of every other deck', () => {
   assert.ok(steel.length >= 6, `${steel.length} new steel parts`);
   let lowest = Infinity;
   for (const m of steel) for (const v of world(m)) {
     if (under(v)) lowest = Math.min(lowest, v.y);
     assert.ok(!inDeck(v), `${m.material.name} at ${v.toArray().map((x) => x.toFixed(2))} inside a deck`);
   }
-  assert.ok(lowest >= 7 && TRIM.low >= 7 && BEARING.low >= 7, `lowest ${lowest}`);
+  for (const m of added) if (m.material.type === 'MeshStandardMaterial' && m.material.name.startsWith('glow:')) for (const v of world(m)) if (under(v)) lowest = Math.min(lowest, v.y);
+  assert.ok(lowest >= 7 && TRIM.low >= 7 && BEARING.low >= 7 && FIXTURE.low >= 7, `lowest ${lowest}`);
+});
+
+test('a: pier heads no lower than the caps they replace, on bearings under their decks', () => {
+  const caps = new Map(); // off: each cap's underside by its place
+  off.root.traverse((m) => {
+    if (!m.isMesh || !m.material.name.startsWith('concrete:')) return;
+    const b = new THREE.Box3().setFromObject(m), s = b.getSize(new THREE.Vector3());
+    if ((s.z > 9 || s.x > 9) && s.y < 1) caps.set(`${b.getCenter(new THREE.Vector3()).x.toFixed(1)}`, b.min.y);
+  });
+  assert.ok(heads.length > 20, `${heads.length} heads`);
+  let matched = 0;
+  for (const h of heads) {
+    const low = Math.min(...world(h).map((v) => v.y)), cap = caps.get(centre(h).x.toFixed(1));
+    if (cap === undefined) continue; // a slim ramp pier, which had no cap
+    matched++;
+    assert.ok(low >= cap - 1e-6, `a head at ${centre(h).x.toFixed(1)} reaches ${low.toFixed(3)}, its cap ${cap.toFixed(3)}`);
+  }
+  assert.ok(matched >= 5, `${matched} heads where caps were`);
+  const pads = added.filter((m) => m.material.name.startsWith('steel:') && onHead(m));
+  assert.ok(pads.length >= 2 * heads.length, `${pads.length} bearings`);
+  for (const m of pads) { // its top just under a deck's underside (the expressway's, or the deck it carries; within a slope's rise across it)
+    const c = centre(m), top = Math.max(...world(m).map((v) => v.y));
+    const decks = [HIGH - 0.6, ...outlines(layout).map((S) => heightOn(S, [c.x, 0, c.z])).filter((h) => h !== null).map((h) => h - 0.6)]; // their undersides (the expressway's slab is 1.2 m)
+    assert.ok(decks.some((h) => h - top > -0.04 && h - top < 0.08), `a bearing at ${c.toArray().map((v) => v.toFixed(2))} top ${top.toFixed(3)}, decks ${decks.map((h) => h.toFixed(2))}`);
+  }
+});
+
+test('a: a lit fixture has its pool on the road under it; dark ones none', () => {
+  const lens = added.filter((m) => m.material.name.startsWith('glow:')), pools = added.filter((m) => m.material.type === 'MeshBasicMaterial');
+  assert.ok(lens.length >= 6, `${lens.length} lit fixtures`);
+  assert.equal(pools.length, lens.length);
+  for (const p of pools) assert.ok(lens.some((l) => Math.hypot(centre(l).x - centre(p).x, centre(l).z - centre(p).z) < 1e-6) && centre(p).y < 0.1);
 });
