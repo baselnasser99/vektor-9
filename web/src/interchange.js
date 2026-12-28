@@ -6,6 +6,7 @@
 // inner lanes carry on west as two ramps in the avenue's median, down to the boulevard's inner lanes. The
 // boulevard below carries on as it was. Decoration and ambient traffic only (ADR-0002); the land is the snapshot's.
 import * as THREE from 'three';
+import { monument } from './ix_monument.js';
 import { palette } from './palette.js';
 import { box, cyl, insideRing, part, REPEAT, rng, toRing } from './geometry.js';
 import { streetLamp, tree } from './parts.js';
@@ -978,7 +979,7 @@ function gantries(kit, root, layout) {
 }
 
 // The two inner blocks, inside the loops: a small park. A dark pond with a faintly glowing cold rim and the
-// interchange's landmark on an island in it (two leaning graphite blades, Blender), a paved
+// interchange's landmark on an island in it (three swept blades, built in code), a paved
 // path round it and two out to the mid street's sidewalk, passing under the loop where it is high, benches facing
 // the water, two lamps, and trees as tall as fit under the decks above them (a metre under), down to shrubs, none
 // on a path, a deck's low end or under the expressway; on the outer blocks too, round the service yard (yard).
@@ -988,18 +989,19 @@ const POND = 9, RING = POND + 3.5;
 function park(kit, root, layout, snap) {
   const { xs, x0, z0, edge, mid, ramps, decks } = plan(layout), { n, pos } = layout;
   const water = kit.steel(palette.deepNavy, 0.15), rim = kit.glow(palette.coldCyan, 0.5), paving = kit.concrete(palette.roseGrey), seat = kit.steel(palette.charcoal, 0.8);
-  const ponds = ramps.filter((r) => r.loop).map((r) => centre(r.pts)), paths = [], westEdge = mid.c + mid.w / 2;
+  const ponds = ramps.filter((r) => r.loop).map((r) => loopCentre(r.pts)), paths = [], westEdge = mid.c + mid.w / 2;
   const walk = (a, b) => { // a paved path from a to b ([x, z])
     paths.push([a, b]);
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     part(root, box(l, 0.06, 2, 0), paving, (a[0] + b[0]) / 2, 0.45, (a[1] + b[1]) / 2).rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]);
   };
+  const prototype = monument(kit); // one build, cloned onto both islands
   for (const [x, z] of ponds) {
     part(root, cyl(POND + 0.35, POND + 0.35, 0.06, 40), rim, x, 0.44, z);
     part(root, cyl(POND, POND, 0.08, 40), water, x, 0.46, z);
-    const blades = kit.model('ix_monument', { ...kit.industrial(), concrete: kit.concrete(palette.slate) }); // no small parts to fold
+    const blades = prototype.clone();
     blades.position.set(x, 0.48, z); // on its island in the pond
-    blades.rotation.y = z < z0 ? 0 : Math.PI; // the taller blade on the same side seen from the expressway
+    blades.rotation.y = Math.PI / 2 + (z < z0 ? 0 : Math.PI); // the taller blade on the same side seen from the expressway
     root.add(blades);
     const around = (a) => [x + RING * Math.cos(a), z + RING * Math.sin(a)];
     for (let k = 0; k < 24; k++) walk(around((k * Math.PI) / 12), around(((k + 1.05) * Math.PI) / 12));
@@ -1108,7 +1110,7 @@ function ribbon(pts, off, half, dy, h, faces = 4, from = 0, stand = (p) => p[1],
   return g;
 }
 // The centre of the circle an arc's points lie on (from its ends and middle).
-function centre(pts) {
+export function loopCentre(pts) {
   const [a, b, c] = [pts[0], pts[pts.length >> 1], pts.at(-1)];
   const d = 2 * (a[0] * (b[2] - c[2]) + b[0] * (c[2] - a[2]) + c[0] * (a[2] - b[2])), s = (p) => p[0] ** 2 + p[2] ** 2;
   return [(s(a) * (b[2] - c[2]) + s(b) * (c[2] - a[2]) + s(c) * (a[2] - b[2])) / d, (s(a) * (c[0] - b[0]) + s(b) * (a[0] - c[0]) + s(c) * (b[0] - a[0])) / d];
