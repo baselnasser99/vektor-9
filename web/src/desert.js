@@ -19,7 +19,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HIGH, interchangeLanes } from './interchange.js';
 import { worldSurface } from './materials.js';
 import { ARM, BOOTHS, HALF, STOP, eastGate, gateMats, lanePaint, reflectors } from './gateway.js';
-import { parapetGeometry } from './parapets.js';
+import { IXDECK, parapetGeometry } from './parapets.js';
 import { MESAS, SEA, gate, heightmap, heights } from './landform.js';
 import { asphalt, openGround } from './streets.js';
 import { interchangeSite } from './interchangeSite.js';
@@ -452,7 +452,7 @@ function closedScrub(kit, root, { cross, openBlock, gateRoad }) {
 // with the young link (ramp: linkRamp), at the ramp's top, where the parapets turn in across the deck's end and run
 // on down both sides of the ramp. Returns the East Gate's frame.
 const WIDE = 2 * HALF;
-export function highways(kit, root, edge, height, ramp = null) { // exported for the tests (gateways.test.mjs)
+export function highways(kit, root, edge, height, ramp = null, ixdeck = IXDECK) { // exported for the tests (gateways.test.mjs)
   const TOP = HIGH + 0.6, start = ramp ? ramp.top : edge, len = REACH - start;
   part(root, box(len, 1.2, WIDE, 0), asphalt(kit), start + len / 2, HIGH, 0); // the streets' asphalt, as the interchange's decks
   const deck = new THREE.Group(); // local z out along +x from the bridge's start, on the deck's top
@@ -477,7 +477,7 @@ export function highways(kit, root, edge, height, ramp = null) { // exported for
     const cross = [...up.map(() => [0, -s]), [1, -s], [1, -s], [0, -s]];
     return { pts, cross, caps: [true, true], depth: pts.map((p, i) => (i <= up.length ? Math.max(0.05, p[1] + 0.12) : 1.2)), foot: pts.map((_, i) => (i <= up.length ? 0 : 0.35)) };
   });
-  const rails = parapetGeometry(runs), cast = kit.concrete(palette.weatheredConcrete).clone();
+  const rails = parapetGeometry(runs, ixdeck), cast = kit.concrete(palette.weatheredConcrete).clone();
   cast.vertexColors = true;
   cast.name += ':parapet';
   part(root, rails.concrete, cast);

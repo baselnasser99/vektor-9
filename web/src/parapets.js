@@ -18,6 +18,19 @@ import { REPEAT } from './geometry.js';
 // lower one's end is raised up to 30 cm).
 const profile = (depth) => [[-0.01, -depth], [-0.01, 0.9], [0.2, 0.9], [0.27, 0.38], [0.47, 0.1], [0.56, -0.35]];
 const SHADE = [0.5, 0.95, 1, 0.9, 0.62, 0.46];
+// 051 prototype (`?ixdeck=a`): the outer face broken into a heavier lip from the deck's underside up to 0.34 m under
+// its top (8 cm proud of the plain face, its top chamfered so it catches the light; the same height on every deck,
+// so a ramp's lip runs on into the expressway's deeper one where they join), the deck's edge above it, a dark recessed line at the deck's
+// level and the barrier's face over that, 3 cm proud of the plain face (the recess stays outside the deck's own side).
+// Where the side runs down over a fill (a deck thickness other than 0.6 or 1.2) the lip and the line stop in a
+// clean end and the face is the plain one.
+export const IXDECK = new URLSearchParams(globalThis.location?.search).get('ixdeck') === 'a' ? 'a' : '0';
+const LIP = 0.08; // m out from the plain face
+const profileA = (depth) => [[-0.01 - LIP, -depth], [-0.01 - LIP, -0.34], [-0.04, -0.26], [-0.04, -0.13], [-0.005, -0.13],
+  [-0.005, 0.02], [-0.04, 0.02], [-0.04, 0.9], [0.2, 0.9], [0.27, 0.38], [0.47, 0.1], [0.56, -0.35]];
+const SHADE_A = [0.42, 0.6, 1, 0.8, 0.1, 0.1, 0.85, 0.95, 1, 0.9, 0.62, 0.46];
+const FACE = 7; // profileA's points before the barrier's top
+const DECKS = [0.6, 1.2]; // a ramp's and the expressway's slab: anything else is a fill's wall
 const FAN = 3; // the section's one reflex corner, where its end face is fanned from
 const PANEL = 3, JOINT = 0.03, TAPER = 1.5, LOW = 0.35; // m; a capped end comes down to LOW of the height
 const RAIL = [0.06, 0.16, 1.1, 1.17]; // inward from, to; up from, to
@@ -92,9 +105,11 @@ export function railSpan({ pts, caps, lift }) {
 
 // The parapets for runs (interchange.js barriers): { concrete (with vertex colours), steel, lamps, caps (how many
 // end caps were built) }.
-export function parapetGeometry(runs) {
+export function parapetGeometry(runs, deck = IXDECK, all = runs) { // all: every run, for the joins (a test may draw one run at a time)
   const C = sink(true), S = sink(false), L = sink(false);
   let caps = 0;
+  // a: whether an end joins a run that has no lip there (over a fill): the lip stops 2 mm short of it, so the two meet plain.
+  const plainAt = (p) => all.some((R) => [0, R.pts.length - 1].some((i) => flat(R.pts[i], p) < 0.02 && Math.abs(R.pts[i][1] - p[1]) < 0.3 && Array.isArray(R.depth) && !DECKS.includes(R.depth[i])));
   runs.forEach(({ pts, cross, caps: cap, depth = 0.6, foot = 0.35, lift: lifts }, r) => {
     const s = [0];
     for (let i = 1; i < pts.length; i++) s.push(s[i - 1] + flat(pts[i], pts[i - 1]));
@@ -106,7 +121,8 @@ export function parapetGeometry(runs) {
       const f = Math.max(0, Math.min(1, (u - s[i - 1]) / (s[i] - s[i - 1] || 1)));
       return v[i - 1] + (v[i] - v[i - 1]) * f;
     };
-    const PROFILE = profile(Array.isArray(depth) ? 0.6 : depth);
+    const a = deck === 'a', PROFILE = (a ? profileA : profile)(Array.isArray(depth) ? 0.6 : depth), SHADES = a ? SHADE_A : SHADE;
+    const slab = (i) => !Array.isArray(depth) || DECKS.includes(depth[i]); // the lip runs along a slab, not down a fill's wall
     const len = s.at(-1);
     if (len < 0.05) return;
     // The run at u metres along it: its point, the cross vector there, the way it runs.
@@ -122,16 +138,37 @@ export function parapetGeometry(runs) {
     // Sections at every point of the run, at both ends of every joint and where a taper starts.
     const joints = [];
     for (let j = PANEL; j < len - PANEL / 3; j += PANEL) joints.push(j);
-    const knots = [...new Set([...s, ...joints.flatMap((j) => [j - JOINT, j + JOINT]), ...(cap[0] ? [taper] : []), ...(cap[1] ? [len - taper] : [])])]
+    const ends = [], plain = a ? [0, pts.length - 1].map((i, e) => !cap[e] && slab(i) && plainAt(pts[i])) : [false, false];
+    if (a) for (let i = 1; i < s.length; i++) if (slab(i - 1) !== slab(i)) ends.push(slab(i) ? s[i] - 0.002 : s[i - 1] + 0.002);
+    if (plain[0]) ends.push(0.002);
+    if (plain[1]) ends.push(len - 0.002);
+    // How much of the lip and the line there is at u: all of it along a slab, none past its end (2 mm, a clean end face).
+    const lipAt = (u) => {
+      if ((plain[0] && u < 1e-3) || (plain[1] && u > len - 1e-3)) return 0;
+      let i = 1;
+      while (i < s.length - 1 && s[i] < u) i++;
+      const [p, q] = [slab(i - 1), slab(i)];
+      return p === q ? +p : (p && u <= s[i - 1] + 1e-3) || (q && u >= s[i] - 1e-3) ? 1 : 0;
+    };
+    const knots = [...new Set([...s, ...ends, ...joints.flatMap((j) => [j - JOINT, j + JOINT]), ...(cap[0] ? [taper] : []), ...(cap[1] ? [len - taper] : [])])]
       .filter((u) => u >= 0 && u <= len).sort((a, b) => a - b);
-    const section = (u) => { const A = at(u), h = lift(u), d = per(depth, u); return PROFILE.map(([o, y], k) => point(A, o, k === 0 ? -d : k === PROFILE.length - 1 ? -per(foot, u) : y > 0 ? y * h : y)); };
+    // Across the section at u: [inward, up] at each profile point.
+    const flatAt = (u) => {
+      const h = lift(u), d = per(depth, u), plain = a && !lipAt(u);
+      return PROFILE.map(([o, y], k) => {
+        if (plain && k < FACE) return [-0.01, (-d * (FACE - 1 - k)) / (FACE - 1)]; // the plain face, its points spread up it
+        if (plain && k === FACE) return [-0.01, y * h];
+        return [o, k === 0 ? -d : k === PROFILE.length - 1 ? -per(foot, u) : y > 0 ? y * h : y];
+      });
+    };
+    const section = (u) => { const A = at(u); return flatAt(u).map(([o, y]) => point(A, o, y)); };
     let prev = section(0);
     for (let m = 1; m < knots.length; m++) {
       const [u0, u1] = [knots[m - 1], knots[m]], next = section(u1), mid = (u0 + u1) / 2;
       if (u1 - u0 > 1e-4) {
         const dark = joints.some((j) => u0 >= j - JOINT - 1e-6 && u1 <= j + JOINT + 1e-6) ? 0.45 : 0.86 + 0.18 * hash(r, Math.floor(mid / PANEL));
         for (let k = 0; k < PROFILE.length - 1; k++) {
-          const shade = [SHADE[k], SHADE[k + 1], SHADE[k + 1], SHADE[k]].map((v) => v * dark);
+          const shade = [SHADES[k], SHADES[k + 1], SHADES[k + 1], SHADES[k]].map((v) => v * dark);
           const v0 = (PROFILE[k][0] + PROFILE[k][1]) / REPEAT, v1 = (PROFILE[k + 1][0] + PROFILE[k + 1][1]) / REPEAT;
           C.face([prev[k], prev[k + 1], next[k + 1], next[k]], inside(mid), shade, [[u0 / REPEAT, v0], [u0 / REPEAT, v1], [u1 / REPEAT, v1], [u1 / REPEAT, v0]]);
         }
@@ -140,8 +177,14 @@ export function parapetGeometry(runs) {
     }
     for (const e of [0, 1]) { // a closed end at each opening, fanned from the section's reflex corner
       if (!cap[e]) continue;
-      const sec = section(e ? len : 0), ring = [...sec.slice(FAN), ...sec.slice(0, FAN)];
-      C.face(ring, inside(e ? len - 0.2 : 0.2), ring.map((_, k) => SHADE[(k + FAN) % SHADE.length] * 0.8));
+      const sec = section(e ? len : 0), ins = inside(e ? len - 0.2 : 0.2);
+      if (a) { // not star-shaped from any one corner: cut into triangles in the section's own plane
+        const flat2 = flatAt(e ? len : 0).map(([o, y]) => new THREE.Vector2(o, y));
+        for (const t of THREE.ShapeUtils.triangulateShape(flat2, [])) C.face(t.map((k) => sec[k]), ins, t.map((k) => SHADES[k] * 0.8));
+      } else {
+        const ring = [...sec.slice(FAN), ...sec.slice(0, FAN)];
+        C.face(ring, ins, ring.map((_, k) => SHADE[(k + FAN) % SHADE.length] * 0.8));
+      }
       caps++;
     }
     // The cap rail on posts, short of each taper; at a run's mitred ends it runs on into the next run's. On a stepped-down
@@ -166,7 +209,7 @@ export function parapetGeometry(runs) {
       }
     }
     // Reflectors: a small amber plate on the inner face's upper slope, at the middle of every other panel.
-    const [[ta, ya], [tb, yb]] = [PROFILE[2], PROFILE[3]], sl = Math.hypot(tb - ta, yb - ya), fy = 0.6, fo = ta + ((tb - ta) * (ya - fy)) / (ya - yb);
+    const [[ta, ya], [tb, yb]] = [PROFILE.at(-4), PROFILE.at(-3)], sl = Math.hypot(tb - ta, yb - ya), fy = 0.6, fo = ta + ((tb - ta) * (ya - fy)) / (ya - yb);
     const [so, sy] = [(tb - ta) / sl, (yb - ya) / sl], [no, ny] = [-sy, so]; // down the slope; off it, inward and up
     for (let j = PANEL * 1.5; j < ub - 0.5; j += 2 * PANEL) {
       if (j < ua + 0.5) continue;

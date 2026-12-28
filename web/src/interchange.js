@@ -11,8 +11,8 @@ import { palette } from './palette.js';
 import { box, cyl, insideRing, part, REPEAT, rng, toRing } from './geometry.js';
 import { streetLamp, tree } from './parts.js';
 import { STREETS } from './world.js';
-import { asphalt, kerbOf, lanesMay, stopAt } from './streets.js';
-import { parapetGeometry } from './parapets.js';
+import { asphalt, kerbOf, lampPool, lanesMay, stopAt, zebraAt } from './streets.js';
+import { IXDECK, parapetGeometry } from './parapets.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const HIGH = 7.8; // deck centre; its top at 8.4 m, its underside at 7.2 m, over signal arms (6.6 m) and lamps (6.9 m)
@@ -484,7 +484,7 @@ export const underRamps = (layout, s, l) => {
 // the middle with a faint glowing strip, edge and lane lines, and two sign gantries; every other deck as a
 // continuous band following its curve and climb, on slim piers (the median ramps on shared ones); parapets along
 // every deck edge, open only where it joins something a car drives onto (barriers). Then the land round the ramps.
-export function buildInterchange(kit, root, layout, snap) {
+export function buildInterchange(kit, root, layout, snap, deck = IXDECK) { // deck: 051's prototype, 'a', or '0' (parapets.js IXDECK)
   const { x0, z0, edge, median } = plan(layout);
   const pier = kit.concrete(palette.slate), strip = kit.glow(palette.cream, 0.35);
   const surface = asphalt(kit); // every driving surface: the streets' asphalt (streets.js)
@@ -621,12 +621,13 @@ export function buildInterchange(kit, root, layout, snap) {
   }
   if (bars.length) part(root, mergeGeometries(bars), strip);
   // Parapets along every deck edge (barriers, drawn by parapets.js), the concrete shaded by vertex colours.
-  const parapets = parapetGeometry(barriers(layout)), cast = kit.concrete(palette.weatheredConcrete).clone();
+  const parapets = parapetGeometry(barriers(layout), deck), cast = kit.concrete(palette.weatheredConcrete).clone();
   cast.vertexColors = true;
   cast.name += ':parapet';
   part(root, parapets.concrete, cast);
   part(root, parapets.steel, kit.steel(palette.wornGunmetal, 0.5));
   part(root, parapets.lamps, kit.glow(palette.agedAmber, 0.5));
+  if (deck === 'a') cutEnds(kit, root, layout);
   park(kit, root, layout, snap);
   yard(kit, root, layout);
 }
@@ -763,7 +764,7 @@ export function rampMarkings(layout) {
 
 // Each deck's outline, for barriers and the deck seams: every deck as drawn (decksDrawn) with its two edges, L and
 // R, as polylines [x, y, z] (y its top).
-function outlines(layout) {
+export function outlines(layout) {
   const P = plan(layout);
   return (P.outlines ??= decksDrawn(layout).filter((D) => D.pts.length > 1).map((D) => {
     const side = (s) => D.pts.map((p, i) => { const [nx, nz] = normal(D.pts, i), o = s * D.half(i); return [p[0] + nx * o, p[1], p[2] + nz * o]; });
@@ -953,6 +954,34 @@ export function barriers(layout) {
     run.lift = run.pts.map((p) => (p[1] <= FILL + 1e-3 ? 0.8 / 0.9 : 1) * Math.min(1, fromLanding(p) / TERMINAL));
   }
   return (P.barriers = runs);
+}
+
+// 051 a: the expressway's cuts finished as built. A dark steel angle down each outside corner of its inner end and of
+// the notches' cuts, from under its underside to over the barrier, round the fascia's lip; and under each cut end a
+// dark bearing strip set in under the slab, wherever no other deck lies under it.
+export const TRIM = { out: 0.11, in: 0.05, low: HIGH - 0.62, high: TOP + 0.92 }; // m past the edge, in over the deck; its bottom and top
+export const BEARING = { set: 0.15, wide: 0.25, low: HIGH - 0.72, high: HIGH - 0.605 }; // in from the end, across; bottom, top
+export function cutEnds(kit, root, layout) {
+  const { x0, z0, notch: { a: nA, b: nB, half: N } } = plan(layout), H = WIDE / 2, steel = kit.steel(palette.graphite, 0.45), shapes = outlines(layout);
+  const w = TRIM.out + TRIM.in, h = TRIM.high - TRIM.low, c = (TRIM.out - TRIM.in) / 2;
+  for (const s of [-1, 1]) for (const [x, sx] of [[x0, -1], [nA, 1], [nB, -1]]) part(root, box(w, h, w, 0), steel, x + sx * c, TRIM.low + h / 2, z0 + s * (H + c));
+  const clear = (x, z) => shapes.every((S) => { const y = heightOn(S, [x, 0, z]); return y === null || y < BEARING.low - 0.3 || y - 0.6 > TOP; });
+  const bh = BEARING.high - BEARING.low;
+  for (const [x, inward, spans] of [[x0, 1, [[-H, H]]], [nA, -1, [[-H, -N], [N, H]]], [nB, 1, [[-H, -N], [N, H]]]]) {
+    const bx = x + inward * (BEARING.set + BEARING.wide / 2);
+    for (const [za, zb] of spans) {
+      let from = null;
+      for (let z = za + 0.3; z <= zb - 0.3 + 1e-6; z += 0.25) {
+        const ok = clear(bx, z0 + z) && clear(bx - BEARING.wide / 2, z0 + z) && clear(bx + BEARING.wide / 2, z0 + z), last = z + 0.25 > zb - 0.3 + 1e-6;
+        if (ok && from === null) from = z;
+        if (from !== null && (!ok || last)) {
+          const to = ok ? z : z - 0.25;
+          if (to - from > 0.5) part(root, box(BEARING.wide, bh, to - from, 0), steel, bx, BEARING.low + bh / 2, z0 + (from + to) / 2);
+          from = null;
+        }
+      }
+    }
+  }
 }
 
 // Why deck d's edge is open at q [x, y, z] (barriers): 'expressway' (it runs onto the expressway's deck), 'street' (an
